@@ -147,6 +147,11 @@ pollster.workspace = true
 concat-core.workspace = true
 concat-media.workspace = true
 concat-project.workspace = true
+# The AI sheet: a sentence in, candidates tried on a copy, one taken.
+# `autoedit` reads the document and calls the model; `agent` is the
+# client underneath it, needed here only for its config file.
+concat-autoedit.workspace = true
+concat-agent.workspace = true
 concat-export.workspace = true
 # The compositor's limits the window's device is opened with
 # (`gpu::MEMORY_BUDGET`); linked through the host already.

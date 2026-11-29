@@ -110,6 +110,7 @@ mod wayland_drop {
 use dock::{Dock, SEAT_MIN_GRAB, SEAT_MIN_H, SEAT_MIN_W};
 use host::{Host, Shell};
 use panes::Msg;
+use panes::ai::AiMsg;
 use panes::captions::CaptionsMsg;
 use panes::export::ExportMsg;
 use panes::media_bin::MediaMsg;
@@ -2225,6 +2226,23 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         state.handle(Msg::Tracking(TrackingMsg::Dismiss));
     }));
 
+    // ── the AI sheet ──
+    app.on_ai_prompt_edited(on_window!(|state, text: slint::SharedString| {
+        state.handle(Msg::Ai(AiMsg::PromptEdited(text.to_string())));
+    }));
+    app.on_ai_asked(on_window!(|state| {
+        state.handle(Msg::Ai(AiMsg::Ask));
+    }));
+    app.on_ai_adopted(on_window!(|state, index: i32| {
+        state.handle(Msg::Ai(AiMsg::Adopt(index.max(0) as usize)));
+    }));
+    app.on_ai_discarded(on_window!(|state, index: i32| {
+        state.handle(Msg::Ai(AiMsg::Discard(index.max(0) as usize)));
+    }));
+    app.on_ai_dismissed(on_window!(|state| {
+        state.handle(Msg::Ai(AiMsg::Close));
+    }));
+
     // ── the dialogs ──
     app.on_export_clicked(on_window!(|state| {
         state.handle(Msg::Export(ExportMsg::Open));
@@ -2706,6 +2724,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                         "scenes" => state.handle(Msg::Scenes(panes::scenes::ScenesMsg::Open)),
                         "plugins" => state.handle(Msg::Plugins(panes::plugins::PluginsMsg::Open)),
                         "track" => state.handle(Msg::Tracking(TrackingMsg::Pick)),
+                        "ask" => state.handle(Msg::Ai(AiMsg::Open)),
                         "clear-cache" => state.clear_project_cache(),
                         "settings" => state.handle(Msg::Settings(SettingsMsg::Open)),
                         "close-project" => {

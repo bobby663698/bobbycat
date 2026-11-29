@@ -1148,5 +1148,18 @@
   "voices.styles": "Styles",
   "voices.stylesHint": "A style is a voice with effects on it. Pick one to write in it: the effects go on the speech clip, where you can change them.",
   "voices.voices": "Voices",
-  "voices.yours": "Your voices"
+  "voices.yours": "Your voices",
+  "ai.title": "Ask for a cut",
+  "ai.ask": "Ask",
+  "ai.adopt": "Take",
+  "ai.discard": "Discard",
+  "ai.close": "Close",
+  "ai.inert": "Its commands changed nothing, so taking it would change nothing.",
+  "ai.noProject": "Open a project first.",
+  "ai.noEndpoint": "No model is set up. Add one in Settings.",
+  "ai.emptyPrompt": "Say what you want cut.",
+  "ai.changes": "{0} changes",
+  "ai.noChange": "no change",
+  "ai.adopted": "Took \"{0}\".",
+  "studio.askForCut": "Ask for a cut"
 }

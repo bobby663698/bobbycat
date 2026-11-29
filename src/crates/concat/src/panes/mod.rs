@@ -14,6 +14,7 @@
 //! The panes move here one at a time from the window's controller; the
 //! export sheet is the first, and the shape the rest follow.
 
+pub mod ai;
 pub mod captions;
 pub mod export;
 pub mod glide;
@@ -68,6 +69,8 @@ pub enum Msg {
     Plugins(plugins::PluginsMsg),
     /// To the tracking sheet.
     Tracking(tracking::TrackingMsg),
+    /// To the AI sheet.
+    Ai(ai::AiMsg),
 }
 
 /// What a message says in the log: the activity trail of what the person
@@ -99,6 +102,7 @@ pub fn activity(msg: &Msg) -> Option<Activity> {
         | Msg::Export(ExportMsg::Progress { .. })
         | Msg::Captions(CaptionsMsg::Progress(_))
         | Msg::Speech(SpeechMsg::Progress(_))
+        | Msg::Ai(ai::AiMsg::PromptEdited(_))
         | Msg::Scripts(scripts::ScriptsMsg::SourceEdited(_))
         | Msg::Scripts(scripts::ScriptsMsg::Finished(_))
         | Msg::Settings(SettingsMsg::ModelProgress { .. } | SettingsMsg::InstallProgress { .. }) => {
