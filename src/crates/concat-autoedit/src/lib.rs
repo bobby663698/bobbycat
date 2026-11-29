@@ -14,7 +14,8 @@
 //!   `concat-agent`;
 //! - [`preview`] - a copy of the project folder, what the commands come to
 //!   on it, and how the copy is adopted back;
-//! - [`commit`] - the check a candidate passes before it may be adopted.
+//! - [`commit`] - the check a candidate passes before it may be adopted;
+//! - [`session`] - one conversation: the ask, the answers, the one taken.
 //!
 //! Two facts shape the design, both measured on this engine rather than
 //! assumed (see `concat-project/tests/stage0.rs`):
@@ -39,6 +40,7 @@ pub mod commit;
 pub mod director;
 pub mod expand;
 pub mod preview;
+pub mod session;
 
 pub use agent::{ProposeError, messages, propose, propose_streaming, timeline_of};
 pub use candidate::{Candidate, Part, Score};
@@ -46,3 +48,4 @@ pub use commit::{Rejection, Verdict, adopt, check, guard_pending_asr};
 pub use director::{Brief, ParseError, parse, prompt};
 pub use expand::{ExpandError, Expansion, Probe, db_to_linear, expand};
 pub use preview::{Diff, PreviewError, ProjectCopy};
+pub use session::{Offered, Session, SessionError, Stage};
