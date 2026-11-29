@@ -320,6 +320,7 @@
   "format.yesterday": "dünən",
   "keyframesPane.addRemoveKeyPlayhead": "Oxutma başlığında açar əlavə et və ya sil",
   "keyframesPane.clearAllKeys": "Bütün açarları təmizlə",
+  "keyframesPane.clearRowKeys": "Clear keys on this row",
   "keyframesPane.curves": "Əyrilər",
   "keyframesPane.dopesheet": "Dopesheet",
   "keyframesPane.easeIn": "Yavaş başla",

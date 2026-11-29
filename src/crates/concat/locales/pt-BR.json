@@ -320,6 +320,7 @@
   "format.yesterday": "ontem",
   "keyframesPane.addRemoveKeyPlayhead": "Adicionar ou remover um quadro-chave no cursor",
   "keyframesPane.clearAllKeys": "Remover todos os quadros-chave",
+  "keyframesPane.clearRowKeys": "Clear keys on this row",
   "keyframesPane.curves": "Curvas",
   "keyframesPane.dopesheet": "Planilha de chaves",
   "keyframesPane.easeIn": "Suavizar entrada",

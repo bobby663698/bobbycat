@@ -320,6 +320,7 @@
   "format.yesterday": "ieri",
   "keyframesPane.addRemoveKeyPlayhead": "Aggiungi o rimuovi un fotogramma chiave alla testina",
   "keyframesPane.clearAllKeys": "Rimuovi tutti i fotogrammi chiave",
+  "keyframesPane.clearRowKeys": "Clear keys on this row",
   "keyframesPane.curves": "Curve",
   "keyframesPane.dopesheet": "Foglio chiavi",
   "keyframesPane.easeIn": "Ingresso graduale",

@@ -320,6 +320,7 @@
   "format.yesterday": "jučer",
   "keyframesPane.addRemoveKeyPlayhead": "Dodaj ili ukloni ključni kadar na playheadu",
   "keyframesPane.clearAllKeys": "Ukloni sve ključne kadrove",
+  "keyframesPane.clearRowKeys": "Clear keys on this row",
   "keyframesPane.curves": "Krivulje",
   "keyframesPane.dopesheet": "Tablica ključeva",
   "keyframesPane.easeIn": "Ublaženi ulaz",

@@ -320,6 +320,7 @@
   "format.yesterday": "kemarin",
   "keyframesPane.addRemoveKeyPlayhead": "Tambah atau hapus keyframe di penanda putar",
   "keyframesPane.clearAllKeys": "Hapus semua keyframe",
+  "keyframesPane.clearRowKeys": "Clear keys on this row",
   "keyframesPane.curves": "Kurva",
   "keyframesPane.dopesheet": "Lembar keyframe",
   "keyframesPane.easeIn": "Awal lambat",

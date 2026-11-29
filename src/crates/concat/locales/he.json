@@ -320,6 +320,7 @@
   "format.yesterday": "אתמול",
   "keyframesPane.addRemoveKeyPlayhead": "הוספה או הסרה של פריים מפתח בסמן ההפעלה",
   "keyframesPane.clearAllKeys": "ניקוי כל פריימי המפתח",
+  "keyframesPane.clearRowKeys": "Clear keys on this row",
   "keyframesPane.curves": "עקומות",
   "keyframesPane.dopesheet": "גיליון פריימים",
   "keyframesPane.easeIn": "האצה הדרגתית",

@@ -320,6 +320,7 @@
   "format.yesterday": "أمس",
   "keyframesPane.addRemoveKeyPlayhead": "إضافة إطار مفتاحي أو إزالته عند مؤشر التشغيل",
   "keyframesPane.clearAllKeys": "مسح كل الإطارات المفتاحية",
+  "keyframesPane.clearRowKeys": "Clear keys on this row",
   "keyframesPane.curves": "المنحنيات",
   "keyframesPane.dopesheet": "ورقة الإطارات",
   "keyframesPane.easeIn": "تسهيل الدخول",

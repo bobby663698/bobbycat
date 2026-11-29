@@ -274,6 +274,11 @@ export global Keyframes {
     callback step-param(key: string, delta: int);
     callback clear-param(key: string);
 
+    callback mask-toggle(field: ClipField, mask-id: string);
+    callback mask-step(field: ClipField, mask-id: string, delta: int);
+    callback mask-clear(field: ClipField, mask-id: string);
+    callback mask-set(field: ClipField, mask-id: string, value: float);
+
     /// A row for a field with no keys and nowhere to step.
     pure public function blank(field: ClipField) -> ClipKeyData {
         return { field: field, keyed: false, here: false, prev: false, next: false };

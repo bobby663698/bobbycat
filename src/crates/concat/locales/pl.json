@@ -320,6 +320,7 @@
   "format.yesterday": "wczoraj",
   "keyframesPane.addRemoveKeyPlayhead": "Dodaj lub usuń klucz na głowicy odtwarzania",
   "keyframesPane.clearAllKeys": "Wyczyść wszystkie klucze",
+  "keyframesPane.clearRowKeys": "Clear keys on this row",
   "keyframesPane.curves": "Krzywe",
   "keyframesPane.dopesheet": "Arkusz kluczy",
   "keyframesPane.easeIn": "Łagodny początek",

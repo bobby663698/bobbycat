@@ -320,6 +320,7 @@
   "format.yesterday": "hier",
   "keyframesPane.addRemoveKeyPlayhead": "Ajouter ou retirer une image clé à la tête de lecture",
   "keyframesPane.clearAllKeys": "Supprimer toutes les images clés",
+  "keyframesPane.clearRowKeys": "Clear keys on this row",
   "keyframesPane.curves": "Courbes",
   "keyframesPane.dopesheet": "Feuille de clés",
   "keyframesPane.easeIn": "Accélération",

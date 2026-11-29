@@ -320,6 +320,7 @@
   "format.yesterday": "учора",
   "keyframesPane.addRemoveKeyPlayhead": "Додати або видалити ключ на курсорі відтворення",
   "keyframesPane.clearAllKeys": "Очистити всі ключі",
+  "keyframesPane.clearRowKeys": "Clear keys on this row",
   "keyframesPane.curves": "Криві",
   "keyframesPane.dopesheet": "Таблиця ключів",
   "keyframesPane.easeIn": "Плавний початок",

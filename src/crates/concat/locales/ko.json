@@ -320,6 +320,7 @@
   "format.yesterday": "어제",
   "keyframesPane.addRemoveKeyPlayhead": "재생 헤드에 키 추가 또는 제거",
   "keyframesPane.clearAllKeys": "모든 키 지우기",
+  "keyframesPane.clearRowKeys": "Clear keys on this row",
   "keyframesPane.curves": "커브",
   "keyframesPane.dopesheet": "도프시트",
   "keyframesPane.easeIn": "이즈 인",

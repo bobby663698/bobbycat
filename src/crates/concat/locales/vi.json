@@ -320,6 +320,7 @@
   "format.yesterday": "hôm qua",
   "keyframesPane.addRemoveKeyPlayhead": "Thêm hoặc xóa khóa tại đầu phát",
   "keyframesPane.clearAllKeys": "Xóa tất cả khóa",
+  "keyframesPane.clearRowKeys": "Clear keys on this row",
   "keyframesPane.curves": "Đường cong",
   "keyframesPane.dopesheet": "Dopesheet",
   "keyframesPane.easeIn": "Vào chậm",
