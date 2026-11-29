@@ -1101,6 +1101,7 @@ pub struct Studio {
     /// The tracking sheet: a frame of the selected clip, the box drawn on
     /// it, and the run that follows it.
     pub track: crate::panes::tracking::TrackingPane,
+    pub ai: crate::panes::ai::AiPane,
     /// The notice that part of the project cannot be shown, held back while
     /// the relink dialog the same open raised is up; raised when it closes.
     pub unread_pending: Option<String>,
@@ -2046,6 +2047,8 @@ fn command_kind(command: &Command) -> &'static str {
         Command::RemoveFont { .. } => "Remove font",
         Command::UpdateMediaPath { .. } => "Relink media",
         Command::SetMediaColorRange { .. } => "Colour range",
+        Command::FollowMask { .. } => "Follow a box",
+        Command::BindClipToMask { .. } => "Ride a box",
     }
 }
 
@@ -3137,6 +3140,7 @@ impl Studio {
             settings: crate::panes::settings::SettingsPane::default(),
             relink: crate::panes::relink::RelinkPane::default(),
             track: crate::panes::tracking::TrackingPane::default(),
+            ai: crate::panes::ai::AiPane::default(),
             unread_pending: None,
             confirm: None,
             transition_selected: None,

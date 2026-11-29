@@ -57,6 +57,7 @@ import { ScriptsSheetData, ScriptsDialog } from "dialogs/scripts.slint";
 import { SceneChipData, ScenesSheetData, ScenesDialog } from "dialogs/scenes.slint";
 import { PluginData, PluginsSheetData, PluginsDialog } from "dialogs/plugins.slint";
 import { TrackingData, TrackingDialog } from "dialogs/tracking.slint";
+import { AiData, AiDialog } from "dialogs/ai.slint";
 import { AvatarData } from "primitives/avatar.slint";
 import { VoiceoverData, VoiceoverPanel } from "dialogs/voiceover.slint";
 import { DockDivider, DockSide, SeatBox } from "dock.slint";
@@ -197,6 +198,7 @@ export {
     PluginData,
     PluginsSheetData,
     TrackingData,
+    AiData,
 }
 export component App inherits Window {
     title: "BobbyCat";
@@ -1114,6 +1116,15 @@ export component App inherits Window {
     // The tracking sheet: a frame of the selected clip, and the box drawn
     // on it. Opened from the menu; the frame is read by Rust.
     in property <TrackingData> tracking;
+
+    // The AI sheet: a sentence in, cuts out, one of them taken. `in-out`
+    // because the prompt is typed into the sheet and read back by it.
+    in-out property <AiData> ai;
+    callback ai-prompt-edited(text: string);
+    callback ai-asked();
+    callback ai-adopted(index: int);
+    callback ai-discarded(index: int);
+    callback ai-dismissed();
     callback tracking-pick();
     callback tracking-pointed(phase: int, x: length, y: length, width: length, height: length);
     callback tracking-confirmed();
@@ -1238,6 +1249,20 @@ export component App inherits Window {
         uninstall(id) => { root.plugins-uninstall(id); }
         rescan => { root.plugins-rescan(); }
         close-requested => { root.plugins-close(); }
+    }
+
+    AiDialog {
+        fill: root.sheets-fill;
+        inset-top: root.safe-area-insets.top;
+        inset-bottom: root.safe-area-insets.bottom;
+        inset-left: root.safe-area-insets.left;
+        inset-right: root.safe-area-insets.right;
+        data: root.ai;
+        prompt-edited(text) => { root.ai-prompt-edited(text); }
+        asked => { root.ai-asked(); }
+        adopted(index) => { root.ai-adopted(index); }
+        discarded(index) => { root.ai-discarded(index); }
+        dismiss => { root.ai-dismissed(); }
     }
 
     TrackingDialog {

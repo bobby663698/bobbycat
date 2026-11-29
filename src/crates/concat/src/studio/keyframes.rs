@@ -2059,6 +2059,10 @@ impl Studio {
         set_changed(app.get_tracking(), self.track.data(), same_track, |data| {
             app.set_tracking(data)
         });
+        // The AI sheet is redrawn whole: its offers are a model, and the
+        // round that produced them is not something to compare field by
+        // field on every publish.
+        app.set_ai(self.ai.data());
         app.set_confirm(self.confirm_data());
 
         // The speech sheets, and the lists they choose from.
@@ -2659,6 +2663,9 @@ impl Studio {
                     "",
                     !self.selection.is_empty(),
                 ),
+                // The AI sheet: a sentence in, candidates out, one taken.
+                // Same door as every other sheet in this menu.
+                row("ask", t("studio.askForCut"), Glyph::Sparkle, "", true),
                 row(
                     "clear-cache",
                     t("studio.clearProjectCache"),

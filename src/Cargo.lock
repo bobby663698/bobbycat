@@ -1160,7 +1160,9 @@ name = "concat"
 version = "0.2.16"
 dependencies = [
  "block2 0.6.2",
+ "concat-agent",
  "concat-api",
+ "concat-autoedit",
  "concat-core",
  "concat-effects",
  "concat-export",
