@@ -320,6 +320,7 @@
   "format.yesterday": "昨日",
   "keyframesPane.addRemoveKeyPlayhead": "再生ヘッドにキーを追加または削除",
   "keyframesPane.clearAllKeys": "すべてのキーを削除",
+  "keyframesPane.clearRowKeys": "Clear keys on this row",
   "keyframesPane.curves": "カーブ",
   "keyframesPane.dopesheet": "ドープシート",
   "keyframesPane.easeIn": "イーズイン",

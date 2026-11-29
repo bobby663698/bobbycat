@@ -320,6 +320,7 @@
   "format.yesterday": "कल",
   "keyframesPane.addRemoveKeyPlayhead": "प्लेहेड पर कीफ़्रेम जोड़ें या हटाएं",
   "keyframesPane.clearAllKeys": "सभी कीफ़्रेम हटाएं",
+  "keyframesPane.clearRowKeys": "Clear keys on this row",
   "keyframesPane.curves": "कर्व",
   "keyframesPane.dopesheet": "डोपशीट",
   "keyframesPane.easeIn": "धीमी शुरुआत",

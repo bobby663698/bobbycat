@@ -320,6 +320,7 @@
   "format.yesterday": "ayer",
   "keyframesPane.addRemoveKeyPlayhead": "Añadir o quitar un fotograma clave en el cabezal",
   "keyframesPane.clearAllKeys": "Quitar todos los fotogramas clave",
+  "keyframesPane.clearRowKeys": "Clear keys on this row",
   "keyframesPane.curves": "Curvas",
   "keyframesPane.dopesheet": "Hoja de claves",
   "keyframesPane.easeIn": "Suavizar entrada",

@@ -320,6 +320,7 @@
   "format.yesterday": "yesterday",
   "keyframesPane.addRemoveKeyPlayhead": "Add or remove a key at the playhead",
   "keyframesPane.clearAllKeys": "Clear all keys",
+  "keyframesPane.clearRowKeys": "Clear keys on this row",
   "keyframesPane.curves": "Curves",
   "keyframesPane.dopesheet": "Dopesheet",
   "keyframesPane.easeIn": "Ease in",

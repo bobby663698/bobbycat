@@ -1400,6 +1400,28 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         keys.on_clear(on_lanes!(|state, field: ClipField| {
             state.clear_keys_on(field);
         }));
+        keys.on_mask_toggle(on_lanes!(
+            |state, field: ClipField, mask_id: SharedString| {
+                state.toggle_mask_key(field, mask_id.as_str());
+            }
+        ));
+        keys.on_mask_step(on_lanes!(|state,
+                                     field: ClipField,
+                                     mask_id: SharedString,
+                                     delta: i32| {
+            state.step_mask_key(field, mask_id.as_str(), delta);
+        }));
+        keys.on_mask_clear(on_lanes!(
+            |state, field: ClipField, mask_id: SharedString| {
+                state.clear_mask_key(field, mask_id.as_str());
+            }
+        ));
+        keys.on_mask_set(on_lanes!(|state,
+                                    field: ClipField,
+                                    mask_id: SharedString,
+                                    value: f32| {
+            state.set_mask_key_value(field, mask_id.as_str(), value);
+        }));
         // The same three verbs for the Adjust panel's knobs, which are
         // named rather than enumerated.
         keys.on_toggle_param(on_lanes!(|state, key: SharedString| {

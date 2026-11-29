@@ -320,6 +320,7 @@
   "format.yesterday": "вчера",
   "keyframesPane.addRemoveKeyPlayhead": "Добавить или убрать ключевой кадр под курсором",
   "keyframesPane.clearAllKeys": "Убрать все ключевые кадры",
+  "keyframesPane.clearRowKeys": "Clear keys on this row",
   "keyframesPane.curves": "Кривые",
   "keyframesPane.dopesheet": "Таблица ключей",
   "keyframesPane.easeIn": "Плавный вход",

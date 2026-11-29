@@ -320,6 +320,7 @@
   "format.yesterday": "دیروز",
   "keyframesPane.addRemoveKeyPlayhead": "افزودن یا حذف کی‌فریم در جای نشانگر پخش",
   "keyframesPane.clearAllKeys": "حذف همهٔ کی‌فریم‌ها",
+  "keyframesPane.clearRowKeys": "Clear keys on this row",
   "keyframesPane.curves": "منحنی‌ها",
   "keyframesPane.dopesheet": "برگهٔ کی‌فریم‌ها",
   "keyframesPane.easeIn": "نرم در ورود",

@@ -320,6 +320,7 @@
   "format.yesterday": "dün",
   "keyframesPane.addRemoveKeyPlayhead": "Oynatma kafasında anahtar kare ekle veya kaldır",
   "keyframesPane.clearAllKeys": "Tüm anahtar kareleri kaldır",
+  "keyframesPane.clearRowKeys": "Clear keys on this row",
   "keyframesPane.curves": "Eğriler",
   "keyframesPane.dopesheet": "Anahtar tablosu",
   "keyframesPane.easeIn": "Yumuşak giriş",

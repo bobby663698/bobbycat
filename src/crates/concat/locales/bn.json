@@ -320,6 +320,7 @@
   "format.yesterday": "গতকাল",
   "keyframesPane.addRemoveKeyPlayhead": "প্লেহেডে কী যোগ বা সরান",
   "keyframesPane.clearAllKeys": "সব কী মুছুন",
+  "keyframesPane.clearRowKeys": "Clear keys on this row",
   "keyframesPane.curves": "কার্ভ",
   "keyframesPane.dopesheet": "ডোপশিট",
   "keyframesPane.easeIn": "ইজ ইন",

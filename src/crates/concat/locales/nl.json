@@ -320,6 +320,7 @@
   "format.yesterday": "gisteren",
   "keyframesPane.addRemoveKeyPlayhead": "Sleutel bij de afspeelkop toevoegen of verwijderen",
   "keyframesPane.clearAllKeys": "Alle sleutels wissen",
+  "keyframesPane.clearRowKeys": "Clear keys on this row",
   "keyframesPane.curves": "Curven",
   "keyframesPane.dopesheet": "Dopesheet",
   "keyframesPane.easeIn": "Vertraagd in",

@@ -196,10 +196,48 @@ pub(super) fn current_index(masks: &[Mask], focus: Option<&str>) -> Option<usize
         .or((!masks.is_empty()).then_some(0))
 }
 
+fn row_index(masks: &[Mask], focus: Option<&str>, mask_id: Option<&str>) -> Option<usize> {
+    match mask_id {
+        Some(id) => masks.iter().position(|mask| mask.id == id),
+        None => current_index(masks, focus),
+    }
+}
+
 impl Studio {
     /// The clip's current mask; see the module.
     pub(super) fn current_mask<'a>(&self, clip: &'a Clip) -> Option<&'a Mask> {
         current_index(&clip.masks, self.mask_focus.as_deref()).map(|index| &clip.masks[index])
+    }
+
+    fn mask_for_row<'a>(&self, clip: &'a Clip, mask_id: Option<&str>) -> Option<&'a Mask> {
+        row_index(&clip.masks, self.mask_focus.as_deref(), mask_id).map(|i| &clip.masks[i])
+    }
+
+    /// Sets the exact mask represented by a keyframe row, using the usual echo.
+    pub fn set_mask_key_value(&mut self, field: ClipField, mask_id: &str, value: f32) {
+        let Some(number) = mask_number_of(field) else {
+            return;
+        };
+        let Some(id) = self.sole_selection() else {
+            return;
+        };
+        let Some(clip) = self.clip(&id) else { return };
+        if !clip
+            .masks
+            .iter()
+            .any(|mask| mask.id == mask_id && mask.get(number).is_some())
+        {
+            return;
+        }
+        let at = place_in(clip, self.playhead);
+        self.commit_targets = vec![id.clone()];
+        self.begin_echo();
+        if let Some(mask) = self
+            .echo_clip_mut(&id)
+            .and_then(|clip| clip.masks.iter_mut().find(|mask| mask.id == mask_id))
+        {
+            mask.write_at(number, f64::from(value), at);
+        }
     }
 
     /// A Mask section field, on the echo of every clip the inspector writes
@@ -354,7 +392,11 @@ impl Studio {
     /// The commands a press on a mask field's diamond makes: a key on the
     /// current mask's number at the playhead, at the value it shows there,
     /// or the key there taken off. Empty when there is nothing to key.
-    pub(super) fn mask_toggle_commands(&self, field: ClipField) -> Vec<Command> {
+    pub(super) fn mask_toggle_commands(
+        &self,
+        field: ClipField,
+        mask_id: Option<&str>,
+    ) -> Vec<Command> {
         let Some(number) = mask_number_of(field) else {
             return Vec::new();
         };
@@ -362,66 +404,39 @@ impl Studio {
             return Vec::new();
         };
         let Some(mask) = self
-            .current_mask(clip)
+            .mask_for_row(clip, mask_id)
             .filter(|mask| mask.get(number).is_some())
         else {
             return Vec::new();
         };
-        let (clip_id, mask_id, number) = (clip.id.clone(), mask.id.clone(), number.to_owned());
-        // Clear only a key the diamond is filled on. A press between two
-        // keys sets one - which the model merges into the nearer slot -
-        // rather than taking off a neighbour the person never aimed at.
-        let here = mask
-            .keys_on(&number)
-            .iter()
-            .find(|key| (key.at - at).abs() <= model::KEY_INSTANT);
-        match here {
-            Some(key) => vec![Command::ClearMaskKey {
-                clip_id,
-                mask_id,
-                number,
-                at: key.at,
-            }],
-            None => {
-                let ease = mask
-                    .keys_on(&number)
-                    .iter()
-                    .rfind(|key| key.at < at)
-                    .map_or(model::KeyEase::LINEAR, |key| key.ease);
-                let value = mask.value_at(&number, at);
-                vec![Command::SetMaskKey {
-                    clip_id,
-                    mask_id,
-                    number,
-                    at,
-                    value,
-                    ease,
-                }]
-            }
-        }
+        mask_toggle_for(clip, mask, number, at)
     }
 
     /// The current mask's keys on a mask field's number, in order; empty
     /// when the field is not a mask's or there is no mask. What stepping
     /// between keys walks.
-    pub(super) fn mask_key_times(&self, field: ClipField) -> Vec<f64> {
+    pub(super) fn mask_key_times(&self, field: ClipField, mask_id: Option<&str>) -> Vec<f64> {
         let Some(number) = mask_number_of(field) else {
             return Vec::new();
         };
         self.sole_selection()
             .and_then(|id| self.clip(&id))
-            .and_then(|clip| self.current_mask(clip))
+            .and_then(|clip| self.mask_for_row(clip, mask_id))
             .map(|mask| mask.keys_on(number).iter().map(|key| key.at).collect())
             .unwrap_or_default()
     }
 
     /// The command that takes every key off a mask field's number of the
     /// current mask, if it has any.
-    pub(super) fn mask_clear_command(&self, field: ClipField) -> Option<Command> {
+    pub(super) fn mask_clear_command(
+        &self,
+        field: ClipField,
+        mask_id: Option<&str>,
+    ) -> Option<Command> {
         let number = mask_number_of(field)?;
         let clip = self.sole_selection().and_then(|id| self.clip(&id))?;
         let mask = self
-            .current_mask(clip)
+            .mask_for_row(clip, mask_id)
             .filter(|mask| mask.is_keyed(number))?;
         Some(Command::ClearMaskKeys {
             clip_id: clip.id.clone(),
@@ -456,6 +471,41 @@ impl Studio {
     }
 }
 
+fn mask_toggle_for(clip: &Clip, mask: &Mask, number: &str, at: f64) -> Vec<Command> {
+    let (clip_id, mask_id, number) = (clip.id.clone(), mask.id.clone(), number.to_owned());
+    // Clear only a key the diamond is filled on. A press between two
+    // keys sets one - which the model merges into the nearer slot -
+    // rather than taking off a neighbour the person never aimed at.
+    let here = mask
+        .keys_on(&number)
+        .iter()
+        .find(|key| (key.at - at).abs() <= model::KEY_INSTANT);
+    match here {
+        Some(key) => vec![Command::ClearMaskKey {
+            clip_id,
+            mask_id,
+            number,
+            at: key.at,
+        }],
+        None => {
+            let ease = mask
+                .keys_on(&number)
+                .iter()
+                .rfind(|key| key.at < at)
+                .map_or(model::KeyEase::LINEAR, |key| key.ease);
+            let value = mask.value_at(&number, at);
+            vec![Command::SetMaskKey {
+                clip_id,
+                mask_id,
+                number,
+                at,
+                value,
+                ease,
+            }]
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -473,6 +523,34 @@ mod tests {
         assert_eq!(current_index(&list, Some("gone")), Some(0));
         assert_eq!(current_index(&list, None), Some(0));
         assert_eq!(current_index(&[], Some("mask-1")), None);
+    }
+
+    #[test]
+    fn a_keyframe_row_targets_its_own_mask_without_fallback() {
+        let list = masks(&["mask-1", "mask-2"]);
+        assert_eq!(row_index(&list, Some("mask-1"), Some("mask-2")), Some(1));
+        assert_eq!(row_index(&list, Some("mask-1"), Some("gone")), None);
+        assert_eq!(row_index(&list, Some("mask-2"), None), Some(1));
+        assert_eq!(row_index(&list, Some("gone"), None), Some(0));
+    }
+
+    #[test]
+    fn a_mask_row_toggle_targets_its_own_mask_and_keeps_the_instant_rule() {
+        use concat_project::model::ClipKind;
+        let clip = Clip::blank("c1", "t1", ClipKind::Video, "m1", 0.0, 60.0);
+        let mut list = masks(&["mask-1", "mask-2"]);
+        list[1].set_key("x", 0.5, 0.25, model::KeyEase::LINEAR);
+        list[1].set_key("x", 0.6, 0.75, model::KeyEase::LINEAR);
+        let index = row_index(&list, Some("mask-1"), Some("mask-2")).unwrap();
+        let commands = mask_toggle_for(&clip, &list[index], "x", 0.5);
+        assert!(
+            matches!(&commands[..], [Command::ClearMaskKey { clip_id, mask_id, number, at }] if clip_id == "c1" && mask_id == "mask-2" && number == "x" && *at == 0.5)
+        );
+        let commands = mask_toggle_for(&clip, &list[index], "x", 0.501);
+        assert!(
+            matches!(&commands[..], [Command::SetMaskKey { clip_id, mask_id, number, at, .. }] if clip_id == "c1" && mask_id == "mask-2" && number == "x" && *at == 0.501)
+        );
+        assert_eq!(list[0].keys_on("x").len(), 0);
     }
 
     #[test]

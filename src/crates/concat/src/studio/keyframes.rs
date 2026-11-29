@@ -306,6 +306,7 @@ impl Studio {
             rows.push(KeyRowData {
                 field: key_field_of(property),
                 param: SharedString::default(),
+                by_name: false,
                 label: label.into(),
                 keys: marks,
                 state: ClipKeyData {
@@ -354,6 +355,7 @@ impl Studio {
                 rows.push(KeyRowData {
                     field,
                     param: mask.id.as_str().into(),
+                    by_name: false,
                     label: format!("{} · {}", masks::mask_label(mask, index), knob.label).into(),
                     keys: marks,
                     state: ClipKeyData {
@@ -402,6 +404,7 @@ impl Studio {
                 rows.push(KeyRowData {
                     field: ClipField::Scale,
                     param: row.key.clone(),
+                    by_name: true,
                     label: row.label.clone(),
                     keys: marks,
                     state: ClipKeyData {
@@ -445,6 +448,7 @@ impl Studio {
                     rows.push(KeyRowData {
                         field: ClipField::Scale,
                         param: master.as_str().into(),
+                        by_name: true,
                         label: wheel.label.clone(),
                         keys: marks,
                         state: ClipKeyData {
@@ -983,7 +987,7 @@ impl Studio {
     /// press: it never moves the picture, it only says "hold this here".
     pub fn toggle_key(&mut self, field: ClipField) {
         if masks::mask_number_of(field).is_some() {
-            let commands = self.mask_toggle_commands(field);
+            let commands = self.mask_toggle_commands(field, None);
             if !commands.is_empty() {
                 self.apply(Command::Batch { commands });
             }
@@ -1026,7 +1030,7 @@ impl Studio {
     /// Takes every key off a field, leaving it its constant.
     pub fn clear_keys_on(&mut self, field: ClipField) {
         if masks::mask_number_of(field).is_some() {
-            if let Some(command) = self.mask_clear_command(field) {
+            if let Some(command) = self.mask_clear_command(field, None) {
                 self.apply(command);
             }
             return;
@@ -1043,25 +1047,7 @@ impl Studio {
     /// Moves the playhead to this field's previous (-1) or next (+1) key.
     pub fn step_key(&mut self, field: ClipField, delta: i32) {
         if masks::mask_number_of(field).is_some() {
-            let Some((clip, at)) = self.key_point() else {
-                return;
-            };
-            let (start, duration) = (clip.start, clip.duration);
-            let times = self.mask_key_times(field);
-            let target = if delta < 0 {
-                times
-                    .into_iter()
-                    .filter(|&key| key < at - model::KEY_INSTANT)
-                    .reduce(f64::max)
-            } else {
-                times
-                    .into_iter()
-                    .filter(|&key| key > at + model::KEY_INSTANT)
-                    .reduce(f64::min)
-            };
-            if let Some(target) = target {
-                self.seek((start + target * duration) as f32);
-            }
+            self.step_mask_key_inner(field, None, delta);
             return;
         }
         let Some(property) = Self::key_property_of(field) else {
@@ -1076,6 +1062,45 @@ impl Studio {
             return;
         };
         self.seek((start + target * duration) as f32);
+    }
+
+    pub fn toggle_mask_key(&mut self, field: ClipField, mask_id: &str) {
+        let commands = self.mask_toggle_commands(field, Some(mask_id));
+        if !commands.is_empty() {
+            self.apply(Command::Batch { commands });
+        }
+    }
+
+    pub fn clear_mask_key(&mut self, field: ClipField, mask_id: &str) {
+        if let Some(command) = self.mask_clear_command(field, Some(mask_id)) {
+            self.apply(command);
+        }
+    }
+
+    pub fn step_mask_key(&mut self, field: ClipField, mask_id: &str, delta: i32) {
+        self.step_mask_key_inner(field, Some(mask_id), delta);
+    }
+
+    fn step_mask_key_inner(&mut self, field: ClipField, mask_id: Option<&str>, delta: i32) {
+        let Some((clip, at)) = self.key_point() else {
+            return;
+        };
+        let (start, duration) = (clip.start, clip.duration);
+        let times = self.mask_key_times(field, mask_id);
+        let target = if delta < 0 {
+            times
+                .into_iter()
+                .filter(|&key| key < at - model::KEY_INSTANT)
+                .reduce(f64::max)
+        } else {
+            times
+                .into_iter()
+                .filter(|&key| key > at + model::KEY_INSTANT)
+                .reduce(f64::min)
+        };
+        if let Some(target) = target {
+            self.seek((start + target * duration) as f32);
+        }
     }
 
     /// The audio tracks the Audio panel offers for the selection: one label

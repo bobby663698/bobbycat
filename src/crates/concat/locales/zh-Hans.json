@@ -320,6 +320,7 @@
   "format.yesterday": "昨天",
   "keyframesPane.addRemoveKeyPlayhead": "在播放头处添加或移除关键帧",
   "keyframesPane.clearAllKeys": "清除所有关键帧",
+  "keyframesPane.clearRowKeys": "清除此行关键帧",
   "keyframesPane.curves": "曲线",
   "keyframesPane.dopesheet": "摄影表",
   "keyframesPane.easeIn": "缓入",

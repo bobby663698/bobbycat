@@ -320,6 +320,7 @@
   "format.yesterday": "เมื่อวาน",
   "keyframesPane.addRemoveKeyPlayhead": "เพิ่มหรือลบคีย์เฟรมที่หัวเล่น",
   "keyframesPane.clearAllKeys": "ล้างคีย์เฟรมทั้งหมด",
+  "keyframesPane.clearRowKeys": "Clear keys on this row",
   "keyframesPane.curves": "เส้นโค้ง",
   "keyframesPane.dopesheet": "โดปชีต",
   "keyframesPane.easeIn": "ค่อยๆ เร่ง",

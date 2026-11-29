@@ -286,17 +286,20 @@ export component KeyCluster inherits HorizontalLayout {
     /// name instead of `field`, and is handed its state rather than looking
     /// it up. Empty for a field.
     in property <string> name;
+    in property <bool> by-name: root.name != "";
     in property <ClipKeyData> state: Keyframes.row(root.field);
 
     property <bool> live: Keyframes.available;
 
     function toggle() {
-        if (root.name == "") { Keyframes.toggle(root.field); }
-        else { Keyframes.toggle-param(root.name); }
+        if (root.by-name) { Keyframes.toggle-param(root.name); }
+        else if (root.name != "") { Keyframes.mask-toggle(root.field, root.name); }
+        else { Keyframes.toggle(root.field); }
     }
     function step(delta: int) {
-        if (root.name == "") { Keyframes.step(root.field, delta); }
-        else { Keyframes.step-param(root.name, delta); }
+        if (root.by-name) { Keyframes.step-param(root.name, delta); }
+        else if (root.name != "") { Keyframes.mask-step(root.field, root.name, delta); }
+        else { Keyframes.step(root.field, delta); }
     }
 
     spacing: 1px;
@@ -416,6 +419,7 @@ export component Param inherits VerticalLayout {
     in property <ClipField> field;
     /// See KeyCluster: a row keyed by name is handed its key state.
     in property <string> key-name;
+    in property <bool> key-by-name: root.key-name != "";
     in property <ClipKeyData> key-state: Keyframes.row(root.field);
     /// A sentence or two behind a "?" beside the label, on hover, for a
     /// knob whose meaning is not in its name.
@@ -495,6 +499,7 @@ export component Param inherits VerticalLayout {
             KeyCluster {
                 field: root.field;
                 name: root.key-name;
+                by-name: root.key-by-name;
                 state: root.key-state;
             }
         }
