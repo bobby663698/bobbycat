@@ -77,14 +77,28 @@ export component AiDialog inherits Modal {
         padding: 16px;
         spacing: 12px;
 
-        TextInput {
-            height: 72px;
-            text <=> root.data.prompt;
-            font-size: Theme.fs;
-            single-line: false;
-            wrap: word-wrap;
-            read-only: root.data.busy;
-            edited => { root.prompt-edited(self.text); }
+        // A well of its own rather than a bare TextInput: a text box with no
+        // edge is invisible on this surface's background, and a person who
+        // cannot see where to type will press Ask on an empty prompt.
+        Rectangle {
+            height: 96px;
+            border-radius: Theme.r-sm;
+            border-width: 1px;
+            border-color: Theme.line;
+            background: Theme.well;
+
+            TextInput {
+                x: 10px;
+                y: 8px;
+                width: parent.width - 20px;
+                height: parent.height - 16px;
+                text <=> root.data.prompt;
+                font-size: Theme.fs;
+                single-line: false;
+                wrap: word-wrap;
+                read-only: root.data.busy;
+                edited => { root.prompt-edited(self.text); }
+            }
         }
 
         HorizontalLayout {
