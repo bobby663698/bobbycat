@@ -24,6 +24,7 @@ concat-text = { path = "crates/concat-text" }
 concat-vision = { path = "crates/concat-vision" }
 concat-log = { path = "crates/concat-log" }
 concat-agent = { path = "crates/concat-agent" }
+concat-autoedit = { path = "crates/concat-autoedit" }
 concat-script = { path = "crates/concat-script" }
 concat-plugin = { path = "crates/concat-plugin" }
 concat = { path = "crates/concat" }

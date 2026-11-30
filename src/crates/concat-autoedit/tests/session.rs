@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah and BobbyCat contributors
+
+//! One conversation, end to end, against a stub endpoint on loopback.
+//!
+//! What is checked here is the order the pieces are put in, and the two
+//! outcomes a window must not draw as errors: a model reporting a gap, and a
+//! candidate whose commands changed nothing.
+
+use concat_agent::Endpoint;
+use concat_autoedit::{Brief, Session, SessionError, Stage, Verdict};
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::path::PathBuf;
+
+const MINIMAL: &str = include_str!("../../concat-project/tests/fixtures/minimal-project.json");
+
+/// Serves `reply` as one OpenAI-shaped SSE stream, once.
+fn stub(reply: &'static str) -> Endpoint {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+    let port = listener.local_addr().expect("the port it got").port();
+    std::thread::spawn(move || {
+        let Ok((mut stream, _)) = listener.accept() else {
+            return;
+        };
+        let mut head = Vec::new();
+        let mut byte = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") {
+            match stream.read(&mut byte) {
+                Ok(1) => head.push(byte[0]),
+                _ => return,
+            }
+        }
+        let text = String::from_utf8_lossy(&head).to_ascii_lowercase();
+        let length: usize = text
+            .split("content-length:")
+            .nth(1)
+            .and_then(|rest| rest.split("\r\n").next())
+            .and_then(|n| n.trim().parse().ok())
+            .unwrap_or(0);
+        let mut body = vec![0u8; length];
+        if stream.read_exact(&mut body).is_err() {
+            return;
+        }
+        let event = serde_json::json!({"choices": [{"delta": {"content": reply}}]});
+        let payload = format!("data: {event}\n\ndata: [DONE]\n\n");
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+            payload.len()
+        );
+        let _ = stream.write_all(response.as_bytes());
+        let _ = stream.flush();
+    });
+    Endpoint::custom("stub", format!("http://127.0.0.1:{port}/v1"), "stub-model")
+}
+
+/// A project folder holding the minimal fixture, under a name nothing else
+/// holds.
+fn project(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "concat-session-{tag}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(&dir).expect("scratch project");
+    std::fs::write(dir.join("concat.json"), MINIMAL).expect("writes the document");
+    dir
+}
+
+fn session(endpoint: Endpoint) -> Session {
+    Session::new(endpoint, Brief::default(), "{}")
+}
+
+/// Two candidates that both change the document.
+const TWO_CUTS: &str = r##"[
+  {"id":"a","title":"Cut A","commands":[
+    {"op":"addTextClip","above":true,"start":0.0,"duration":1.0,
+     "style":{"content":"一","fontFamily":"SimHei","fontSize":0.05,"fontWeight":700,
+     "color":"#ffffff","align":"center"}}]},
+  {"id":"b","title":"Cut B","commands":[
+    {"op":"addTextClip","above":true,"start":0.0,"duration":1.0,
+     "style":{"content":"二","fontFamily":"SimHei","fontSize":0.05,"fontWeight":700,
+     "color":"#ffffff","align":"center"}}]}
+]"##;
+
+/// One candidate whose command names a clip the project does not hold.
+const WRONG_ID: &str = r#"[
+  {"id":"nowhere","title":"Trim nothing","commands":[
+    {"op":"trimClip","clipId":"no-such-clip","edge":"start","delta":0.5,"ripple":false}]}
+]"#;
+
+#[test]
+fn two_answers_become_two_offers() {
+    let dir = project("two");
+    let mut one = session(stub(TWO_CUTS));
+    match one.ask(&dir) {
+        Stage::Ready(offered) => {
+            assert_eq!(offered.len(), 2);
+            assert!(
+                offered
+                    .iter()
+                    .all(|o| matches!(o.verdict, Verdict::Clean(_)))
+            );
+        }
+        other => panic!("expected offers, got {}", name(other)),
+    }
+    assert_eq!(one.adoptable(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_gap_is_an_answer_not_a_failure() {
+    let dir = project("gap");
+    let mut one = session(stub("BLOCKED: the main voice track is missing."));
+    match one.ask(&dir) {
+        Stage::Blocked(gap) => assert!(gap.contains("voice track"), "got {gap}"),
+        other => panic!("expected a gap, got {}", name(other)),
+    }
+    assert_eq!(one.adoptable(), 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_dead_endpoint_is_a_failure() {
+    let dir = project("dead");
+    let port = {
+        let probe = TcpListener::bind("127.0.0.1:0").expect("a port");
+        probe.local_addr().expect("addr").port()
+    };
+    let mut one = session(Endpoint::custom(
+        "dead",
+        format!("http://127.0.0.1:{port}/v1"),
+        "none",
+    ));
+    assert!(matches!(one.ask(&dir), Stage::Failed(_)));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn prose_instead_of_json_is_a_failure() {
+    let dir = project("prose");
+    let mut one = session(stub("I would start with the bus shot."));
+    assert!(matches!(one.ask(&dir), Stage::Failed(_)));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_candidate_that_changes_nothing_is_offered_but_not_adoptable() {
+    let dir = project("inert");
+    let before = std::fs::read_to_string(dir.join("concat.json")).expect("reads");
+    let mut one = session(stub(WRONG_ID));
+    match one.ask(&dir) {
+        Stage::Ready(offered) => {
+            assert_eq!(offered.len(), 1, "it was still proposed");
+            assert!(matches!(offered[0].verdict, Verdict::Inert(_)));
+        }
+        other => panic!("expected an inert offer, got {}", name(other)),
+    }
+    assert_eq!(one.adoptable(), 0);
+    assert!(
+        one.adopt(&dir, 0)
+            .expect("a refusal is not an error")
+            .is_none(),
+        "nothing is written for an inert candidate"
+    );
+    let after = std::fs::read_to_string(dir.join("concat.json")).expect("reads");
+    assert_eq!(before, after, "and the project is untouched");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_candidate_with_no_commands_stops_the_round_with_the_reason() {
+    // The parse is what refuses this one, before any copy is made: an answer
+    // that proposes nothing is not an offer with a bad verdict, it is not an
+    // offer at all.
+    let dir = project("empty");
+    let mut one = session(stub(
+        r#"[{"id":"nothing","title":"Nothing","commands":[]}]"#,
+    ));
+    match one.ask(&dir) {
+        Stage::Failed(why) => assert!(why.contains("proposes no commands"), "got {why}"),
+        other => panic!("expected a failure, got {}", name(other)),
+    }
+    assert_eq!(one.adoptable(), 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_command_the_engine_refuses_carries_its_index() {
+    let dir = project("refused");
+    // A bin item that is not there: the engine refuses rather than no-ops.
+    let mut one = session(stub(
+        r#"[{"id":"gone","title":"Add from a gone bin","commands":[
+        {"op":"addClip","mediaId":"no-such-media","trackId":"t1","start":0.0}]}]"#,
+    ));
+    match one.ask(&dir) {
+        Stage::Ready(offered) => assert!(matches!(offered[0].verdict, Verdict::Rejected(_))),
+        other => panic!("expected a refusal, got {}", name(other)),
+    }
+    let refusal = one.refusal(0).expect("the reason is there to show");
+    assert_eq!(refusal.command, Some(0), "which command was refused");
+    assert_eq!(one.adoptable(), 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn adopting_a_clean_candidate_writes_and_leaves_the_other() {
+    let dir = project("adopt");
+    let mut one = session(stub(TWO_CUTS));
+    one.ask(&dir);
+    let diff = one
+        .adopt(&dir, 0)
+        .expect("adoption runs")
+        .expect("a clean candidate writes");
+    assert!(diff.changed);
+    match one.stage() {
+        Stage::Ready(offered) => assert_eq!(offered.len(), 1, "the taken one is gone"),
+        other => panic!("expected the rest, got {}", name(other)),
+    }
+    assert_eq!(one.adoptable(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn discarding_takes_one_off_without_writing() {
+    let dir = project("discard");
+    let before = std::fs::read_to_string(dir.join("concat.json")).expect("reads");
+    let mut one = session(stub(TWO_CUTS));
+    one.ask(&dir);
+    one.discard(1).expect("discarding runs");
+    assert_eq!(one.adoptable(), 1);
+    let after = std::fs::read_to_string(dir.join("concat.json")).expect("reads");
+    assert_eq!(before, after);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn asking_nothing_and_adopting_are_kept_apart() {
+    let dir = project("idle");
+    let mut one = session(stub(TWO_CUTS));
+    assert!(matches!(one.stage(), Stage::Idle));
+    assert!(matches!(one.adopt(&dir, 0), Err(SessionError::NoOffer)));
+    assert!(matches!(one.discard(0), Err(SessionError::NoOffer)));
+    one.ask(&dir);
+    assert!(matches!(
+        one.adopt(&dir, 9),
+        Err(SessionError::NoSuchCandidate(9))
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn clearing_returns_to_idle_and_keeps_the_brief() {
+    let dir = project("clear");
+    let mut one = session(stub(TWO_CUTS));
+    one.ask(&dir);
+    one.clear();
+    assert!(matches!(one.stage(), Stage::Idle));
+    assert_eq!(one.adoptable(), 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A stage's name, for a panic that says what came back instead.
+fn name(stage: &Stage) -> &'static str {
+    match stage {
+        Stage::Idle => "idle",
+        Stage::Ready(_) => "ready",
+        Stage::Blocked(_) => "blocked",
+        Stage::Failed(_) => "failed",
+    }
+}

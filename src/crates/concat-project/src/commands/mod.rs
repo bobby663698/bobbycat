@@ -260,6 +260,29 @@ pub struct NewMedia {
     pub color_space: ColorSpace,
 }
 
+/// One stop on a tracked path: where the box was, in a mask's own numbers.
+///
+/// The tracker works in source pixels; a command travels as fractions, on the
+/// same terms as [`Mask`]'s `x`, `y`, `width` and `height` - see
+/// `concat_core::roi::RoiFractions`, which this mirrors so that the command
+/// enum needs no geometry type it cannot derive a schema for.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FollowPoint {
+    /// Where in the clip, `0..=1`.
+    pub at: f64,
+    /// The box's centre across, as a fraction of the picture's width from its
+    /// middle.
+    pub x: f64,
+    /// The same, down its height.
+    pub y: f64,
+    /// The box's width, as a fraction of the picture's shorter side.
+    pub width: f64,
+    /// The box's height, on the same terms.
+    pub height: f64,
+}
+
 /// Every edit, as the window sends it: a tagged `op` plus camelCase
 /// fields. [`apply`] is the single place each variant's meaning lives; the
 /// notes here state the contract - clamps, tolerances, what gets minted -
@@ -607,6 +630,61 @@ pub enum Command {
         mask_id: String,
         /// Which number.
         number: String,
+    },
+    /// Puts a tracked path on a mask: where the box was at each stop, keyed
+    /// on the mask's `x`, `y`, `width` and `height`.
+    ///
+    /// The path is computed outside this crate - a tracker reads pixels, and
+    /// nothing here does - so the command carries it rather than running it.
+    /// An empty path is a no-op, and so is a clip or mask the project does
+    /// not hold.
+    ///
+    /// The points are put in order of `at` before they are written, because
+    /// the first one is what the mask's fields fall back to when its keys are
+    /// taken off. Whatever the mask had keyed on those four numbers is
+    /// replaced: a second run is a correction, not a second opinion.
+    FollowMask {
+        /// The clip holding the mask. An unknown id is a no-op.
+        clip_id: String,
+        /// The mask to follow with. One the clip does not hold is a no-op.
+        mask_id: String,
+        /// The path, in whatever order the tracker found it.
+        path: Vec<FollowPoint>,
+    },
+    /// Makes a clip follow a mask's tracked path: where the mask's centre
+    /// went, the clip's offset goes with it, keeping the distance the clip
+    /// had from the box when this ran.
+    ///
+    /// The path is the one [`Command::FollowMask`] wrote, keyed on the mask's
+    /// `x` and `y` as fractions of *that* clip's length. The driven clip's
+    /// keys are fractions of its own length and it may start later, so a stop
+    /// outside it is dropped rather than clamped onto an edge: the clip was
+    /// not on screen then, and a key at zero would pin it there.
+    ///
+    /// Whatever the clip had keyed on its two offsets is replaced. A mask with
+    /// no path, a clip that is not there and a mask that is not there all
+    /// leave the document alone.
+    BindClipToMask {
+        /// The clip to move along the path.
+        clip_id: String,
+        /// The clip holding the mask.
+        mask_clip_id: String,
+        /// The mask whose `x` and `y` keys are the path.
+        mask_id: String,
+        /// How far from the mask's centre the clip sits, as a fraction of
+        /// the frame. Zero - the default - puts it on the box, which is what
+        /// a sticker covering a face wants; a sticker above a head asks for
+        /// a negative `shiftY`.
+        ///
+        /// It is a parameter and not the clip's current offset on purpose: a
+        /// second binding with the same numbers lands in the same place,
+        /// where reading the clip's own position would drift by however far
+        /// the first binding moved it.
+        #[serde(default)]
+        shift_x: f64,
+        /// The same, down the frame.
+        #[serde(default)]
+        shift_y: f64,
     },
     /// Sets or clears a picture's cutout: the mask that takes its
     /// background away. Tidied on the way in; see [`Cutout::tidy`].
@@ -1281,6 +1359,10 @@ impl Command {
             Command::ClearClipKey { at, .. }
             | Command::ClearEffectKey { at, .. }
             | Command::ClearMaskKey { at, .. } => bad([*at]),
+            Command::FollowMask { path, .. } => path
+                .iter()
+                .any(|point| bad([point.at, point.x, point.y, point.width, point.height])),
+            Command::BindClipToMask { .. } => false,
             Command::SetClipCutout { cutout, .. } => cutout.as_ref().is_some_and(|cutout| {
                 bad([cutout.feather]) || cutout.strokes.iter().any(bad_stroke)
             }),
@@ -1458,6 +1540,8 @@ pub fn apply(
         | Command::SetMaskKey { .. }
         | Command::ClearMaskKey { .. }
         | Command::ClearMaskKeys { .. }
+        | Command::FollowMask { .. }
+        | Command::BindClipToMask { .. }
         | Command::SetClipSpeedCurve { .. }
         | Command::SetClipTransform { .. }
         | Command::FrameClip { .. }) => properties::apply(project, mint, command),

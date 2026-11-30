@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah and BobbyCat contributors
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Glyph } from "../icons.slint";
+import { Button, Modal } from "../primitives/modal.slint";
+
+// One candidate the model proposed, as the sheet shows it.
+export struct AiOffer {
+    /// Stable within the round; what `adopted` and `discarded` name.
+    id: string,
+    title: string,
+    /// The model's reason, in its own words. Shown, never trusted.
+    rationale: string,
+    /// How many places the document changed, measured on a copy, already
+    /// worded - the sheet does no formatting.
+    changes: string,
+    /// 0 clean, 1 inert (changed nothing), 2 refused, 3 could not be tried.
+    state: int,
+    /// Why it is not adoptable, when it is not: the engine's words, or the
+    /// fact that its commands did nothing.
+    note: string,
+    adoptable: bool,
+}
+
+export struct AiData {
+    open: bool,
+    /// What the person is asking for.
+    prompt: string,
+    /// The style the round will be cut in, by name. Empty when none.
+    style: string,
+    /// A round is running: the prompt cannot be edited and nothing pressed.
+    busy: bool,
+    /// 0 idle, 1 ready, 2 blocked (material is missing), 3 failed.
+    stage: int,
+    /// One line under the prompt: what is happening, or the gap the model
+    /// named. A gap is an answer, so it is shown as text, not as an error.
+    status: string,
+    offers: [AiOffer],
+}
+
+// One round of cuts: ask, read what came back, take one.
+//
+// The two outcomes this sheet must not draw as failures are the model
+// saying what material is missing, and a candidate whose commands changed
+// nothing - both are ordinary, and a person who learns to ignore "errors"
+// here will ignore the one that matters.
+//
+// Nothing is written until `adopted`; every change count shown was measured
+// on a copy of the project.
+export component AiDialog inherits Modal {
+    in-out property <AiData> data;
+
+    /// What is typed, so the caller's copy stays the source of truth.
+    callback prompt-edited(text: string);
+    /// Run one round.
+    callback asked();
+    callback adopted(index: int);
+    callback discarded(index: int);
+    callback dismiss();
+
+    open: root.data.open;
+    title: I18n.t("ai.title");
+    glyph: Glyph.sparkle;
+    surface-width: 620px;
+    surface-height: 560px;
+    dismissable: !root.data.busy;
+
+    closed => {
+        if (!root.data.busy) {
+            root.dismiss();
+        }
+    }
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        // A well of its own rather than a bare TextInput: a text box with no
+        // edge is invisible on this surface's background, and a person who
+        // cannot see where to type will press Ask on an empty prompt.
+        Rectangle {
+            height: 96px;
+            border-radius: Theme.r-sm;
+            border-width: 1px;
+            border-color: Theme.line;
+            background: Theme.well;
+
+            TextInput {
+                x: 10px;
+                y: 8px;
+                width: parent.width - 20px;
+                height: parent.height - 16px;
+                text <=> root.data.prompt;
+                font-size: Theme.fs;
+                single-line: false;
+                wrap: word-wrap;
+                read-only: root.data.busy;
+                edited => { root.prompt-edited(self.text); }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 12px;
+
+            Text {
+                text: root.data.style;
+                color: Theme.fg-dim;
+                font-size: Theme.fs-sm;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            Button {
+                label: I18n.t("ai.ask");
+                primary: true;
+                enabled: !root.data.busy;
+                clicked => { root.asked(); }
+            }
+        }
+
+        Text {
+            text: root.data.status;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+            // A gap and a failure read the same; only the accent differs, so
+            // a person can tell "it needs material" from "it did not work".
+            color: root.data.stage == 2 ? Theme.accent : Theme.fg-muted;
+        }
+
+        for offer[index] in root.data.offers: Rectangle {
+            border-radius: Theme.r-sm;
+            border-width: 1px;
+            border-color: Theme.line;
+            background: Theme.well;
+
+            VerticalLayout {
+                padding: 12px;
+                spacing: 6px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+
+                    Text {
+                        text: offer.title;
+                        font-size: Theme.fs;
+                        font-weight: 700;
+                        color: Theme.fg;
+                        horizontal-stretch: 1;
+                        wrap: word-wrap;
+                    }
+
+                    Text {
+                        text: offer.changes;
+                        font-size: Theme.fs-sm;
+                        color: offer.adoptable ? Theme.accent : Theme.fg-dim;
+                        vertical-alignment: center;
+                    }
+                }
+
+                if (offer.rationale != ""): Text {
+                    text: offer.rationale;
+                    font-size: Theme.fs-sm;
+                    color: Theme.fg-muted;
+                    wrap: word-wrap;
+                }
+
+                if (offer.note != ""): Text {
+                    text: offer.note;
+                    font-size: Theme.fs-sm;
+                    color: Theme.fg-dim;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+
+                    Button {
+                        label: I18n.t("ai.discard");
+                        enabled: !root.data.busy;
+                        clicked => { root.discarded(index); }
+                    }
+
+                    Button {
+                        label: I18n.t("ai.adopt");
+                        primary: true;
+                        enabled: offer.adoptable && !root.data.busy;
+                        clicked => { root.adopted(index); }
+                    }
+                }
+            }
+        }
+
+        Rectangle { vertical-stretch: 1; background: transparent; }
+
+        HorizontalLayout {
+            alignment: end;
+
+            Button {
+                label: I18n.t("ai.close");
+                enabled: !root.data.busy;
+                clicked => { root.dismiss(); }
+            }
+        }
+    }
+}
