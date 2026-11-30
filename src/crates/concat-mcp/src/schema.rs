@@ -459,11 +459,11 @@ mod tests {
     #[test]
     fn the_tool_list_fits_an_agents_context() {
         // Every tool's schema sits in the agent's context for the whole
-        // session. Measured at about 162 KB in all once shapes became
-        // editable figures (#288), 61 KB of it the whole edit vocabulary
-        // under edit_apply; cutting nested descriptions to one sentence
-        // saved only 7% and lost what agents need. A type that grows past
-        // these is worth a look before it ships.
+        // session. Measured at about 180 KB in all once the two tracking
+        // commands joined the edit vocabulary (#288), 71 KB of it the whole
+        // edit vocabulary under edit_apply; cutting nested descriptions to
+        // one sentence saved only 7% and lost what agents need. A type that
+        // grows past these is worth a look before it ships.
         let toolbox = crate::tools::Toolbox::new();
         let sizes: Vec<(String, usize)> = toolbox
             .list()
@@ -471,7 +471,7 @@ mod tests {
             .map(|tool| (tool["name"].to_string(), tool.to_string().len()))
             .collect();
         let total: usize = sizes.iter().map(|(_, size)| size).sum();
-        assert!(total < 180_000, "{total}: {sizes:?}");
+        assert!(total < 200_000, "{total}: {sizes:?}");
         for (name, size) in &sizes {
             assert!(*size < 72_000, "{name}: {size}");
         }
