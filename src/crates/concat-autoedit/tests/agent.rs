@@ -70,12 +70,50 @@ fn stub(reply: &'static str) -> Endpoint {
 }
 
 #[test]
+fn a_house_style_reaches_the_prompt() {
+    let recipe = concat_autoedit::Recipe::builtin()
+        .into_iter()
+        .find(|one| one.name == "clean-expert")
+        .expect("clean-expert ships");
+    let brief = Brief {
+        goal: "a 30 second cut".to_owned(),
+        recipe: Some(recipe),
+        ..Brief::default()
+    };
+    let sent = messages(&brief, r#"{"clips": []}"#);
+    let text = &sent[0].content;
+    assert!(
+        text.contains("The house style is \"Clean Expert\""),
+        "the style is named"
+    );
+    assert!(
+        text.contains("One shot runs between 2.5 and 4 seconds"),
+        "shot length is carried"
+    );
+    assert!(
+        text.contains("Hard rules."),
+        "the twelve rules are still there"
+    );
+}
+
+#[test]
+fn no_house_style_leaves_the_prompt_as_it_was() {
+    let brief = Brief {
+        goal: "a 30 second cut".to_owned(),
+        ..Brief::default()
+    };
+    let sent = messages(&brief, r#"{"clips": []}"#);
+    assert!(!sent[0].content.contains("house style"));
+}
+
+#[test]
 fn one_round_comes_back_as_candidates() {
     let endpoint = stub(REPLY);
     let brief = Brief {
         goal: "cut this into a 60 second teaser".to_owned(),
         target_seconds: Some(60.0),
         tone: Some("brisk".to_owned()),
+        ..Brief::default()
     };
     let candidates = propose(&endpoint, &brief, r#"{"timelines": []}"#)
         .expect("the stub answers with a candidate");

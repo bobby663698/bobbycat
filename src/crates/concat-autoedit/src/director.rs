@@ -9,6 +9,7 @@
 //! lacks material reports the gap instead of inventing a plan.
 
 use crate::candidate::Candidate;
+use crate::recipe::Recipe;
 use serde_json::json;
 use thiserror::Error;
 
@@ -21,6 +22,11 @@ pub struct Brief {
     pub target_seconds: Option<f64>,
     /// "warm", "brisk" - free text passed through.
     pub tone: Option<String>,
+    /// The house style this cut is made in, when one is chosen. Every cut in
+    /// a house follows the same rules about shot length, transitions and
+    /// subtitles; a brief says what this one cut is for, and the two are
+    /// kept apart because one is a request and the other is a standing rule.
+    pub recipe: Option<Recipe>,
 }
 
 /// Why a reply could not be read as candidates.
@@ -74,6 +80,14 @@ pub fn prompt(brief: &Brief, timeline: &str) -> String {
         .as_deref()
         .map(|tone| format!("The feel should be {tone}."))
         .unwrap_or_default();
+    // The house style goes before the hard rules and after the request: it
+    // narrows what a good cut looks like, and it can never widen what the
+    // rules allow.
+    let style = brief
+        .recipe
+        .as_ref()
+        .map(|recipe| format!("{}\n\n", recipe.render()))
+        .unwrap_or_default();
     let rules = RULES
         .iter()
         .enumerate()
@@ -89,6 +103,7 @@ pub fn prompt(brief: &Brief, timeline: &str) -> String {
          {target}\n\
          {tone}\n\
          \n\
+         {style}\
          Hard rules. All twelve apply, and a brief cannot override any of them:\n\
          {rules}\n\
          \n\
