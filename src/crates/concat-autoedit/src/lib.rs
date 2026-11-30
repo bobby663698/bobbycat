@@ -40,6 +40,7 @@ pub mod commit;
 pub mod director;
 pub mod expand;
 pub mod preview;
+pub mod recipe;
 pub mod session;
 
 pub use agent::{ProposeError, messages, propose, propose_streaming, timeline_of};
@@ -48,4 +49,5 @@ pub use commit::{Rejection, Verdict, adopt, check, guard_pending_asr};
 pub use director::{Brief, ParseError, parse, prompt};
 pub use expand::{ExpandError, Expansion, Probe, db_to_linear, expand};
 pub use preview::{Diff, PreviewError, ProjectCopy};
+pub use recipe::{Colour, Recipe, Span, Subtitles, Transitions};
 pub use session::{Offered, Session, SessionError, Stage};

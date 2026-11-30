@@ -1,0 +1,19 @@
+{
+  "name": "energetic-vlog",
+  "title": "Energetic Vlog",
+  "tone": "quick and upbeat, cutting on the beat of the speech",
+  "target_seconds": 40,
+  "shot": { "min": 1.2, "max": 2.8 },
+  "transitions": {
+    "default": "cuts",
+    "on_scene_change": "a 0.2 s dissolve",
+    "avoid": ["long dissolve"]
+  },
+  "subtitles": { "font_size": 0.068, "max_chars_per_line": 10 },
+  "colour": { "preset": "bright and saturated", "strength": 0.55 },
+  "music": "upbeat, ducked under every spoken line",
+  "avoid": [
+    "hold a shot past three seconds",
+    "let the music cover the voice"
+  ]
+}

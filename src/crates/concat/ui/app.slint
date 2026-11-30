@@ -1121,6 +1121,7 @@ export component App inherits Window {
     // because the prompt is typed into the sheet and read back by it.
     in-out property <AiData> ai;
     callback ai-prompt-edited(text: string);
+    callback ai-recipe-picked(name: string);
     callback ai-asked();
     callback ai-adopted(index: int);
     callback ai-discarded(index: int);
@@ -1260,6 +1261,7 @@ export component App inherits Window {
         data: root.ai;
         prompt-edited(text) => { root.ai-prompt-edited(text); }
         asked => { root.ai-asked(); }
+        recipe-picked(name) => { root.ai-recipe-picked(name); }
         adopted(index) => { root.ai-adopted(index); }
         discarded(index) => { root.ai-discarded(index); }
         dismiss => { root.ai-dismissed(); }

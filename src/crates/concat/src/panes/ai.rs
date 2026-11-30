@@ -17,13 +17,13 @@
 
 use std::path::Path;
 
-use concat_autoedit::{Brief, Offered, Session, Stage, Verdict};
+use concat_autoedit::{Brief, Offered, Recipe, Session, Stage, Verdict};
 use concat_project::Command;
 use slint::{ModelRc, SharedString, VecModel};
 
 use crate::i18n::{t, tf};
 use crate::studio::Studio;
-use crate::ui::{AiData, AiOffer};
+use crate::ui::{AiData, AiOffer, AiRecipe};
 
 /// Everything that can happen to the AI sheet.
 pub enum AiMsg {
@@ -33,6 +33,8 @@ pub enum AiMsg {
     Close,
     /// What the person typed.
     PromptEdited(String),
+    /// A house style was chosen, by name; empty clears it.
+    RecipePicked(String),
     /// Ask for one round.
     Ask,
     /// The round came back, whatever it came to.
@@ -53,6 +55,7 @@ impl std::fmt::Debug for AiMsg {
             Self::Open => "AiMsg::Open",
             Self::Close => "AiMsg::Close",
             Self::PromptEdited(_) => "AiMsg::PromptEdited",
+            Self::RecipePicked(_) => "AiMsg::RecipePicked",
             Self::Ask => "AiMsg::Ask",
             Self::Asked(_) => "AiMsg::Asked",
             Self::Adopt(_) => "AiMsg::Adopt",
@@ -67,6 +70,10 @@ pub struct AiPane {
     prompt: String,
     busy: bool,
     session: Option<Session>,
+    /// The house style a round is made in, when one is chosen. Kept as the
+    /// recipe itself rather than its name so the prompt can be built without
+    /// looking anything up again.
+    recipe: Option<Recipe>,
     /// A line under the prompt that is the pane's own: why a round could not
     /// start, or which cut was taken. A round's own outcome lives in its
     /// stage.
@@ -96,10 +103,31 @@ impl AiPane {
                 Stage::Idle => {}
             }
         }
+        let recipes = Recipe::builtin()
+            .into_iter()
+            .map(|one| AiRecipe {
+                name: one.name.as_str().into(),
+                title: if one.title.is_empty() {
+                    one.name.as_str().into()
+                } else {
+                    one.title.as_str().into()
+                },
+            })
+            .collect::<Vec<_>>();
         AiData {
             open: self.open,
             prompt: self.prompt.as_str().into(),
-            style: SharedString::new(),
+            style: self
+                .recipe
+                .as_ref()
+                .map(|one| SharedString::from(one.title.as_str()))
+                .unwrap_or_default(),
+            recipes: ModelRc::new(VecModel::from(recipes)),
+            recipe: self
+                .recipe
+                .as_ref()
+                .map(|one| SharedString::from(one.name.as_str()))
+                .unwrap_or_default(),
             busy: self.busy,
             stage,
             status: status.as_str().into(),
@@ -116,6 +144,13 @@ impl AiPane {
             }
             AiMsg::Close => self.open = false,
             AiMsg::PromptEdited(text) => self.prompt = text,
+            AiMsg::RecipePicked(name) => {
+                self.recipe = if name.is_empty() {
+                    None
+                } else {
+                    Recipe::builtin().into_iter().find(|one| one.name == name)
+                };
+            }
             AiMsg::Ask => self.ask(studio),
             AiMsg::Asked(session) => {
                 self.busy = false;
@@ -162,6 +197,7 @@ impl AiPane {
         };
         let brief = Brief {
             goal: self.prompt.clone(),
+            recipe: self.recipe.clone(),
             ..Brief::default()
         };
         let mut session = Session::new(endpoint, brief, timeline);
