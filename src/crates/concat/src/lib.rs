@@ -2230,6 +2230,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_ai_prompt_edited(on_window!(|state, text: slint::SharedString| {
         state.handle(Msg::Ai(AiMsg::PromptEdited(text.to_string())));
     }));
+    app.on_ai_recipe_picked(on_window!(|state, name: slint::SharedString| {
+        state.handle(Msg::Ai(AiMsg::RecipePicked(name.to_string())));
+    }));
     app.on_ai_asked(on_window!(|state| {
         state.handle(Msg::Ai(AiMsg::Ask));
     }));

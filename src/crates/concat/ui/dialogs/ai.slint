@@ -24,12 +24,24 @@ export struct AiOffer {
     adoptable: bool,
 }
 
+// One house style, as the sheet's row of choices draws it.
+export struct AiRecipe {
+    /// Stable key: what `recipe-picked` sends back.
+    name: string,
+    /// What a person reads.
+    title: string,
+}
+
 export struct AiData {
     open: bool,
     /// What the person is asking for.
     prompt: string,
     /// The style the round will be cut in, by name. Empty when none.
     style: string,
+    /// Every house style this build ships, in menu order.
+    recipes: [AiRecipe],
+    /// The one chosen, by name. Empty means no style is imposed.
+    recipe: string,
     /// A round is running: the prompt cannot be edited and nothing pressed.
     busy: bool,
     /// 0 idle, 1 ready, 2 blocked (material is missing), 3 failed.
@@ -54,6 +66,8 @@ export component AiDialog inherits Modal {
 
     /// What is typed, so the caller's copy stays the source of truth.
     callback prompt-edited(text: string);
+    /// A house style was chosen, by name. Empty clears the choice.
+    callback recipe-picked(name: string);
     /// Run one round.
     callback asked();
     callback adopted(index: int);
@@ -104,8 +118,11 @@ export component AiDialog inherits Modal {
         HorizontalLayout {
             spacing: 12px;
 
+            // The chosen style as words, only when there is no row of chips
+            // to show it: otherwise the name would say the same thing twice,
+            // once in the row and once beside the button.
             Text {
-                text: root.data.style;
+                text: root.data.recipes.length == 0 ? root.data.style : "";
                 color: Theme.fg-dim;
                 font-size: Theme.fs-sm;
                 vertical-alignment: center;
@@ -118,6 +135,47 @@ export component AiDialog inherits Modal {
                 enabled: !root.data.busy;
                 clicked => { root.asked(); }
             }
+        }
+
+        // The house styles, as chips: three of them, so a row reads faster
+        // than a dropdown and shows every choice at once.
+        if (root.data.recipes.length > 0): HorizontalLayout {
+            spacing: 6px;
+
+            for one in root.data.recipes: Rectangle {
+                height: 26px;
+                border-radius: 13px;
+                border-width: 1px;
+                border-color: root.data.recipe == one.name ? Theme.accent : Theme.line;
+                background: root.data.recipe == one.name ? Theme.accent-soft : Theme.field;
+                opacity: root.data.busy ? 0.5 : 1.0;
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    alignment: center;
+
+                    Text {
+                        text: one.title;
+                        font-size: Theme.fs-sm;
+                        color: root.data.recipe == one.name ? Theme.accent : Theme.fg-muted;
+                        vertical-alignment: center;
+                    }
+                }
+
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        if (!root.data.busy) {
+                            // Tapping the chosen one clears it: a style that
+                            // cannot be turned off is a style forced on.
+                            root.recipe-picked(root.data.recipe == one.name ? "" : one.name);
+                        }
+                    }
+                }
+            }
+
+            Rectangle { horizontal-stretch: 1; background: transparent; }
         }
 
         Text {
