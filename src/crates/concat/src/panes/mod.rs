@@ -116,11 +116,11 @@ pub fn activity(msg: &Msg) -> Option<Activity> {
         Msg::Export(ExportMsg::Start) => {
             return Some(Activity::once(Info, "export: started".to_owned()));
         }
-        Msg::Export(ExportMsg::Finished(Ok(report))) => {
+        Msg::Export(ExportMsg::Finished(Ok(report), _)) => {
             let path = &report.path;
             return Some(Activity::once(Info, format!("export: finished · {path}")));
         }
-        Msg::Export(ExportMsg::Finished(Err(error))) => {
+        Msg::Export(ExportMsg::Finished(Err(error), _)) => {
             return Some(Activity::once(
                 Error,
                 format!("export: failed: {error}; no file was finished"),
