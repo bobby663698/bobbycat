@@ -62,6 +62,14 @@ fn main() -> Result<(), slint::PlatformError> {
             slint::PlatformError::Other(error)
         });
     }
+    // Risky work in a process of its own: the export runs on a device this
+    // helper opens, so a driver that crashes takes only this process down,
+    // not the editor. Log to standard error, answers on standard output.
+    if let Ok(Launch::Worker(job)) = &launch {
+        let _ = concat_host::logs::open_console(None);
+        let table = [concat_worker::entry::<concat_host::export_apart::Export>()];
+        std::process::exit(concat_worker::serve(&table, job));
+    }
     // A desktop's console is its standard error, which a packaged build
     // has wired to nowhere; hence the file underneath it.
     concat::open_logging(None);
@@ -89,6 +97,10 @@ fn main() -> Result<(), slint::PlatformError> {
             log::error!("smoke: could not start: {error}");
         }),
         // Answered above, before the log was opened.
-        Launch::Version | Launch::Schema | Launch::WhisperCpu | Launch::Mcp(_) => Ok(()),
+        Launch::Version
+        | Launch::Schema
+        | Launch::WhisperCpu
+        | Launch::Mcp(_)
+        | Launch::Worker(_) => Ok(()),
     }
 }
