@@ -743,7 +743,10 @@ impl ExportPane {
                         // diagnostics stay in the worker's log, which the
                         // window copies, so the report carries no notes.
                         return result
-                            .map(|path| ExportReport { path, notes: Vec::new() })
+                            .map(|path| ExportReport {
+                                path,
+                                notes: Vec::new(),
+                            })
                             .map_err(|halt| halt.to_string());
                     }
                 }
