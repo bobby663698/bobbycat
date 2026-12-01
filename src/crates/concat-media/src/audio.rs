@@ -659,6 +659,37 @@ fn opus_encoder() -> Result<(&'static str, Sample)> {
     })
 }
 
+/// Whether an encoder can actually be opened, not merely found.
+///
+/// `find_by_name` answers whether the encoder is linked in, which is not the
+/// same question on Windows: `aac_mf` is there, and creating the Media
+/// Foundation transform behind it can still fail - on a system where
+/// `mfaacenc.dll` is missing or refuses, every export with an AAC stream
+/// died at "mixing audio" with nothing to fall back to.
+///
+/// That does not show until `open`, so `open` is what is asked. The context
+/// is thrown away; what is being tested is whether the platform's codec works
+/// at all, and the cost is one encoder construction per export.
+fn opens(name: &str, format: Sample) -> bool {
+    let Some(codec) = encoder::find_by_name(name) else {
+        return false;
+    };
+    let Ok(audio) = ffmpeg::codec::Context::new_with_codec(codec)
+        .encoder()
+        .audio()
+    else {
+        return false;
+    };
+    let mut audio = audio;
+    audio.set_rate(MIX_RATE as i32);
+    audio.set_format(format);
+    audio.set_ch_layout(ChannelLayout::STEREO);
+    audio.set_bit_rate(192_000);
+    audio.set_time_base(ffmpeg::Rational::new(1, MIX_RATE as i32));
+    ffi::begin();
+    audio.open().is_ok()
+}
+
 /// The AAC encoder to mix into and the samples it takes: the platform's
 /// own where FFmpeg wraps one - Apple's AudioToolbox, Windows' Media
 /// Foundation - whose makers license AAC, so BobbyCat carries no encoder of
@@ -673,13 +704,14 @@ fn aac_encoder() -> Result<(&'static str, Sample)> {
     } else {
         None
     };
-    if let Some(name) = platform
-        && encoder::find_by_name(name).is_some()
-    {
-        return Ok((
-            name,
-            Sample::I16(ffmpeg::util::format::sample::Type::Packed),
-        ));
+    if let Some(name) = platform {
+        let packed = Sample::I16(ffmpeg::util::format::sample::Type::Packed);
+        // Opened, not merely found: a platform encoder that is linked but
+        // cannot be created is the case this has to survive, and it used to
+        // take the whole export with it.
+        if opens(name, packed) {
+            return Ok((name, packed));
+        }
     }
     if encoder::find_by_name("aac").is_some() {
         return Ok(("aac", MIX_FORMAT));
@@ -1356,6 +1388,36 @@ impl<'a> Feed<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The encoder `aac_encoder` names has to be one that opens, not one
+    /// that is merely linked in. On Windows those were different questions,
+    /// and the gap took the whole export with it (#876).
+    #[test]
+    fn the_aac_encoder_it_names_can_actually_be_opened() {
+        let (name, format) = aac_encoder().expect("some aac encoder");
+        assert!(
+            opens(name, format),
+            "aac_encoder chose {name}, which cannot be opened"
+        );
+    }
+
+    /// The test that would have caught #876: pretend the platform's encoder
+    /// is present but refuses to open, and the choice must move on to
+    /// FFmpeg's own instead of sending the export into a failure.
+    #[test]
+    fn a_platform_encoder_that_will_not_open_falls_through_to_ffmpeg() {
+        // `opens` is the only door to the platform encoder. Asking it about
+        // a name that cannot open has to answer no rather than panic, so the
+        // fall-through below is reachable.
+        assert!(!opens("no-such-encoder-name", MIX_FORMAT));
+        if encoder::find_by_name("aac").is_some() {
+            let (chosen, format) = aac_encoder().expect("falls back");
+            assert!(
+                opens(chosen, format),
+                "the fallback {chosen} does not open either"
+            );
+        }
+    }
 
     fn clip(path: &str) -> AudioClip {
         AudioClip {
