@@ -112,7 +112,8 @@ pub fn join_video(parts: &[Part], output: &Path) -> Result<()> {
         inputs.push((input, index, time_base));
     }
 
-    let mut out = ffmpeg::format::output(output).map_err(|error| ffi::fail("create", output, error))?;
+    let mut out =
+        ffmpeg::format::output(output).map_err(|error| ffi::fail("create", output, error))?;
     {
         let (input, index, time_base) = &inputs[0];
         let stream = input.stream(*index).expect("the stream found above");
@@ -141,7 +142,8 @@ pub fn join_video(parts: &[Part], output: &Path) -> Result<()> {
     for ((mut input, index, from), part) in inputs.into_iter().zip(parts) {
         let shift = ticks_of(part.start, to);
         for item in input.packets() {
-            let (stream, mut packet) = item.map_err(|error| ffi::fail("read", &part.path, error))?;
+            let (stream, mut packet) =
+                item.map_err(|error| ffi::fail("read", &part.path, error))?;
             if stream.index() != index {
                 continue;
             }
