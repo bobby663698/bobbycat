@@ -2395,6 +2395,88 @@ struct Writer {
 type EncoderThread =
     std::thread::JoinHandle<Result<std::time::Duration, (i64, concat_media::Error)>>;
 
+/// Debug-only dump of the exact buffers handed to the encoder, set by
+/// `CONCAT_EXPORT_DUMP_DIR`. Nothing is written when it is unset, so a
+/// normal export pays no cost and behaves exactly as before. This exists
+/// to say where a difference first appears - compositor output, RGB, or
+/// the 4:2:0 YUV the encoder actually consumes - and is not a user-facing
+/// export format. `CONCAT_EXPORT_DUMP_LIMIT` caps how many frames land
+/// (default 8), so a long export cannot fill the disk.
+#[derive(Default)]
+struct DumpFrames {
+    dir: Option<PathBuf>,
+    limit: usize,
+}
+
+impl DumpFrames {
+    fn from_env() -> Self {
+        let dir = std::env::var_os("CONCAT_EXPORT_DUMP_DIR").map(PathBuf::from);
+        let limit = std::env::var("CONCAT_EXPORT_DUMP_LIMIT")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(8);
+        Self { dir, limit }
+    }
+
+    /// Write the RGBA the compositor produced, before any colour conversion.
+    fn frame(&self, written: i64, frame: &Frame) {
+        let Some(dir) = &self.dir else { return };
+        if written >= self.limit as i64 {
+            return;
+        }
+        let stem = format!("frame-{written:06}");
+        let raw = dir.join(format!("{stem}.rgba"));
+        let meta = dir.join(format!("{stem}.json"));
+        let result = std::fs::write(&raw, frame.pixels())
+            .and_then(|()| {
+                let json = format!(
+                    "{{\"kind\":\"rgba\",\"width\":{},\"height\":{},\"depth\":\"{:?}\",\"signal\":\"{:?}\",\"bytes\":{}}}\n",
+                    frame.width(),
+                    frame.height(),
+                    frame.depth(),
+                    frame.signal(),
+                    frame.pixels().len(),
+                );
+                std::fs::write(&meta, json)
+            })
+            .map_err(|e| e.to_string());
+        if let Err(error) = result {
+            log::warn!("export dump: frame {written} not written: {error}");
+        }
+    }
+
+    /// Write the 4:2:0 YUV the encoder actually takes, planes included.
+    fn yuv(&self, written: i64, picture: &concat_core::frame::Yuv420) {
+        let Some(dir) = &self.dir else { return };
+        if written >= self.limit as i64 {
+            return;
+        }
+        let stem = format!("yuv-{written:06}");
+        let raw = dir.join(format!("{stem}.yuv"));
+        let meta = dir.join(format!("{stem}.json"));
+        // Yuv420 keeps its planes in one buffer; the accessors expose luma
+        // then chroma, which is exactly the on-disk order documented there.
+        let mut bytes = Vec::with_capacity(picture.luma().len() + picture.chroma().len());
+        bytes.extend_from_slice(picture.luma());
+        bytes.extend_from_slice(picture.chroma());
+        let result = std::fs::write(&raw, &bytes)
+            .and_then(|()| {
+                let json = format!(
+                    "{{\"kind\":\"yuv420\",\"width\":{},\"height\":{},\"layout\":\"{:?}\",\"bytes\":{}}}\n",
+                    picture.width(),
+                    picture.height(),
+                    picture.layout(),
+                    bytes.len(),
+                );
+                std::fs::write(&meta, json)
+            })
+            .map_err(|e| e.to_string());
+        if let Err(error) = result {
+            log::warn!("export dump: yuv {written} not written: {error}");
+        }
+    }
+}
+
 impl Writer {
     /// Opens the encoder `open` makes on a thread of its own - FFmpeg's
     /// contexts are not to be moved between threads, and a phone's
@@ -2433,16 +2515,19 @@ impl Writer {
                 };
                 let mut busy = std::time::Duration::ZERO;
                 let mut written = 0;
+                let dump = DumpFrames::from_env();
                 for job in taken {
                     let begun = std::time::Instant::now();
                     match job {
                         Job::Frame(frame) => {
+                            dump.frame(written, &frame);
                             encoder
                                 .write_frame(&frame)
                                 .map_err(|error| (written, error))?;
                             written += 1;
                         }
                         Job::Yuv(picture) => {
+                            dump.yuv(written, &picture);
                             encoder
                                 .write_yuv(&picture)
                                 .map_err(|error| (written, error))?;
