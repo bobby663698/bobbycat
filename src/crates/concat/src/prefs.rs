@@ -78,6 +78,16 @@ pub struct SavedLayout {
     pub maximized: bool,
 }
 
+/// The format of the last successful export. The codec also names its container.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportFormat {
+    pub codec: String,
+    pub width: u32,
+    pub height: u32,
+    pub bitrate_kbps: Option<u32>,
+}
+
 /// Remembered preferences.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -86,6 +96,7 @@ pub struct Preferences {
     pub dark: Option<bool>,
     /// The parent folder of the last project created successfully.
     pub last_project_location: Option<String>,
+    pub last_export_format: Option<ExportFormat>,
     /// The accent, by the lower-cased name the theme lists it under —
     /// "lime", "sky", ... — or as "#rrggbb" for a colour picked by hand.
     /// `None`, or a name no longer on the list, is the first one, which is
@@ -822,6 +833,22 @@ mod tests {
         std::fs::write(&location, "a file, not a folder").unwrap();
         assert_eq!(prefs.project_location(), None);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_last_export_format_round_trips_and_old_settings_have_none() {
+        let mut prefs: Preferences = serde_json::from_str(r#"{"dark":false}"#).unwrap();
+        assert!(prefs.last_export_format.is_none());
+        prefs.last_export_format = Some(ExportFormat {
+            codec: "hevc".into(),
+            width: 1280,
+            height: 720,
+            bitrate_kbps: Some(3750),
+        });
+        let json = serde_json::to_vec(&prefs).unwrap();
+        let loaded: Preferences = serde_json::from_slice(&json).unwrap();
+        assert_eq!(loaded.last_export_format, prefs.last_export_format);
+        assert_eq!(loaded.dark, Some(false));
     }
 
     #[test]

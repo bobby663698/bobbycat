@@ -22,6 +22,7 @@ use crate::host::{on_ui, spawn_long};
 use crate::i18n::{self, t, tf};
 use crate::panes::Msg;
 use crate::platform;
+use crate::prefs::ExportFormat;
 use crate::studio::{AUDIO_BPS, EXPORT_CRF, EXPORT_SHORT_SIDES, RATES, Studio, home_folder};
 use crate::ui::{ExportData, ExportPhase};
 use slint::{ModelRc, SharedString, VecModel};
@@ -63,7 +64,7 @@ pub enum ExportMsg {
         stage: String,
     },
     /// The render's worker is done: the file and its notes, or why it failed.
-    Finished(Result<ExportReport, String>),
+    Finished(Result<ExportReport, String>, ExportFormat),
     /// The phone has moved the file to where it shows it - the path under
     /// the phone's storage - or could not, and the file is where it was.
     Published(Result<String, String>),
@@ -174,11 +175,8 @@ impl ExportPane {
                 self.phase = ExportPhase::Idle;
                 self.message.clear();
                 self.notes.clear();
-                // The timeline's own size: the one rung that can be picked;
-                // and its own rate, first on the rate list.
-                self.resolution = Self::own_rung(studio);
+                self.restore_format(studio);
                 self.rate = 0;
-                self.follow_canvas(studio);
             }
             ExportMsg::Close => self.open = false,
             ExportMsg::NameEdited(name) => self.name = name,
@@ -248,7 +246,11 @@ impl ExportPane {
                     self.stage = stage;
                 }
             }
-            ExportMsg::Finished(Ok(ExportReport { path, notes })) => {
+            ExportMsg::Finished(Ok(ExportReport { path, notes }), format) => {
+                if studio.prefs.last_export_format.as_ref() != Some(&format) {
+                    studio.prefs.last_export_format = Some(format);
+                    studio.prefs.save(&studio.host.dirs);
+                }
                 self.phase = ExportPhase::Done;
                 self.progress = 1.0;
                 self.written = path.clone();
@@ -272,7 +274,7 @@ impl ExportPane {
                 let folder = platform::published_folder().unwrap_or_default();
                 studio.notify(&tf("export.couldNotPublish", &[&folder, &error]), true);
             }
-            ExportMsg::Finished(Err(error)) => {
+            ExportMsg::Finished(Err(error), _) => {
                 if self.phase == ExportPhase::Idle {
                     // Cancelled: the sheet already went back to idle.
                     return;
@@ -337,15 +339,49 @@ impl ExportPane {
         format!("{name} fps")
     }
 
+    /// Opens on the last successful format that fits this timeline and device.
+    fn restore_format(&mut self, studio: &Studio) {
+        use concat_media::VideoCodec;
+        self.resolution = Self::own_rung(studio);
+        let saved = studio.prefs.last_export_format.as_ref();
+        let codec = saved
+            .and_then(|format| VideoCodec::parse(&format.codec))
+            .filter(|codec| codec.encodable_known() != Some(false));
+        if let Some(index) = codec.and_then(|codec| {
+            VideoCodec::ALL
+                .iter()
+                .position(|&candidate| candidate == codec)
+        }) {
+            self.codec = index;
+        } else {
+            self.codec = 0;
+            self.follow_canvas(studio);
+        }
+
+        let saved_bitrate = saved
+            .filter(|_| codec == Some(self.codec(studio)))
+            .and_then(|format| format.bitrate_kbps)
+            .filter(|kbps| (500..=400_000).contains(kbps));
+        self.custom = saved_bitrate.is_some();
+        if let Some(kbps) = saved_bitrate {
+            self.bitrate = kbps;
+        }
+        if let Some(format) = saved
+            && let Some(rung) = Self::ladder(studio)
+                .into_iter()
+                .position(|short| Self::frame_for(studio, short) == (format.width, format.height))
+        {
+            self.resolution = rung;
+        }
+    }
+
     /// The project's short side, in pixels.
     fn own_short(studio: &Studio) -> u32 {
         let (width, height) = studio.output_size();
         width.min(height).max(2)
     }
 
-    /// The rung of the ladder that is the project's own size: the one
-    /// the sheet lets be picked, since an edit exports at the size it was
-    /// cut at. https://github.com/bobby663698/bobbycat/issues/109
+    /// The default resolution is the one the timeline was cut at.
     fn own_rung(studio: &Studio) -> usize {
         let own = Self::own_short(studio);
         Self::ladder(studio)
@@ -600,6 +636,12 @@ impl ExportPane {
         let project = session.project().clone();
         let project_dir = std::path::PathBuf::from(session.path());
         let (width, height) = self.size(studio);
+        let format = ExportFormat {
+            codec: spec.codec.name().into(),
+            width,
+            height,
+            bitrate_kbps: spec.codec.rate_controlled().then_some(spec.bitrate_kbps),
+        };
         let (num, den) = self.rate(studio);
         let titles = std::sync::Arc::clone(&studio.host.titles);
         let monitor = studio.host.monitor.clone();
@@ -724,7 +766,9 @@ impl ExportPane {
                     });
                 })
             },
-            |studio, _, _, result| studio.handle(Msg::Export(ExportMsg::Finished(result))),
+            move |studio, _, _, result| {
+                studio.handle(Msg::Export(ExportMsg::Finished(result, format)))
+            },
         );
     }
 
