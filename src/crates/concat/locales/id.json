@@ -369,6 +369,7 @@
   "mask.subtract": "Kurangi",
   "mask.thickness": "Ketebalan",
   "mask.title": "Masker",
+  "mediaBin.canvasMatchedVideo": "Kanvas disesuaikan menjadi {0}×{1} mengikuti video. Anda bisa membatalkannya.",
   "mediaBin.importedFiles": "{0} file diimpor",
   "mediaBin.importedOneFile": "1 file diimpor",
   "mediaPane.addAdjustmentLayer": "Tambah lapisan penyesuaian",

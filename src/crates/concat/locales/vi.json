@@ -369,6 +369,7 @@
   "mask.subtract": "Trừ",
   "mask.thickness": "Độ dày",
   "mask.title": "Mặt nạ",
+  "mediaBin.canvasMatchedVideo": "Đã đặt khung hình thành {0}×{1} theo video. Bạn có thể hoàn tác.",
   "mediaBin.importedFiles": "Đã nhập {0} tệp",
   "mediaBin.importedOneFile": "Đã nhập 1 tệp",
   "mediaPane.addAdjustmentLayer": "Thêm lớp điều chỉnh",

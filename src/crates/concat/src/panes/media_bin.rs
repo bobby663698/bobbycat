@@ -217,14 +217,13 @@ impl MediaBin {
                     {
                         studio.apply(command);
                         let (width, height) = studio.output_size();
-                        let message = match crate::i18n::current().as_str() {
-                            "zh-Hans" => format!("画布已按素材改为 {width}×{height}，可撤销。"),
-                            "zh-TW" => format!("畫布已依素材調整為 {width}×{height}，可復原。"),
-                            _ => format!(
-                                "Canvas set to {width}×{height} to match the video. You can undo this."
-                            ),
-                        };
-                        studio.notify(&message, false);
+                        // Through the locale files like every other notice
+                        // here: the three arms this replaces left the other
+                        // twenty-three languages reading English.
+                        studio.notify(
+                            &tf("mediaBin.canvasMatchedVideo", &[&width, &height]),
+                            false,
+                        );
                         return;
                     }
                 }

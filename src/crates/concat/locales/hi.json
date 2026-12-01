@@ -369,6 +369,7 @@
   "mask.subtract": "घटाएं",
   "mask.thickness": "मोटाई",
   "mask.title": "मास्क",
+  "mediaBin.canvasMatchedVideo": "वीडियो के अनुसार कैनवास {0}×{1} कर दिया गया। आप इसे पूर्ववत कर सकते हैं।",
   "mediaBin.importedFiles": "{0} फ़ाइलें इंपोर्ट की गईं",
   "mediaBin.importedOneFile": "1 फ़ाइल इंपोर्ट की गई",
   "mediaPane.addAdjustmentLayer": "एडजस्टमेंट लेयर जोड़ें",

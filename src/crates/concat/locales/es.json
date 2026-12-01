@@ -369,6 +369,7 @@
   "mask.subtract": "Restar",
   "mask.thickness": "Grosor",
   "mask.title": "Máscara",
+  "mediaBin.canvasMatchedVideo": "Lienzo ajustado a {0}×{1} según el vídeo. Puedes deshacerlo.",
   "mediaBin.importedFiles": "{0} archivos importados",
   "mediaBin.importedOneFile": "1 archivo importado",
   "mediaPane.addAdjustmentLayer": "Añadir capa de ajuste",

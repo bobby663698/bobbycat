@@ -369,6 +369,7 @@
   "mask.subtract": "חיסור",
   "mask.thickness": "עובי",
   "mask.title": "מסכה",
+  "mediaBin.canvasMatchedVideo": "הקנבס הותאם ל-{0}×{1} לפי הסרטון. אפשר לבטל.",
   "mediaBin.importedFiles": "יובאו {0} קבצים",
   "mediaBin.importedOneFile": "יובא קובץ אחד",
   "mediaPane.addAdjustmentLayer": "הוספת שכבת התאמה",

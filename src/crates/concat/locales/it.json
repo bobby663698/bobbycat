@@ -369,6 +369,7 @@
   "mask.subtract": "Sottrai",
   "mask.thickness": "Spessore",
   "mask.title": "Maschera",
+  "mediaBin.canvasMatchedVideo": "Tela impostata su {0}×{1} in base al video. Puoi annullare.",
   "mediaBin.importedFiles": "{0} file importati",
   "mediaBin.importedOneFile": "1 file importato",
   "mediaPane.addAdjustmentLayer": "Aggiungi livello di regolazione",

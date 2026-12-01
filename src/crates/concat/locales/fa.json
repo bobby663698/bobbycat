@@ -369,6 +369,7 @@
   "mask.subtract": "تفریق",
   "mask.thickness": "ضخامت",
   "mask.title": "ماسک",
+  "mediaBin.canvasMatchedVideo": "بوم بر اساس ویدیو روی {0}×{1} تنظیم شد. می‌توانید لغو کنید.",
   "mediaBin.importedFiles": "{0} فایل وارد کردن شد",
   "mediaBin.importedOneFile": "1 فایل وارد کردن شد",
   "mediaPane.addAdjustmentLayer": "افزودن لایه تنظیم",
