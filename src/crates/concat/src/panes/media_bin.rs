@@ -180,7 +180,7 @@ impl MediaBin {
             MediaMsg::Imported(results) => {
                 let mut commands = Vec::new();
                 let mut failures = Vec::new();
-                for result in results {
+                for result in &results {
                     match result {
                         Ok(summary) => commands.push(Command::AddMedia {
                             item: summary.to_new_media(),
@@ -196,7 +196,7 @@ impl MediaBin {
                         .iter()
                         .map(|item| item.id.clone())
                         .collect();
-                    studio.apply(Command::Batch { commands });
+                    let imported = studio.apply(Command::Batch { commands }).is_some();
                     // On a phone the files just brought in come back picked,
                     // in the order the system's picker gave them, so Add is
                     // the one tap left between the picker and the timeline.
@@ -212,6 +212,20 @@ impl MediaBin {
                             self.selected = fresh.iter().cloned().collect();
                             self.picked = fresh;
                         }
+                    }
+                    if imported && let Some(command) = imported_canvas(studio.timeline(), &results)
+                    {
+                        studio.apply(command);
+                        let (width, height) = studio.output_size();
+                        let message = match crate::i18n::current().as_str() {
+                            "zh-Hans" => format!("画布已按素材改为 {width}×{height}，可撤销。"),
+                            "zh-TW" => format!("畫布已依素材調整為 {width}×{height}，可復原。"),
+                            _ => format!(
+                                "Canvas set to {width}×{height} to match the video. You can undo this."
+                            ),
+                        };
+                        studio.notify(&message, false);
+                        return;
                     }
                 }
                 if let Some(error) = failures.first() {
@@ -530,6 +544,37 @@ impl MediaBin {
     }
 }
 
+/// A single imported video can set the dimensions of an empty default canvas.
+fn imported_canvas(
+    timeline: &model::Timeline,
+    results: &[Result<MediaSummary, String>],
+) -> Option<Command> {
+    if !timeline.clips.is_empty()
+        || !matches!(
+            (timeline.video.width, timeline.video.height),
+            (1920, 1080) | (1080, 1920)
+        )
+    {
+        return None;
+    }
+    let [Ok(summary)] = results else {
+        return None;
+    };
+    if summary.kind != model::MediaKind::Video {
+        return None;
+    }
+    let source = summary.video.as_ref()?;
+    let video = model::VideoSettings {
+        width: source.width,
+        height: source.height,
+        ..timeline.video
+    };
+    (video != timeline.video && video.is_sane()).then(|| Command::SetTimelineVideo {
+        timeline_id: timeline.id.clone(),
+        video,
+    })
+}
+
 /// The document's kind as the card's.
 fn media_kind_of(kind: model::MediaKind) -> MediaKind {
     match kind {
@@ -560,6 +605,102 @@ mod tests {
             });
         }
         project
+    }
+
+    fn portrait(kind: Kind) -> Result<MediaSummary, String> {
+        Ok(MediaSummary {
+            path: "portrait.mp4".into(),
+            duration: Some(1.0),
+            kind,
+            video: (kind != Kind::Audio).then(|| concat_host::media::VideoStreamInfo {
+                index: 0,
+                codec: "mpeg4".into(),
+                width: 1080,
+                height: 1920,
+                frame_rate: 30.0,
+                frame_rate_fraction: "30/1".into(),
+                color_range: None,
+                color_space: model::ColorSpace::Sdr,
+            }),
+            audio: None,
+            audio_tracks: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn a_single_video_resizes_an_empty_default_canvas_without_changing_its_rate() {
+        let original = model::VideoSettings {
+            rate_num: 24000,
+            rate_den: 1001,
+            ..model::VideoSettings::default()
+        };
+        let mut editor = concat_project::Editor::with_video(original);
+        let command = imported_canvas(editor.project().active(), &[portrait(Kind::Video)])
+            .expect("resize is available");
+        editor.apply(command).expect("resizes the canvas");
+        assert_eq!(
+            editor.project().active().video,
+            model::VideoSettings {
+                width: 1080,
+                height: 1920,
+                ..original
+            }
+        );
+    }
+
+    #[test]
+    fn an_import_leaves_a_canvas_with_clips_alone() {
+        let mut timeline = model::Timeline::default();
+        timeline
+            .clips
+            .push(std::sync::Arc::new(model::Clip::default()));
+        assert!(imported_canvas(&timeline, &[portrait(Kind::Video)]).is_none());
+    }
+
+    #[test]
+    fn a_multi_file_import_leaves_the_canvas_alone() {
+        let timeline = model::Timeline::default();
+        assert!(
+            imported_canvas(&timeline, &[portrait(Kind::Video), portrait(Kind::Video)]).is_none()
+        );
+        assert!(
+            imported_canvas(
+                &timeline,
+                &[portrait(Kind::Video), Err("probe failed".into())]
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn audio_and_stills_leave_the_canvas_alone() {
+        let timeline = model::Timeline::default();
+        for kind in [Kind::Audio, Kind::Image] {
+            assert!(imported_canvas(&timeline, &[portrait(kind)]).is_none());
+        }
+    }
+
+    #[test]
+    fn undo_restores_the_original_canvas_and_keeps_the_media() {
+        let mut editor = concat_project::Editor::new();
+        let summary = portrait(Kind::Video).expect("a probed video");
+        editor
+            .apply(Command::Batch {
+                commands: vec![Command::AddMedia {
+                    item: summary.to_new_media(),
+                }],
+            })
+            .expect("imports the video");
+        let command = imported_canvas(editor.project().active(), &[Ok(summary)])
+            .expect("resize is available");
+        editor.apply(command).expect("resizes the canvas");
+        assert_eq!(editor.project().active().video.width, 1080);
+        assert!(editor.undo());
+        assert_eq!(
+            editor.project().active().video,
+            model::VideoSettings::default()
+        );
+        assert_eq!(editor.project().media.len(), 1);
     }
 
     #[test]
