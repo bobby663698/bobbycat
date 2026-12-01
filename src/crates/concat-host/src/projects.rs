@@ -20,6 +20,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 const MANIFEST: &str = "concat.json";
+
+/// The sidecar whose exclusive lock orders processes over the recents list.
+const RECENTS_LOCK: &str = "recents.lock";
 /// The manifest's earlier names, newest first. Projects created before a
 /// rename keep theirs forever: the manifest is read and written under the
 /// name it has, and only brand-new projects get the current one. A rename
@@ -527,11 +530,51 @@ pub fn open(path: &str) -> Result<ProjectInfo, String> {
 
 /// Moves a project to the front of the recents list.
 pub fn remember(config: &Path, project: &ProjectInfo) -> Result<(), String> {
-    let mut entries = read_recents(config);
-    entries.retain(|entry| !same_path(&entry.path, &project.path));
-    entries.insert(0, project.clone());
-    entries.truncate(MAX_RECENTS);
-    write_recents(config, &entries)
+    held(config, || {
+        let mut entries = read_recents(config);
+        entries.retain(|entry| !same_path(&entry.path, &project.path));
+        entries.insert(0, project.clone());
+        entries.truncate(MAX_RECENTS);
+        write_recents(config, &entries)
+    })?
+}
+
+/// Orders the threads of this process that touch the recents list.
+fn recents_threads() -> &'static Mutex<()> {
+    static THREADS: OnceLock<Mutex<()>> = OnceLock::new();
+    THREADS.get_or_init(|| Mutex::new(()))
+}
+
+/// Runs `body` with the recents list held, against both kinds of neighbour.
+///
+/// The threads of this process are ordered by a mutex. Other processes are
+/// ordered by an exclusive lock on a sidecar file: the window and
+/// `concat --mcp` are separate processes, and both reach the list through
+/// `remember` and `forget`. Each of those reads the list, changes it, and
+/// writes it back, so two processes interleaved lose one of the two changes -
+/// and the loss is silent. The project is simply not in the list next time,
+/// and nothing said why.
+///
+/// The sidecar holds nothing: it is a name to lock, so it needs none of the
+/// byte-range care `lock.rs` takes over a project folder's file.
+fn held<T>(config: &Path, body: impl FnOnce() -> T) -> Result<T, String> {
+    let _threads = recents_threads()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    std::fs::create_dir_all(config)
+        .map_err(|error| format!("could not create {}: {error}", config.display()))?;
+    let sidecar = config.join(RECENTS_LOCK);
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&sidecar)
+        .map_err(|error| format!("could not open {}: {error}", sidecar.display()))?;
+    file.lock()
+        .map_err(|error| format!("could not hold the recents list: {error}"))?;
+    let outcome = body();
+    let _ = file.unlock();
+    Ok(outcome)
 }
 
 /// The recents list, most recent first, with vanished folders dropped.
@@ -588,9 +631,11 @@ pub fn recents(config: &Path) -> Vec<Recent> {
 
 /// Removes one project from the list. The folder itself is left alone.
 pub fn forget(config: &Path, path: &str) -> Result<(), String> {
-    let mut entries = read_recents(config);
-    entries.retain(|entry| !same_path(&entry.path, path));
-    write_recents(config, &entries)
+    held(config, || {
+        let mut entries = read_recents(config);
+        entries.retain(|entry| !same_path(&entry.path, path));
+        write_recents(config, &entries)
+    })?
 }
 
 fn read_recents(config: &Path) -> Vec<ProjectInfo> {
@@ -608,8 +653,17 @@ fn write_recents(config: &Path, entries: &[ProjectInfo]) -> Result<(), String> {
 
     let encoded = serde_json::to_vec_pretty(entries)
         .map_err(|error| format!("could not encode the recents list: {error}"))?;
-    std::fs::write(config.join(RECENTS), encoded)
-        .map_err(|error| format!("could not write the recents list: {error}"))
+    // Written beside the real file and renamed over it. `fs::write` truncates
+    // first, so a reader that arrives mid-write sees half a list - and a
+    // half-written list does not parse, which `read_recents` treats as "no
+    // history yet". The history would then quietly vanish for as long as the
+    // next write did not happen to follow.
+    let target = config.join(RECENTS);
+    let staging = config.join(format!("{RECENTS}.writing"));
+    std::fs::write(&staging, encoded)
+        .map_err(|error| format!("could not write the recents list: {error}"))?;
+    std::fs::rename(&staging, &target)
+        .map_err(|error| format!("could not replace the recents list: {error}"))
 }
 
 /// Compares paths case-insensitively, because Windows does, and on Windows
@@ -701,6 +755,121 @@ fn count_files(dir: &Path) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The window and `concat --mcp` are separate processes, and both call
+    /// `remember`. Before the sidecar lock, two of them interleaved lost one
+    /// of the two projects and said nothing (#932). Threads stand in for the
+    /// processes here: the mutex is what this can exercise, the file lock is
+    /// the same guard one level out.
+    #[test]
+    fn remembering_from_many_threads_keeps_every_project() {
+        let location = scratch("recents-threads");
+        let config = Path::new(&location).join("config");
+        std::thread::scope(|scope| {
+            for index in 0..8 {
+                let config = config.clone();
+                scope.spawn(move || {
+                    let info = ProjectInfo {
+                        path: format!("/projects/p{index}"),
+                        name: format!("p{index}"),
+                        width: 1920,
+                        height: 1080,
+                        rate_num: 30,
+                        rate_den: 1,
+                        canvas: [0, 0, 0, 255],
+                        opened_at: index as u64,
+                    };
+                    remember(&config, &info).expect("remember");
+                });
+            }
+        });
+        // `read_recents`, not `list`: the latter drops entries whose folder
+        // is not on disk, and these are made up. What is under test is
+        // whether the writes survived each other, not whether they point
+        // anywhere.
+        let kept = read_recents(&config);
+        assert_eq!(
+            kept.len(),
+            8,
+            "every remember has to survive the others: {:?}",
+            kept.iter()
+                .map(|entry| entry.name.as_str())
+                .collect::<Vec<_>>()
+        );
+    }
+
+    /// The sidecar is created where the lock is taken, so a second process
+    /// has something to take.
+    #[test]
+    fn the_recents_lock_lives_beside_the_list() {
+        let location = scratch("recents-sidecar");
+        let config = Path::new(&location).join("config");
+        let info = ProjectInfo {
+            path: "/projects/one".to_owned(),
+            name: "one".to_owned(),
+            width: 1920,
+            height: 1080,
+            rate_num: 30,
+            rate_den: 1,
+            canvas: [0, 0, 0, 255],
+            opened_at: 1,
+        };
+        remember(&config, &info).expect("remember");
+        assert!(config.join(RECENTS_LOCK).exists(), "the sidecar is missing");
+        assert!(config.join(RECENTS).exists(), "the list is missing");
+        assert!(
+            !config.join(format!("{RECENTS}.writing")).exists(),
+            "the staging file outlived the write"
+        );
+    }
+
+    /// A reader that arrives while a write is in flight must see the old list
+    /// or the new one, never half of either: a half does not parse, and an
+    /// unparseable list reads as "no history yet".
+    #[test]
+    fn a_reader_never_sees_a_half_written_list() {
+        let location = scratch("recents-atomic");
+        let config = Path::new(&location).join("config");
+        let info = |index: usize| ProjectInfo {
+            path: format!("/projects/p{index}"),
+            name: format!("p{index}"),
+            width: 1920,
+            height: 1080,
+            rate_num: 30,
+            rate_den: 1,
+            canvas: [0, 0, 0, 255],
+            opened_at: index as u64,
+        };
+        remember(&config, &info(0)).expect("seed");
+        std::thread::scope(|scope| {
+            let writer = {
+                let config = config.clone();
+                scope.spawn(move || {
+                    for index in 1..60 {
+                        remember(&config, &info(index)).expect("remember");
+                    }
+                })
+            };
+            let reader = {
+                let config = config.clone();
+                scope.spawn(move || {
+                    let mut empty = 0;
+                    for _ in 0..200 {
+                        if read_recents(&config).is_empty() {
+                            empty += 1;
+                        }
+                    }
+                    empty
+                })
+            };
+            writer.join().expect("writer");
+            assert_eq!(
+                reader.join().expect("reader"),
+                0,
+                "the list read as empty while it was being written"
+            );
+        });
+    }
 
     /// A recents list written while the canvas was three channels still
     /// reads, each entry opaque, and a four-channel one keeps its alpha
