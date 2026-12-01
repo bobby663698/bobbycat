@@ -31,7 +31,8 @@
 //! |---|---|
 //! | `@name` | the id minted by the command that carried `"as": "name"` |
 //! | `@created` | the id minted by the command just before |
-//! | `@emptyTrack` | the first lane with nothing on it |
+//! | `@emptyTrack` | the first lane with nothing on it, from the bottom |
+//! | `@overlayTrack` | the same, from the top - for a sticker or a title |
 //! | `@firstMedia` | the first media item in the bin |
 //! | `@firstClip` | the first clip on the first timeline |
 //!
@@ -61,7 +62,12 @@ const MANIFEST: &str = "concat.json";
 struct Snapshot {
     media: Vec<String>,
     clips: Vec<String>,
+    /// The first lane with room, counted from the bottom: a picture belongs
+    /// under everything that is drawn over it.
     empty_track: Option<String>,
+    /// The first lane with room, counted from the top: a sticker or a title
+    /// belongs over the picture, and a lane under it would be hidden.
+    overlay_track: Option<String>,
 }
 
 fn snapshot(project: &Path) -> Option<Snapshot> {
@@ -88,18 +94,26 @@ fn snapshot(project: &Path) -> Option<Snapshot> {
         .iter()
         .filter_map(|one| one.get("trackId")?.as_str())
         .collect();
-    let empty_track = timeline
+    let lanes: Vec<&str> = timeline
         .get("tracks")?
         .as_array()?
         .iter()
-        .rev()
         .filter_map(|one| one.get("id")?.as_str())
-        .find(|id| !taken.contains(id))
-        .map(str::to_owned);
+        .collect();
+    let empty_track = lanes
+        .iter()
+        .find(|id| !taken.contains(*id))
+        .map(|id| (*id).to_owned());
+    let overlay_track = lanes
+        .iter()
+        .rev()
+        .find(|id| !taken.contains(*id))
+        .map(|id| (*id).to_owned());
     Some(Snapshot {
         media,
         clips,
         empty_track,
+        overlay_track,
     })
 }
 
@@ -122,6 +136,7 @@ fn fill(value: &mut Value, vars: &BTreeMap<String, String>, snap: &Snapshot) {
             };
             let filled = match name {
                 "emptyTrack" => snap.empty_track.clone(),
+                "overlayTrack" => snap.overlay_track.clone(),
                 "firstMedia" => snap.media.first().cloned(),
                 "firstClip" => snap.clips.first().cloned(),
                 other => vars.get(other).cloned(),
