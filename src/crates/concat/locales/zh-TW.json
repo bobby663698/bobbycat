@@ -369,6 +369,7 @@
   "mask.subtract": "相減",
   "mask.thickness": "厚度",
   "mask.title": "遮罩",
+  "mediaBin.canvasMatchedVideo": "畫布已依素材調整為 {0}×{1}，可復原。",
   "mediaBin.importedFiles": "已匯入 {0} 個檔案",
   "mediaBin.importedOneFile": "已匯入 1 個檔案",
   "mediaPane.addAdjustmentLayer": "新增調節圖層",

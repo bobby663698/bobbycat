@@ -369,6 +369,7 @@
   "mask.subtract": "منفی",
   "mask.thickness": "موٹائی",
   "mask.title": "ماسک",
+  "mediaBin.canvasMatchedVideo": "ویڈیو کے مطابق کینوس {0}×{1} کر دیا گیا۔ آپ اسے کالعدم کر سکتے ہیں۔",
   "mediaBin.importedFiles": "{0} فائلیں امپورٹ ہوئیں",
   "mediaBin.importedOneFile": "1 فائل امپورٹ ہوئی",
   "mediaPane.addAdjustmentLayer": "ایڈجسٹمنٹ لیئر شامل کریں",

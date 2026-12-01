@@ -369,6 +369,7 @@
   "mask.subtract": "Soustraire",
   "mask.thickness": "Épaisseur",
   "mask.title": "Masque",
+  "mediaBin.canvasMatchedVideo": "Canevas ajusté à {0}×{1} selon la vidéo. Vous pouvez annuler.",
   "mediaBin.importedFiles": "{0} fichiers importés",
   "mediaBin.importedOneFile": "1 fichier importé",
   "mediaPane.addAdjustmentLayer": "Ajouter un calque d’ajustement",

@@ -369,6 +369,7 @@
   "mask.subtract": "相减",
   "mask.thickness": "厚度",
   "mask.title": "蒙版",
+  "mediaBin.canvasMatchedVideo": "画布已按素材改为 {0}×{1}，可撤销。",
   "mediaBin.importedFiles": "已导入 {0} 个文件",
   "mediaBin.importedOneFile": "已导入 1 个文件",
   "mediaPane.addAdjustmentLayer": "添加调节图层",

@@ -369,6 +369,7 @@
   "mask.subtract": "Subtrair",
   "mask.thickness": "Espessura",
   "mask.title": "Máscara",
+  "mediaBin.canvasMatchedVideo": "Tela ajustada para {0}×{1} conforme o vídeo. Você pode desfazer.",
   "mediaBin.importedFiles": "{0} arquivos importados",
   "mediaBin.importedOneFile": "1 arquivo importado",
   "mediaPane.addAdjustmentLayer": "Adicionar camada de ajuste",

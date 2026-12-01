@@ -369,6 +369,7 @@
   "mask.subtract": "Вычитание",
   "mask.thickness": "Толщина",
   "mask.title": "Маска",
+  "mediaBin.canvasMatchedVideo": "Холст изменён на {0}×{1} по размеру видео. Можно отменить.",
   "mediaBin.importedFiles": "Импортировано файлов: {0}",
   "mediaBin.importedOneFile": "Импортирован 1 файл",
   "mediaPane.addAdjustmentLayer": "Добавить корректирующий слой",

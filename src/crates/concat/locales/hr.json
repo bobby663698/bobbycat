@@ -369,6 +369,7 @@
   "mask.subtract": "Oduzmi",
   "mask.thickness": "Debljina",
   "mask.title": "Maska",
+  "mediaBin.canvasMatchedVideo": "Platno je prilagođeno na {0}×{1} prema videozapisu. Možete poništiti.",
   "mediaBin.importedFiles": "Uvezeno {0} datoteka",
   "mediaBin.importedOneFile": "Uvezena 1 datoteka",
   "mediaPane.addAdjustmentLayer": "Dodaj sloj prilagodbe",

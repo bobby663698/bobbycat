@@ -369,6 +369,7 @@
   "mask.subtract": "طرح",
   "mask.thickness": "السماكة",
   "mask.title": "قناع",
+  "mediaBin.canvasMatchedVideo": "تم ضبط اللوحة على {0}×{1} حسب الفيديو. يمكنك التراجع.",
   "mediaBin.importedFiles": "تم استيراد {0} ملفات",
   "mediaBin.importedOneFile": "تم استيراد ملف واحد",
   "mediaPane.addAdjustmentLayer": "إضافة طبقة تعديل",

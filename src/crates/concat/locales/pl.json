@@ -369,6 +369,7 @@
   "mask.subtract": "Odejmij",
   "mask.thickness": "Grubość",
   "mask.title": "Maska",
+  "mediaBin.canvasMatchedVideo": "Ustawiono obszar roboczy na {0}×{1} zgodnie z wideo. Możesz to cofnąć.",
   "mediaBin.importedFiles": "Zaimportowane pliki: {0}",
   "mediaBin.importedOneFile": "Zaimportowano 1 plik",
   "mediaPane.addAdjustmentLayer": "Dodaj warstwę korekcyjną",

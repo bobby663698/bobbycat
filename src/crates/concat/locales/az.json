@@ -369,6 +369,7 @@
   "mask.subtract": "Çıx",
   "mask.thickness": "Qalınlıq",
   "mask.title": "Maska",
+  "mediaBin.canvasMatchedVideo": "Kanvas video ilə uyğun olaraq {0}×{1} edildi. Geri qaytara bilərsiniz.",
   "mediaBin.importedFiles": "{0} fayl idxal edildi",
   "mediaBin.importedOneFile": "1 fayl idxal edildi",
   "mediaPane.addAdjustmentLayer": "Tənzimləmə qatı əlavə et",

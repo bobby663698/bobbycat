@@ -369,6 +369,7 @@
   "mask.subtract": "Subtrahieren",
   "mask.thickness": "Stärke",
   "mask.title": "Maske",
+  "mediaBin.canvasMatchedVideo": "Arbeitsfläche auf {0}×{1} passend zum Video gesetzt. Rückgängig möglich.",
   "mediaBin.importedFiles": "{0} Dateien importiert",
   "mediaBin.importedOneFile": "1 Datei importiert",
   "mediaPane.addAdjustmentLayer": "Einstellungsebene hinzufügen",

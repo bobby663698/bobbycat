@@ -369,6 +369,7 @@
   "mask.subtract": "Subtract",
   "mask.thickness": "Thickness",
   "mask.title": "Mask",
+  "mediaBin.canvasMatchedVideo": "Canvas set to {0}×{1} to match the video. You can undo this.",
   "mediaBin.importedFiles": "Imported {0} files",
   "mediaBin.importedOneFile": "Imported 1 file",
   "mediaPane.addAdjustmentLayer": "Add adjustment layer",

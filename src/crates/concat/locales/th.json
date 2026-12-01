@@ -369,6 +369,7 @@
   "mask.subtract": "ลบออก",
   "mask.thickness": "ความหนา",
   "mask.title": "มาสก์",
+  "mediaBin.canvasMatchedVideo": "ปรับขนาดผ้าใบเป็น {0}×{1} ตามวิดีโอแล้ว คุณสามารถเลิกทำได้",
   "mediaBin.importedFiles": "นำเข้า {0} ไฟล์แล้ว",
   "mediaBin.importedOneFile": "นำเข้า 1 ไฟล์แล้ว",
   "mediaPane.addAdjustmentLayer": "เพิ่มเลเยอร์ปรับแต่ง",

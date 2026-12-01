@@ -369,6 +369,7 @@
   "mask.subtract": "বিয়োগ",
   "mask.thickness": "পুরুত্ব",
   "mask.title": "মাস্ক",
+  "mediaBin.canvasMatchedVideo": "ভিডিও অনুযায়ী ক্যানভাস {0}×{1} করা হয়েছে। আপনি পূর্বাবস্থায় ফিরাতে পারেন।",
   "mediaBin.importedFiles": "{0}টি ফাইল ইমপোর্ট হয়েছে",
   "mediaBin.importedOneFile": "1টি ফাইল ইমপোর্ট হয়েছে",
   "mediaPane.addAdjustmentLayer": "অ্যাডজাস্টমেন্ট লেয়ার যোগ করুন",

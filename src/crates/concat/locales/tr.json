@@ -369,6 +369,7 @@
   "mask.subtract": "Çıkar",
   "mask.thickness": "Kalınlık",
   "mask.title": "Maske",
+  "mediaBin.canvasMatchedVideo": "Tuval videoya göre {0}×{1} olarak ayarlandı. Geri alabilirsiniz.",
   "mediaBin.importedFiles": "{0} dosya içe aktarıldı",
   "mediaBin.importedOneFile": "1 dosya içe aktarıldı",
   "mediaPane.addAdjustmentLayer": "Ayarlama katmanı ekle",

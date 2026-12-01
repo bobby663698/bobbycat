@@ -369,6 +369,7 @@
   "mask.subtract": "Aftrekken",
   "mask.thickness": "Dikte",
   "mask.title": "Masker",
+  "mediaBin.canvasMatchedVideo": "Canvas aangepast naar {0}×{1} op basis van de video. Je kunt dit ongedaan maken.",
   "mediaBin.importedFiles": "Bestanden geïmporteerd: {0}",
   "mediaBin.importedOneFile": "1 bestand geïmporteerd",
   "mediaPane.addAdjustmentLayer": "Aanpassingslaag toevoegen",

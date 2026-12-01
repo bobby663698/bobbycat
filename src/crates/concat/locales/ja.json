@@ -369,6 +369,7 @@
   "mask.subtract": "減算",
   "mask.thickness": "太さ",
   "mask.title": "マスク",
+  "mediaBin.canvasMatchedVideo": "キャンバスを素材に合わせて {0}×{1} に変更しました。元に戻せます。",
   "mediaBin.importedFiles": "{0} 個のファイルを読み込みました",
   "mediaBin.importedOneFile": "1 個のファイルを読み込みました",
   "mediaPane.addAdjustmentLayer": "調整レイヤーを追加",
