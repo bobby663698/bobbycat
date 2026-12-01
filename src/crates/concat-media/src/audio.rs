@@ -1374,7 +1374,7 @@ impl<'a> Feed<'a> {
         if let Some(ticks) = packet.pts().or(packet.dts())
             && let Some(end) = ffi::seconds(ticks + packet.duration(), self.from)
         {
-            self.end = end;
+            self.end = self.end.max(end);
         }
         packet.set_stream(self.stream);
         packet.rescale_ts(self.from, self.to);
