@@ -130,11 +130,14 @@ fn reapply_ui_scale(delay: std::time::Duration) {
 /// was pressed then takes the focus itself if it wants it - another input
 /// does, so a click from one field into the next still lands a caret.
 ///
-/// And on Linux, the window's edges. X11 and Wayland take the resize
-/// borders away with the decorations, where Windows keeps them, so a
-/// press within a few pixels of the frame is handed to the window manager
-/// as a resize (winit's `drag_resize_window`) before Slint sees it, and
-/// the pointer wears the matching arrow while it is there.
+/// And the window's edges. X11, Wayland and Windows all take the resize
+/// borders away with the decorations - the last one was believed to keep
+/// them, but a window with `decorations(false)` and `no-frame` answers
+/// WM_NCHITTEST with CLIENT right through to the corner, so nothing is
+/// there to grab. A press within a few pixels of the frame is handed to
+/// the window manager as a resize (winit's `drag_resize_window`) before
+/// Slint sees it, and the pointer wears the matching arrow while it is
+/// there.
 #[cfg(not(target_os = "android"))]
 struct DropHandler {
     pending: Vec<PathBuf>,
@@ -159,7 +162,9 @@ struct DropHandler {
     on_focused: Box<dyn Fn()>,
     /// The event loop is ending, by any road: see `start` in lib.rs.
     on_exiting: Box<dyn Fn()>,
-    /// Whether this window draws its own resize edges: Linux, undecorated.
+    /// Whether this window draws its own resize edges: every desktop that
+    /// gives them up with its decorations, which is all of them once the
+    /// strip is ours.
     edges: bool,
     /// The edge the pointer is on, while it is on one.
     edge: Option<ResizeDirection>,
@@ -227,11 +232,12 @@ impl DropHandler {
             on_pressed_away: Box::new(on_pressed_away),
             on_focused: Box::new(on_focused),
             on_exiting: Box::new(on_exiting),
-            edges: cfg!(not(any(
-                target_os = "macos",
-                target_os = "windows",
-                target_os = "ios"
-            ))) && !phone(),
+            // Windows belongs here: measured, a `decorations(false)` window
+            // answers WM_NCHITTEST with CLIENT at its own corner, so the
+            // edges it was assumed to keep are not grabbable. macOS stays
+            // out because it keeps a real, invisible title bar and its
+            // traffic lights, and resizing there is the platform's.
+            edges: cfg!(not(any(target_os = "macos", target_os = "ios"))) && !phone(),
             edge: None,
         }
     }
