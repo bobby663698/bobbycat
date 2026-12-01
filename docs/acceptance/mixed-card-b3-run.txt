@@ -1,0 +1,15 @@
+root: E:\MCPP\backup\BobbyCat-外部混合卡-20261124\evidence-20261125\frozen-supplement
+method: zero-based coordinates; RGB int16; no crop or resize
+valid-layered max 24 mean 1.3370833333333334
+ max point (108, 45) preview [105, 68, 170] export [90, 76, 146]
+ max point (109, 45) preview [105, 68, 170] export [90, 76, 146]
+ max point (108, 134) preview [105, 67, 172] export [91, 70, 148]
+ video frame time 0.5 decoded vs PNG max 0 mean 0.0
+b3-lighten-20261125 max 40 mean 1.3922974537037036
+ max point (107, 45) preview [160, 207, 205] export [200, 195, 222]
+ video frame time 0.5 decoded vs PNG max 0 mean 0.0
+pixelwise error gap max 25 x,y,RGB-channel (108, 44, 0) mean 0.7837557870370371
+photo preview/export [162, 161, 212] [169, 155, 225]
+light preview/export [246, 207, 255] [214, 218, 241]
+E:\MCPP\backup\BobbyCat-外部混合卡-20261124\evidence-20261125\frozen-supplement\fixtures\project-photocopy\assets\TEST-upper-colours.mp4 time 0.5 pts 6144 format yuv420p (107,45) [126, 207, 159] (108,44) [126, 207, 159] (108,45) [126, 207, 159] row45 x104:112 [[223, 95, 111], [223, 95, 111], [126, 207, 159], [126, 207, 159], [126, 207, 159], [126, 207, 159], [126, 207, 159], [126, 207, 159]]
+E:\MCPP\backup\BobbyCat-外部混合卡-20261124\evidence-20261125\frozen-supplement\fixtures\project-photocopy\assets\TEST-lower-colours.mp4 time 0.5 pts 6144 format yuv420p (107,45) [160, 63, 205] (108,44) [246, 149, 255] (108,45) [160, 63, 205] row45 x104:112 [[160, 63, 205], [160, 63, 205], [160, 63, 205], [160, 63, 205], [160, 63, 205], [160, 63, 205], [160, 63, 205], [160, 63, 205]]
