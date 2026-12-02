@@ -54,11 +54,17 @@ impl RelinkPane {
     /// this runs the studio's copy of the pane is a blank it must not read.
     pub fn update(&mut self, msg: RelinkMsg, studio: &mut Studio) {
         match msg {
-            RelinkMsg::Show(items) => self.show(studio, items),
+            RelinkMsg::Show(items) => {
+                self.sync_flags(studio, &items);
+                self.show(items);
+            }
             // A return to the front: forget media that is back (losing it
             // again will be news), keep the silence the user asked for on
             // the rest, and open on whatever missing is new to them.
-            RelinkMsg::Recheck(missing) => self.recheck(studio, missing),
+            RelinkMsg::Recheck(missing) => {
+                self.sync_flags(studio, &missing);
+                self.recheck(missing);
+            }
             // The picker runs with the studio unborrowed and answers as a
             // message of its own; see `host::after_dialog`.
             RelinkMsg::RelinkAll => {
@@ -119,8 +125,7 @@ impl RelinkPane {
     /// Opens the dialog on a project's missing files, as opening a project
     /// does. A dismissal is about the project it was made in, so one from
     /// an earlier project is forgotten here.
-    fn show(&mut self, studio: &mut Studio, items: Vec<MissingMedia>) {
-        self.sync_flags(studio, &items);
+    fn show(&mut self, items: Vec<MissingMedia>) {
         self.open = true;
         self.items = items;
         self.dismissed.clear();
@@ -129,10 +134,7 @@ impl RelinkPane {
     /// Applies a check made while the project is open - on a return to the
     /// front - to the dialog: media that is back is forgotten, dismissed
     /// media stays quiet, and the rest is the dialog's list.
-    fn recheck(&mut self, studio: &mut Studio, missing: Vec<MissingMedia>) {
-        // The full scan is what the models must reflect, before the dialog
-        // filters the dismissed ones out of its own list.
-        self.sync_flags(studio, &missing);
+    fn recheck(&mut self, missing: Vec<MissingMedia>) {
         let still: HashSet<&str> = missing.iter().map(|item| item.id.as_str()).collect();
         self.dismissed.retain(|id| still.contains(id.as_str()));
         self.items = missing
