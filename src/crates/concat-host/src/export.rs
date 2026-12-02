@@ -87,6 +87,35 @@ pub fn request_for(
     request_from_clips(project, spec, clips)
 }
 
+/// What the edit is, so an export that stops part way is taken up where it
+/// stopped (see `concat_export::parts`): the project as it would be saved,
+/// and every file its clips read by size and time of change, so a file
+/// replaced under the same name is not taken for the one already drawn.
+///
+/// The parts live beside the output in a hidden folder, never in the
+/// project, so `concat.json` and its `videoEffects` are untouched. `None`
+/// when the project will not write, and the export starts over.
+fn resume_for(
+    project: &concat_project::model::Project,
+    clips: &[ExportClip],
+) -> Option<concat_export::parts::Resume> {
+    let encoded = serde_json::to_vec_pretty(project).ok()?;
+    let mut text = String::from_utf8(encoded).ok()?;
+    let mut paths: Vec<&str> = clips.iter().map(|clip| clip.path.as_str()).collect();
+    paths.sort_unstable();
+    paths.dedup();
+    for path in paths {
+        let stamp = std::fs::metadata(path)
+            .map(|meta| (meta.len(), meta.modified().ok()))
+            .ok();
+        text.push_str(&format!("\n{path} {stamp:?}"));
+    }
+    Some(concat_export::parts::Resume {
+        key: concat_export::parts::digest(&text),
+        ..Default::default()
+    })
+}
+
 /// [`request_for`] with the clip list already built by the caller.
 ///
 /// The window uses this when it exports more than the active timeline: it
@@ -101,6 +130,7 @@ pub fn request_from_clips(
     clips: Vec<ExportClip>,
 ) -> ExportRequest {
     let video = project.active().video;
+    let resume = resume_for(project, &clips);
     ExportRequest {
         output: spec.output.clone(),
         width: video.width,
@@ -119,6 +149,7 @@ pub fn request_from_clips(
         effect_time_offset: 0.0,
         canvas: video.canvas,
         clips,
+        resume,
     }
 }
 

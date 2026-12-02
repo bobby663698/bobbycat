@@ -19,6 +19,7 @@
 pub mod animate;
 pub mod arena;
 pub mod frame;
+pub mod halt;
 pub mod mask;
 pub mod motion;
 pub mod retime;
@@ -30,6 +31,7 @@ pub mod time;
 pub mod timeline;
 
 pub use frame::Frame;
+pub use halt::Halt;
 pub use retime::SpeedCurve;
 pub use shader::{BlendPass, Lut, RevealMap, ShaderPass, Stage, TransitionPass};
 pub use time::{FrameRate, Rational, TimeRange};
