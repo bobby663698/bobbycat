@@ -390,6 +390,8 @@
   "mediaPane.languages": "Talen",
   "mediaPane.luts": "LUT's",
   "mediaPane.lutsHint": "Klik op een LUT om hem op de geselecteerde clip te zetten, of sleep hem als laag naar de tijdlijn.",
+  "mediaPane.missingMark": "OFFLINE",
+  "mediaPane.missingTooltip": "Dit bestand is offline. De clip blijft op de tijdlijn; koppel het bestand opnieuw.",
   "mediaPane.myTemplates": "Mijn sjablonen",
   "mediaPane.noLutsYet": "Nog geen LUT's. Importeer een .cube-bestand uit een willekeurig gradingprogramma om het hier te gebruiken.",
   "mediaPane.noTemplatesYetMark": "Nog geen sjablonen. Markeer media als vakken en sla dit project daarna op als sjabloon.",

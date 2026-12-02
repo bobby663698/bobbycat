@@ -390,6 +390,8 @@
   "mediaPane.languages": "Jezici",
   "mediaPane.luts": "LUT-ovi",
   "mediaPane.lutsHint": "Klikni LUT da ga primijeniš na odabrani isječak ili ga povuci na vremensku crtu kao sloj.",
+  "mediaPane.missingMark": "IZVAN MREŽE",
+  "mediaPane.missingTooltip": "Ova datoteka je izvan mreže. Isječak ostaje na vremenskoj traci; ponovo poveži datoteku.",
   "mediaPane.myTemplates": "Moji predlošci",
   "mediaPane.noLutsYet": "Još nema LUT-ova. Uvezi .cube datoteku iz bilo kojeg alata za korekciju boja da je koristiš ovdje.",
   "mediaPane.noTemplatesYetMark": "Još nema predložaka. Označite medije kao utore, zatim spremite ovaj projekt kao predložak.",

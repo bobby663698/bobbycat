@@ -390,6 +390,8 @@
   "mediaPane.languages": "اللغات",
   "mediaPane.luts": "جداول LUT",
   "mediaPane.lutsHint": "انقر جدول LUT لتطبيقه على المقطع المحدّد، أو اسحبه إلى المخطط الزمني كطبقة.",
+  "mediaPane.missingMark": "غير متصل",
+  "mediaPane.missingTooltip": "هذا الملف غير متصل. يبقى مقطعه على الجدول الزمني؛ أعد ربط الملف لاستخدامه.",
   "mediaPane.myTemplates": "قوالبي",
   "mediaPane.noLutsYet": "لا توجد جداول LUT بعد. استورد ملف ‎.cube من أي أداة لتصحيح الألوان لاستخدامه هنا.",
   "mediaPane.noTemplatesYetMark": "لا توجد قوالب بعد. علّم الوسائط كخانات، ثم احفظ هذا المشروع كقالب.",

@@ -134,6 +134,9 @@ export struct ClipData {
     /// Whether the clip has sound: a sound clip, or a video whose file
     /// carries an audio stream. A silent video draws no sound band.
     has-audio: bool,
+    /// The clip's media file was not found on the last scan: draws the
+    /// offline outline and the warning badge.
+    missing: bool,
     /// The frames a picture clip tiles along its body; `frames` is 0 when
     /// there are none yet.
     strip: StripData,

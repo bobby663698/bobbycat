@@ -390,6 +390,8 @@
   "mediaPane.languages": "زبانیں",
   "mediaPane.luts": "LUTs کی فہرست",
   "mediaPane.lutsHint": "منتخب کلپ پر لگانے کے لیے کسی LUT پر کلک کریں، یا اسے لیئر کے طور پر ٹائم لائن پر گھسیٹیں۔",
+  "mediaPane.missingMark": "آف لائن",
+  "mediaPane.missingTooltip": "یہ فائل آف لائن ہے۔ کلب ٹائم لائن میں رہتا ہے؛ استعمال کے لیے فائل کو دوبارہ جوڑیں۔",
   "mediaPane.myTemplates": "میرے ٹیمپلیٹس",
   "mediaPane.noLutsYet": "ابھی کوئی LUT نہیں۔ یہاں استعمال کرنے کے لیے کسی بھی کلر گریڈنگ ٹول سے ‎.cube فائل امپورٹ کریں۔",
   "mediaPane.noTemplatesYetMark": "ابھی کوئی ٹیمپلیٹ نہیں۔ میڈیا کو سلاٹ کے طور پر نشان زد کریں، پھر اس پروجیکٹ کو ٹیمپلیٹ کے طور پر محفوظ کریں۔",

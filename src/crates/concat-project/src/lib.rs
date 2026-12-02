@@ -4164,6 +4164,52 @@ mod tests {
     }
 
     #[test]
+    fn the_missing_flag_round_trips_and_defaults_off() {
+        // The command rides the same camelCase wire as every other edit.
+        let wire: Command = serde_json::from_value(json!({
+            "op": "setMediaMissing", "mediaId": "m1", "missing": true
+        }))
+        .expect("parses");
+        assert!(matches!(
+            wire,
+            Command::SetMediaMissing { missing: true, .. }
+        ));
+
+        let (mut editor, media_id, _) = fixture();
+        editor
+            .apply(Command::SetMediaMissing {
+                media_id: media_id.clone(),
+                missing: true,
+            })
+            .expect("marks missing");
+        let document = editor.to_document(&settings());
+        let restored = Editor::from_document(&document).expect("loads");
+        assert!(
+            restored.project().media[0].missing,
+            "the flag survives the document"
+        );
+        // It is an edit, so closing the dialog does not make it permanent:
+        // undo puts the item back online.
+        assert!(editor.undo());
+        assert!(
+            !editor.project().media[0].missing,
+            "undo clears the offline mark"
+        );
+
+        // A document from a build that predates offline media has no field.
+        let legacy = json!({
+            "name": "Old", "version": 1,
+            "media": [{ "id": "m1", "path": "/a.mp4", "name": "a.mp4", "kind": "video",
+                        "hasAudio": false }],
+            "tracks": [{ "id": "T1", "name": "Track 1", "visible": true, "muted": false }],
+            "clips": []
+        });
+        let editor = Editor::from_document(&legacy).expect("loads");
+        assert!(!editor.project().media[0].missing);
+        let _ = media_id;
+    }
+
+    #[test]
     fn a_medias_origin_round_trips_and_an_unknown_one_reads_as_an_import() {
         let mut editor = Editor::new();
         let Command::AddMedia { mut item } = media("/voice.wav", 3.0, true) else {
@@ -5581,6 +5627,7 @@ mod tests {
             has_audio: false,
             audio_tracks: vec![],
             placeholder: false,
+            missing: false,
             color_range: None,
             color_space: Default::default(),
             origin: None,
@@ -5620,6 +5667,7 @@ mod tests {
             has_audio: false,
             audio_tracks: vec![],
             placeholder: false,
+            missing: false,
             color_range: None,
             color_space: Default::default(),
             origin: None,

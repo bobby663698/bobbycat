@@ -390,6 +390,8 @@
   "mediaPane.languages": "Języki",
   "mediaPane.luts": "Tablice LUT",
   "mediaPane.lutsHint": "Kliknij tablicę LUT, aby nałożyć ją na zaznaczony klip, albo przeciągnij ją na oś czasu jako warstwę.",
+  "mediaPane.missingMark": "OFFLINE",
+  "mediaPane.missingTooltip": "Ten plik jest offline. Klip pozostaje na osi czasu; ponownie połącz plik, aby go użyć.",
   "mediaPane.myTemplates": "Moje szablony",
   "mediaPane.noLutsYet": "Nie ma jeszcze tablic LUT. Zaimportuj plik .cube z dowolnego narzędzia do korekcji kolorów, aby użyć go tutaj.",
   "mediaPane.noTemplatesYetMark": "Nie ma jeszcze szablonów. Oznacz multimedia jako miejsca do podmiany, a potem zapisz ten projekt jako szablon.",

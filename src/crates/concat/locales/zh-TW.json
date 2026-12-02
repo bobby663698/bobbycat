@@ -390,6 +390,8 @@
   "mediaPane.languages": "語言",
   "mediaPane.luts": "LUT 清單",
   "mediaPane.lutsHint": "點一下 LUT 可套用到所選片段，拖到時間軸上則成為圖層。",
+  "mediaPane.missingMark": "離線",
+  "mediaPane.missingTooltip": "此檔案已離線，片段仍留在時間線上。重新連結檔案即可使用。",
   "mediaPane.myTemplates": "我的範本",
   "mediaPane.noLutsYet": "還沒有 LUT。從任何調色工具匯入 .cube 檔案即可在此使用。",
   "mediaPane.noTemplatesYetMark": "尚無範本。將媒體標記為插槽，再將此專案儲存為範本。",

@@ -58,6 +58,7 @@ pub(super) fn apply(
                 audio_tracks: item.audio_tracks,
                 origin: item.origin,
                 placeholder: false,
+                missing: false,
                 color_range: None,
                 color_space: item.color_space,
                 extra: Default::default(),
@@ -193,6 +194,18 @@ pub(super) fn apply(
                 .iter_mut()
                 .find(|item| item.id == media_id)
                 .is_some_and(|item| assign(&mut item.path, new_path));
+            Ok(Outcome {
+                created_id: None,
+                applied,
+            })
+        }
+
+        Command::SetMediaMissing { media_id, missing } => {
+            let applied = project
+                .media
+                .iter_mut()
+                .find(|item| item.id == media_id)
+                .is_some_and(|item| assign(&mut item.missing, missing));
             Ok(Outcome {
                 created_id: None,
                 applied,

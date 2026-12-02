@@ -390,6 +390,8 @@
   "mediaPane.languages": "שפות",
   "mediaPane.luts": "טבלאות LUT",
   "mediaPane.lutsHint": "יש ללחוץ על LUT כדי להחיל אותו על הקליפ שנבחר, או לגרור אותו לציר הזמן כשכבה.",
+  "mediaPane.missingMark": "לא מקוון",
+  "mediaPane.missingTooltip": "הקובץ הזה אינו מקוון. הקליפ נשאר בציר הזמן; קשר אותו שוב כדי להשתמש בו.",
   "mediaPane.myTemplates": "התבניות שלי",
   "mediaPane.noLutsYet": "אין עדיין טבלאות LUT. אפשר לייבא קובץ ‎.cube מכל כלי לתיקון צבע כדי להשתמש בו כאן.",
   "mediaPane.noTemplatesYetMark": "אין עדיין תבניות. יש לסמן מדיה כמשבצות, ואז לשמור את הפרויקט הזה כתבנית.",

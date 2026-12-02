@@ -390,6 +390,8 @@
   "mediaPane.languages": "언어",
   "mediaPane.luts": "LUT 목록",
   "mediaPane.lutsHint": "LUT를 클릭하면 선택한 클립에 적용되고, 타임라인으로 드래그하면 레이어가 됩니다.",
+  "mediaPane.missingMark": "오프라인",
+  "mediaPane.missingTooltip": "이 파일은 오프라인입니다. 클립은 타임라인에 남아 있습니다. 사용하려면 파일을 다시 연결하세요.",
   "mediaPane.myTemplates": "내 템플릿",
   "mediaPane.noLutsYet": "아직 LUT가 없습니다. 색 보정 도구에서 만든 .cube 파일을 가져오면 여기서 쓸 수 있습니다.",
   "mediaPane.noTemplatesYetMark": "아직 템플릿이 없습니다. 미디어를 슬롯으로 표시한 뒤 이 프로젝트를 템플릿으로 저장하세요.",

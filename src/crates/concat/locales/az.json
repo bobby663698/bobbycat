@@ -390,6 +390,8 @@
   "mediaPane.languages": "Dillər",
   "mediaPane.luts": "LUT-lar",
   "mediaPane.lutsHint": "Seçilmiş klipə tətbiq etmək üçün LUT-a klikləyin və ya qat kimi zaman xəttinə sürüşdürün.",
+  "mediaPane.missingMark": "oflayn",
+  "mediaPane.missingTooltip": "Bu fayl oflayndır. Klipləri zaman xəttində qalır; istifadə üçün faylı yenidən bağlayın.",
   "mediaPane.myTemplates": "Şablonlarım",
   "mediaPane.noLutsYet": "Hələ LUT yoxdur. Burada istifadə etmək üçün istənilən rəng alətindən .cube faylı idxal edin.",
   "mediaPane.noTemplatesYetMark": "Hələ şablon yoxdur. Medianı yuva kimi işarələyin, sonra layihəni şablon kimi saxlayın.",
