@@ -54,6 +54,9 @@ export struct MediaItemData {
     /// Same shape, same source and same normalisation as a timeline clip's:
     /// a file should look like itself wherever it is drawn.
     wave: string,
+    /// The file was not found on the last scan: draws a warning corner and
+    /// a mark beside the name.
+    missing: bool,
     selected: bool,
     /// Where the file is in the order of the selection, from 1, or 0 when
     /// it is not selected: the number a phone's pick wears, and the order
@@ -548,6 +551,26 @@ export component MediaCard inherits Rectangle {
                     tint: root.mark.with-alpha(0.32);
                 }
 
+                // Offline: a red corner over the artwork, top-left so it does
+                // not fight the duration stamp (bottom-right) or the hover
+                // delete button (top-right).
+                if root.item.missing: Rectangle {
+                    x: 3px;
+                    y: 3px;
+                    width: 18px;
+                    height: 18px;
+                    border-radius: Theme.r-xs;
+                    background: Theme.danger;
+
+                    Icon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        glyph: Glyph.alert;
+                        size: 13px;
+                        tint: Theme.on-scrim;
+                    }
+                }
+
                 // No corner kind badge, on purpose: the artwork already says
                 // what kind a card is — footage carries a duration stamp, audio
                 // is a waveform, a still says its format — so a badge would
@@ -633,11 +656,19 @@ export component MediaCard inherits Rectangle {
                 y: thumb.height + 4px;
                 width: root.width;
                 height: 14px;
-                text: root.item.name;
-                color: root.item.selected ? Theme.fg : Theme.fg-muted;
+                text: root.item.missing
+                    ? I18n.t("mediaPane.missingMark") + " " + root.item.name
+                    : root.item.name;
+                color: root.item.missing ? Theme.danger
+                    : root.item.selected ? Theme.fg : Theme.fg-muted;
                 font-size: Theme.fs-sm;
                 vertical-alignment: center;
                 overflow: elide;
+            }
+
+            if root.item.missing: Tip {
+                text: I18n.t("mediaPane.missingTooltip");
+                active: card.has-hover;
             }
 
             // The chip the drag will carry, shown from the press itself.

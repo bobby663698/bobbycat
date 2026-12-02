@@ -391,6 +391,8 @@
   "mediaPane.languages": "Ngôn ngữ",
   "mediaPane.luts": "Danh sách LUT",
   "mediaPane.lutsHint": "Nhấp vào một LUT để áp dụng cho clip đã chọn, hoặc kéo nó lên dòng thời gian thành một lớp.",
+  "mediaPane.missingMark": "NGOẠI TUYẾN",
+  "mediaPane.missingTooltip": "Tệp này đang ngoại tuyến. Clip vẫn nằm trên dòng thời gian; liên kết lại tệp để dùng.",
   "mediaPane.myTemplates": "Mẫu của tôi",
   "mediaPane.noLutsYet": "Chưa có LUT nào. Hãy nhập tệp .cube từ bất kỳ công cụ chỉnh màu nào để dùng ở đây.",
   "mediaPane.noTemplatesYetMark": "Chưa có mẫu nào. Hãy đánh dấu phương tiện làm ô chứa, rồi lưu dự án này thành mẫu.",

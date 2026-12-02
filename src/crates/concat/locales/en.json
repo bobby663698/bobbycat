@@ -391,6 +391,8 @@
   "mediaPane.languages": "Languages",
   "mediaPane.luts": "LUTs",
   "mediaPane.lutsHint": "Click a LUT to put it on the selected clip, or drag it onto the timeline as a layer.",
+  "mediaPane.missingMark": "OFFLINE",
+  "mediaPane.missingTooltip": "This file is offline. Its clip stays on the timeline; relink the file to use it.",
   "mediaPane.myTemplates": "My templates",
   "mediaPane.noLutsYet": "No LUTs yet. Import a .cube file from any grading tool to use it here.",
   "mediaPane.noTemplatesYetMark": "No templates yet. Mark media as slots, then save this project as a template.",

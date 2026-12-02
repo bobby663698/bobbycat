@@ -391,6 +391,8 @@
   "mediaPane.languages": "Langues",
   "mediaPane.luts": "LUT",
   "mediaPane.lutsHint": "Cliquez sur une LUT pour l’appliquer au clip sélectionné, ou faites-la glisser sur la timeline comme calque.",
+  "mediaPane.missingMark": "HORS LIGNE",
+  "mediaPane.missingTooltip": "Ce fichier est hors ligne. Le clip reste sur la timeline ; reliez le fichier pour l'utiliser.",
   "mediaPane.myTemplates": "Mes modèles",
   "mediaPane.noLutsYet": "Aucune LUT pour l’instant. Importez un fichier .cube de n’importe quel outil d’étalonnage pour l’utiliser ici.",
   "mediaPane.noTemplatesYetMark": "Pas encore de modèle. Marquez des médias comme emplacements, puis enregistrez ce projet comme modèle.",

@@ -391,6 +391,8 @@
   "mediaPane.languages": "言語",
   "mediaPane.luts": "LUT 一覧",
   "mediaPane.lutsHint": "LUT をクリックすると選択中のクリップに適用されます。タイムラインにドラッグするとレイヤーになります。",
+  "mediaPane.missingMark": "オフライン",
+  "mediaPane.missingTooltip": "このファイルはオフラインです。クリップはタイムラインに残ります。使用するにはファイルを再リンクしてください。",
   "mediaPane.myTemplates": "マイテンプレート",
   "mediaPane.noLutsYet": "LUT はまだありません。カラーグレーディングツールの .cube ファイルを読み込むと、ここで使えます。",
   "mediaPane.noTemplatesYetMark": "テンプレートはまだありません。メディアをスロットに指定して、このプロジェクトをテンプレートとして保存してください。",

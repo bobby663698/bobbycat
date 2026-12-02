@@ -532,6 +532,7 @@ impl MediaBin {
                         .into(),
                     thumbnail: self.thumbs.get(&item.id).cloned().unwrap_or_default(),
                     wave,
+                    missing: item.missing,
                     selected: self.selected.contains(&item.id),
                     pick: order
                         .iter()

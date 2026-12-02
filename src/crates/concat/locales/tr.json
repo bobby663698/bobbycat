@@ -391,6 +391,8 @@
   "mediaPane.languages": "Diller",
   "mediaPane.luts": "LUT'lar",
   "mediaPane.lutsHint": "Seçili klibe uygulamak için bir LUT'a tıklayın veya katman olarak zaman çizelgesine sürükleyin.",
+  "mediaPane.missingMark": "ÇEVRİMDIŞI",
+  "mediaPane.missingTooltip": "Bu dosya çevrimdışı. Klip zaman çizelgesinde kalıyor; kullanmak için dosyayı yeniden bağlayın.",
   "mediaPane.myTemplates": "Şablonlarım",
   "mediaPane.noLutsYet": "Henüz LUT yok. Burada kullanmak için herhangi bir renk düzenleme aracından bir .cube dosyası içe aktarın.",
   "mediaPane.noTemplatesYetMark": "Henüz şablon yok. Medyayı yuva olarak işaretleyin, sonra bu projeyi şablon olarak kaydedin.",

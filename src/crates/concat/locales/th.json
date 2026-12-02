@@ -391,6 +391,8 @@
   "mediaPane.languages": "ภาษา",
   "mediaPane.luts": "LUT ทั้งหมด",
   "mediaPane.lutsHint": "คลิก LUT เพื่อใช้กับคลิปที่เลือก หรือลากลงบนไทม์ไลน์เป็นเลเยอร์",
+  "mediaPane.missingMark": "ออฟไลน์",
+  "mediaPane.missingTooltip": "ไฟล์นี้อยู่ออฟไลน์ คลิปยังอยู่ในไทม์ไลน์ เชื่อมไฟล์ใหม่อย่างเดียวจึงจะใช้งานได้",
   "mediaPane.myTemplates": "เทมเพลตของฉัน",
   "mediaPane.noLutsYet": "ยังไม่มี LUT นำเข้าไฟล์ .cube จากเครื่องมือเกรดสีใดก็ได้เพื่อใช้ที่นี่",
   "mediaPane.noTemplatesYetMark": "ยังไม่มีเทมเพลต ทำเครื่องหมายสื่อเป็นช่องใส่ แล้วบันทึกโปรเจกต์นี้เป็นเทมเพลต",

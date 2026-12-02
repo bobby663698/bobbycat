@@ -1945,6 +1945,7 @@ fn command_kind(command: &Command) -> &'static str {
         Command::AddMedia { .. } => "Import media",
         Command::RemoveMedia { .. } => "Remove media",
         Command::SetMediaPlaceholder { .. } => "Set media as a template slot",
+        Command::SetMediaMissing { .. } => "Mark media offline",
         Command::FillSlot { .. } => "Fill template slot",
         Command::Batch { .. } => "Several edits",
         Command::AddClip { .. }

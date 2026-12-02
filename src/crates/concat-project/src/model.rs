@@ -195,6 +195,13 @@ pub struct MediaItem {
     /// false, so documents without templates stay byte-identical.
     #[serde(default, skip_serializing_if = "is_false")]
     pub placeholder: bool,
+    /// True when the file at `path` was not found the last time the project
+    /// was opened. Kept in the document so the bin and the timeline can mark
+    /// an offline clip without reopening the relink dialog. Reads as false
+    /// for a document written before this field was kept, and is left out
+    /// of the document while false so those files stay byte-identical.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub missing: bool,
     /// The levels the picture is read as, over the file's own tag; see
     /// [`ColorRange`]. Absent, and left out of the document, for the tag.
     #[serde(default, skip_serializing_if = "Option::is_none")]

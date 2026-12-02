@@ -3,6 +3,8 @@
 
 import { Wave } from "../primitives/wave.slint";
 import { Theme } from "../theme/theme.slint";
+import { I18n } from "../i18n.slint";
+import { Tip } from "../primitives/tooltip.slint";
 import { Fmt, Payload } from "../util.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { ClipData, ClipKind, DropData, TimelineTool, TrackData } from "model.slint";
@@ -545,12 +547,40 @@ component Clip inherits Rectangle {
         width: parent.width;
         height: parent.height;
         border-radius: Theme.r-sm;
-        border-width: touch.lifted ? 3px : root.item.selected ? 2px : 1px;
-        border-color: root.item.selected || touch.lifted ? Theme.accent : root.mark;
+        border-width: root.item.missing ? 2px
+            : touch.lifted ? 3px : root.item.selected ? 2px : 1px;
+        // An offline clip keeps the red even when picked, so a selection
+        // cannot hide that its file is gone.
+        border-color: root.item.missing ? Theme.danger
+            : root.item.selected || touch.lifted ? Theme.accent : root.mark;
         // Picked up by a hold: it rises off the lane until it is let go.
         drop-shadow-blur: touch.lifted ? 10px : 0px;
         drop-shadow-offset-y: touch.lifted ? 3px : 0px;
         drop-shadow-color: #00000080;
+    }
+
+    // ── offline ──────────────────────────────────────────────────────────
+    // A clip whose media file went missing. The red outline above says it
+    // at a glance; the badge pins it to the header even on a long clip,
+    // and the tooltip says why in the reader's language.
+    if root.item.missing: Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: root.header-h;
+
+        Icon {
+            x: 2px;
+            y: (parent.height - self.height) / 2;
+            glyph: Glyph.alert;
+            size: Math.min(root.header-h - 4px, 14px);
+            tint: Theme.danger;
+        }
+
+        Tip {
+            text: I18n.t("mediaPane.missingTooltip");
+            active: touch.has-hover;
+        }
     }
 
     // ── locked ───────────────────────────────────────────────────────────

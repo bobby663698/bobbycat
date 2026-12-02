@@ -391,6 +391,8 @@
   "mediaPane.languages": "Idiomas",
   "mediaPane.luts": "LUT",
   "mediaPane.lutsHint": "Haz clic en una LUT para aplicarla al clip seleccionado, o arrástrala a la línea de tiempo como capa.",
+  "mediaPane.missingMark": "SIN CONEXIÓN",
+  "mediaPane.missingTooltip": "Este archivo está sin conexión. El clip sigue en la línea de tiempo; vuelve a vincular el archivo.",
   "mediaPane.myTemplates": "Mis plantillas",
   "mediaPane.noLutsYet": "Aún no hay LUT. Importa un archivo .cube de cualquier herramienta de etalonaje para usarlo aquí.",
   "mediaPane.noTemplatesYetMark": "Aún no hay plantillas. Marca medios como huecos y guarda este proyecto como plantilla.",

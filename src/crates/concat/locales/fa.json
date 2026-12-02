@@ -391,6 +391,8 @@
   "mediaPane.languages": "زبان‌ها",
   "mediaPane.luts": "LUTها",
   "mediaPane.lutsHint": "برای اعمال یک LUT روی کلیپ انتخاب‌شده روی آن کلیک کنید، یا آن را به‌عنوان لایه روی خط زمان بکشید.",
+  "mediaPane.missingMark": "آفلاین",
+  "mediaPane.missingTooltip": "این فایل آفلاین است. کلیپ در جدول زمانی میماند؛ برای استفاده دوباره فایل را پیوند دهید.",
   "mediaPane.myTemplates": "قالبهای من",
   "mediaPane.noLutsYet": "هنوز LUTی ندارید. یک فایل ‎.cube از هر ابزار اصلاح رنگ وارد کنید تا اینجا از آن استفاده کنید.",
   "mediaPane.noTemplatesYetMark": "هنوز قالبای وجود ندارد. Media را به‌عنوان Slot علامت بزنید و سپس این پروژه را به‌صورت قالب ذخیره کنید.",

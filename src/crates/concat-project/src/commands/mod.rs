@@ -316,6 +316,16 @@ pub enum Command {
         /// True to make it a slot, false to make it ordinary media again.
         placeholder: bool,
     },
+    /// Marks a bin item as offline (its file was not found) or back online
+    /// after a relink. An unknown id is a no-op. Carried as a command so it
+    /// joins the undo history: closing the relink dialog must not leave the
+    /// bin and the timeline claiming a file is missing that is not.
+    SetMediaMissing {
+        /// The bin item to mark. An unknown id is a no-op.
+        media_id: String,
+        /// True when the file at the item's path was not found.
+        missing: bool,
+    },
     /// Swaps the user's file into a template slot in place. The slot keeps
     /// its id so clips keep working; start, duration and speed stay the
     /// template's, while the in-point resets and each clip's kind and name
@@ -1500,6 +1510,7 @@ pub fn apply(
 
         command @ (Command::AddMedia { .. }
         | Command::SetMediaPlaceholder { .. }
+        | Command::SetMediaMissing { .. }
         | Command::FillSlot { .. }
         | Command::RemoveMedia { .. }
         | Command::AddFont { .. }

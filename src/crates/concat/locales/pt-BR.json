@@ -391,6 +391,8 @@
   "mediaPane.languages": "Idiomas",
   "mediaPane.luts": "LUTs",
   "mediaPane.lutsHint": "Clique em uma LUT para aplicá-la ao clipe selecionado, ou arraste-a para a linha do tempo como camada.",
+  "mediaPane.missingMark": "OFFLINE",
+  "mediaPane.missingTooltip": "Este arquivo está offline. O clipe permanece na linha do tempo; revincule o arquivo para usá-lo.",
   "mediaPane.myTemplates": "Meus modelos",
   "mediaPane.noLutsYet": "Nenhuma LUT ainda. Importe um arquivo .cube de qualquer ferramenta de correção de cor para usá-lo aqui.",
   "mediaPane.noTemplatesYetMark": "Ainda não há modelos. Marque mídias como espaços e salve este projeto como modelo.",

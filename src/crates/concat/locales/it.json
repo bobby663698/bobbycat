@@ -391,6 +391,8 @@
   "mediaPane.languages": "Lingue",
   "mediaPane.luts": "LUT",
   "mediaPane.lutsHint": "Fai clic su una LUT per applicarla alla clip selezionata, oppure trascinala sulla timeline come livello.",
+  "mediaPane.missingMark": "OFFLINE",
+  "mediaPane.missingTooltip": "Questo file è offline. La clip resta nella timeline; ricollega il file per usarla.",
   "mediaPane.myTemplates": "I miei modelli",
   "mediaPane.noLutsYet": "Ancora nessuna LUT. Importa un file .cube da qualsiasi strumento di color grading per usarlo qui.",
   "mediaPane.noTemplatesYetMark": "Ancora nessun modello. Segna dei media come segnaposto, poi salva questo progetto come modello.",

@@ -295,6 +295,10 @@ impl Studio {
                         wave_from: wave.1,
                         wave_span: wave.2,
                         has_audio: self.clip_has_sound(clip),
+                        missing: project
+                            .media
+                            .iter()
+                            .any(|media| media.id == clip.media_id && media.missing),
                         strip: self.strip_of(clip),
                     }
                 })

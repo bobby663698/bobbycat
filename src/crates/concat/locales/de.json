@@ -391,6 +391,8 @@
   "mediaPane.languages": "Sprachen",
   "mediaPane.luts": "LUTs",
   "mediaPane.lutsHint": "Klicke auf eine LUT, um sie auf den ausgewählten Clip zu legen, oder ziehe sie als Ebene auf die Zeitleiste.",
+  "mediaPane.missingMark": "OFFLINE",
+  "mediaPane.missingTooltip": "Diese Datei ist offline. Der Clip bleibt in der Zeitleiste; verknüpfe die Datei erneut.",
   "mediaPane.myTemplates": "Meine Vorlagen",
   "mediaPane.noLutsYet": "Noch keine LUTs. Importiere eine .cube-Datei aus einem beliebigen Grading-Programm, um sie hier zu nutzen.",
   "mediaPane.noTemplatesYetMark": "Noch keine Vorlagen. Markiere Medien als Platzhalter und speichere dieses Projekt dann als Vorlage.",
