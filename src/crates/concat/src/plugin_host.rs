@@ -19,18 +19,18 @@
 //! taken out of the [`PluginProcess`] and owned by the bridge thread, so
 //! dropping the session kills the child and the bridge sees EOF.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::JoinHandle;
 
+use concat_api::Api;
 use concat_api::message::{ApiError, ErrorCode, Response};
 use concat_api::rpc::{Call, Id, Message};
-use concat_api::Api;
+use concat_plugin::Manifest;
 use concat_plugin::bridge::{self, Host};
 use concat_plugin::loader::PluginProcess;
 use concat_plugin::paths::{self, Context, Kind, Root};
 use concat_plugin::permissions::{self, DENIED, Grant, Refusal, Roots};
-use concat_plugin::Manifest;
 use serde_json::{Map, Value, json};
 
 /// Largest line the bridge accepts from a plugin while it is running.
@@ -71,7 +71,12 @@ fn number(reason: paths::Reason) -> ErrorCode {
 }
 
 /// A refusal frame. `data.code` is the stable string, never the number.
-fn denied(id: Option<Id>, code: ErrorCode, message: String, mut data: Map<String, Value>) -> String {
+fn denied(
+    id: Option<Id>,
+    code: ErrorCode,
+    message: String,
+    mut data: Map<String, Value>,
+) -> String {
     data.insert("code".to_owned(), Value::from(DENIED));
     json!({
         "jsonrpc": "2.0",
@@ -126,11 +131,13 @@ impl Host for PluginHost {
         let call = match Call::parse(line) {
             Ok(call) => call,
             Err((id, error)) => {
-                return Some(Message::Reply {
-                    id,
-                    response: Response::Error(error),
-                }
-                .to_json());
+                return Some(
+                    Message::Reply {
+                        id,
+                        response: Response::Error(error),
+                    }
+                    .to_json(),
+                );
             }
         };
         // The method comes from the parsed Request's own serde tag. Nothing
@@ -175,7 +182,13 @@ impl Host for PluginHost {
             }
         }
         let response = self.api.dispatch(call.request);
-        Some(Message::Reply { id: call.id, response }.to_json())
+        Some(
+            Message::Reply {
+                id: call.id,
+                response,
+            }
+            .to_json(),
+        )
     }
 }
 
@@ -223,7 +236,7 @@ impl PluginSession {
 impl std::fmt::Debug for PluginSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PluginSession")
-            .field("pid", &self.process.pid())
+            .field("pid", &self.pid())
             .field("api", &self.api)
             .field("answered", &self.answered())
             .finish_non_exhaustive()
@@ -252,10 +265,7 @@ pub fn attach(mut process: PluginProcess, host: PluginHost, cap: usize, api: u32
             inner: &mut host,
             count,
         };
-        match bridge::serve(&mut stdout, &mut stdin, &mut counted, cap) {
-            Ok(total) => total,
-            Err(_) => 0,
-        }
+        bridge::serve(&mut stdout, &mut stdin, &mut counted, cap).unwrap_or_default()
     });
     PluginSession {
         process,
@@ -371,7 +381,10 @@ mod tests {
         let (dirs, ctx, manifest) = fixture();
         let host = host(dirs, &ctx, &manifest);
         assert_eq!(host.read.len(), 1);
-        assert_eq!(host.read[0].declared(), PathBuf::from(&ctx.project).as_path());
+        assert_eq!(
+            host.read[0].declared(),
+            PathBuf::from(&ctx.project).as_path()
+        );
         assert!(host.write.is_empty());
     }
 }

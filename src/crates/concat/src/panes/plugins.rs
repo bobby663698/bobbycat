@@ -35,6 +35,7 @@ const MANIFEST: &str = "bobbycat-plugin.json";
 
 /// One thing the sheet did.
 #[derive(Debug)]
+#[allow(clippy::large_enum_variant)]
 pub enum PluginsMsg {
     /// Open the sheet.
     Open,
@@ -251,8 +252,8 @@ impl PluginsPane {
                 let process = loader::load(&manifest, &dir, &ctx, &config)
                     .map_err(|error| error.to_string())?;
                 let api = Api::with_dirs(dirs, Arc::new(|_| {}));
-                let host = PluginHost::new(api, &manifest, &ctx)
-                    .map_err(|error| error.to_string())?;
+                let host =
+                    PluginHost::new(api, &manifest, &ctx).map_err(|error| error.to_string())?;
                 let ready = process.ready.api;
                 Ok(plugin_host::attach(
                     process,
