@@ -73,6 +73,8 @@ pub use start_watch::{window_drew, window_touched};
 #[cfg(test)]
 mod close_gate_tests;
 mod panes;
+/// The host side of a live plugin: parse, gate, dispatch, long connection.
+mod plugin_host;
 mod prefs;
 mod presets;
 mod smoke_export;

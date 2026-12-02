@@ -12,6 +12,7 @@ to end the session, which is how a host ends a plugin cleanly.
 """
 
 import json
+import os
 import sys
 
 API_MAJOR = 1
@@ -38,7 +39,10 @@ for line in sys.stdin:
         reply = {
             "jsonrpc": "2.0",
             "id": call_id,
-            "result": {"method": method},
+            "result": {
+                "method": method,
+                "project": os.environ.get("BOBBYCAT_PROJECT", ""),
+            },
         }
 
     sys.stdout.write(json.dumps(reply) + "\n")

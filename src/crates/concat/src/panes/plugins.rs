@@ -8,18 +8,25 @@
 //! sentence from [`concat_plugin::manifest::Problem`], so a broken plugin
 //! is visible instead of silently absent.
 //!
-//! Enabling a plugin completes the `hello`/`ready` handshake once, so the
-//! list says whether the program answers before it is trusted. The child is
-//! then dropped: this pane is the register of what is installed and
-//! allowed, not the long-lived RPC host - that is the bridge's job. What is
-//! remembered across runs is which plugins the person turned off.
+//! Enabling a plugin completes the `hello`/`ready` handshake, then keeps the
+//! child alive with a bridge on its own thread. The pane owns that session:
+//! `plugin_host` gates and dispatches the lines, this pane only starts and
+//! stops them. What is remembered across runs is which plugins the person
+//! turned off.
 
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use concat_api::Api;
 use concat_plugin::loader::{self, LoadConfig};
 use concat_plugin::manifest::{Manifest, Problem};
+use concat_plugin::paths::Context;
 use concat_plugin::permissions::{Capability, Grant};
 use slint::{ModelRc, SharedString, VecModel};
 
 use crate::panes::Msg;
+use crate::plugin_host::{self, PluginHost, PluginSession};
 use crate::studio::Studio;
 use crate::ui::{PluginData, PluginsSheetData};
 
@@ -41,10 +48,10 @@ pub enum PluginsMsg {
     Disable { id: String },
     /// Delete a plugin's folder.
     Uninstall { id: String },
-    /// The handshake worker's verdict: the api it spoke, or why not.
+    /// The handshake worker's verdict: the live session, or why not.
     Loaded {
         id: String,
-        result: Result<u32, String>,
+        result: Result<PluginSession, String>,
     },
 }
 
@@ -99,6 +106,8 @@ pub struct PluginsPane {
     rows: Vec<Row>,
     scanned: bool,
     error: String,
+    /// Live plugins, by folder id. Dropping one kills its child.
+    sessions: HashMap<String, PluginSession>,
 }
 
 impl PluginsPane {
@@ -147,6 +156,7 @@ impl PluginsPane {
             PluginsMsg::Rescan => self.rescan(studio),
             PluginsMsg::Enable { id } => self.enable(&id, studio),
             PluginsMsg::Disable { id } => {
+                self.sessions.remove(&id);
                 self.set_disabled(studio, &id, true);
                 if let Some(row) = self.rows.iter_mut().find(|row| row.id == id) {
                     row.state = crate::i18n::t("plugins.disabled");
@@ -158,8 +168,10 @@ impl PluginsPane {
                 // failed handshake leaves the choice as it was and shows
                 // why in the row.
                 match result {
-                    Ok(api) => {
+                    Ok(session) => {
+                        let api = session.api();
                         self.set_disabled(studio, &id, false);
+                        self.sessions.insert(id.clone(), session);
                         if let Some(row) = self.rows.iter_mut().find(|row| row.id == id) {
                             row.state = crate::i18n::tf("plugins.readyApi", &[&api]);
                         }
@@ -217,8 +229,8 @@ impl PluginsPane {
         }
     }
 
-    /// Complete the plugin's handshake and, if it answers, remember it as
-    /// enabled. A refusal is shown in the row, never trusted.
+    /// Start a plugin and keep it alive. A refusal is shown in the row,
+    /// never trusted.
     fn enable(&mut self, id: &str, studio: &mut Studio) {
         let Some(index) = self.rows.iter().position(|row| row.id == id) else {
             return;
@@ -227,16 +239,27 @@ impl PluginsPane {
             return;
         };
         let dir = plugins_dir(studio).join(id);
+        let ctx = context_for(studio, &dir);
+        let dirs = studio.host.dirs.clone();
         // The handshake waits at most a few seconds; run it off the window
         // thread so a plugin that never answers cannot freeze the UI. The
-        // verdict crosses back as a message, like the Script page's run.
+        // live session crosses back as a message and is kept by this pane.
         let who = id.to_owned();
         let config = LoadConfig::default();
         crate::host::spawn_long(
             move || {
-                loader::load(&manifest, &dir, &config)
-                    .map(|process| process.ready.api)
-                    .map_err(|error| error.to_string())
+                let process = loader::load(&manifest, &dir, &ctx, &config)
+                    .map_err(|error| error.to_string())?;
+                let api = Api::with_dirs(dirs, Arc::new(|_| {}));
+                let host = PluginHost::new(api, &manifest, &ctx)
+                    .map_err(|error| error.to_string())?;
+                let ready = process.ready.api;
+                Ok(plugin_host::attach(
+                    process,
+                    host,
+                    plugin_host::LINE_CAP,
+                    ready,
+                ))
             },
             move |studio, _, _, result| {
                 studio.handle(Msg::Plugins(PluginsMsg::Loaded { id: who, result }));
@@ -263,6 +286,7 @@ impl PluginsPane {
         let dir = plugins_dir(studio).join(id);
         match std::fs::remove_dir_all(&dir) {
             Ok(()) => {
+                self.sessions.remove(id);
                 self.set_disabled(studio, id, false);
                 self.rows.retain(|row| row.id != id);
             }
@@ -283,6 +307,22 @@ impl Row {
 }
 
 /// Where plugins live: beside the other large, user-supplied state.
-fn plugins_dir(studio: &Studio) -> std::path::PathBuf {
+fn plugins_dir(studio: &Studio) -> PathBuf {
     studio.host.dirs.data.join("plugins")
+}
+
+/// The folders a plugin resolves `${PROJECT}` / `${HOME}` / `${PLUGIN}`
+/// against. With no project open, `${PROJECT}` still names a real folder:
+/// the app's data directory, which is where a plugin may be asked to work.
+fn context_for(studio: &Studio, plugin_dir: &Path) -> Context {
+    let project = studio
+        .session
+        .as_ref()
+        .map(|session| PathBuf::from(session.path()))
+        .unwrap_or_else(|| studio.host.dirs.data.clone());
+    Context {
+        project,
+        home: dirs::home_dir().unwrap_or_else(|| studio.host.dirs.data.clone()),
+        plugin: plugin_dir.to_path_buf(),
+    }
 }
