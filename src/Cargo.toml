@@ -10,6 +10,7 @@ license = "AGPL-3.0-or-later"
 
 [workspace.dependencies]
 concat-core = { path = "crates/concat-core" }
+concat-worker = { path = "crates/concat-worker" }
 concat-media = { path = "crates/concat-media" }
 concat-project = { path = "crates/concat-project" }
 concat-render = { path = "crates/concat-render" }

@@ -697,6 +697,59 @@ impl ExportPane {
                 if stopped() {
                     return Err("export cancelled".to_owned());
                 }
+                // A normal single-timeline export runs in a worker of its
+                // own: a driver, decoder or encoder that crashes there costs
+                // one export, never the editor. The worker paints its own
+                // titles from the same project at the same frame. Where no
+                // helper can start, or the edit spans several timelines, the
+                // window renders in its own process as before.
+                if !multi
+                    && std::env::var_os("CONCAT_EXPORT_IN_PROCESS").is_none()
+                    && let Ok(program) = std::env::current_exe()
+                {
+                    let apart = concat_host::export_apart::Order::new(
+                        &project,
+                        project_dir.clone(),
+                        &spec,
+                        width,
+                        height,
+                        num,
+                        den,
+                    );
+                    concat_host::scheduler()
+                        .pool()
+                        .close_idle(std::time::Duration::ZERO);
+                    let mut report = |progress: export::Progress| {
+                        let fraction = if progress.total > 0 {
+                            progress.frame as f32 / progress.total as f32
+                        } else {
+                            0.0
+                        };
+                        let stage = match progress.stage {
+                            "rendering" => t("export.renderingVideo"),
+                            concat_export::RENDERING_IN_SOFTWARE => t("export.renderingInSoftware"),
+                            "mixing audio" => t("export.mixingAudio"),
+                            "muxing" => t("export.finalisingFile"),
+                            other => other.to_owned(),
+                        };
+                        on_ui(move |studio, _, _| {
+                            studio.handle(Msg::Export(ExportMsg::Progress { fraction, stage }));
+                        });
+                    };
+                    if let Some(result) =
+                        concat_host::export_apart::run(&program, &apart, cancel, &mut report)
+                    {
+                        // The worker hands back the path it wrote; its
+                        // diagnostics stay in the worker's log, which the
+                        // window copies, so the report carries no notes.
+                        return result
+                            .map(|path| ExportReport {
+                                path,
+                                notes: Vec::new(),
+                            })
+                            .map_err(|halt| halt.to_string());
+                    }
+                }
                 // The export draws on the window's device - a sibling of the
                 // monitor's compositor - not on a second device opened
                 // through the drivers for the export alone, which on Windows

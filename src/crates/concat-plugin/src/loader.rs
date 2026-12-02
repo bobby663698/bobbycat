@@ -46,6 +46,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::manifest::{self, EntryKind, Manifest};
+use crate::paths::Context;
 
 /// The id of the single frame the host writes before anything else.
 pub const HELLO_ID: u32 = 1;
@@ -55,6 +56,12 @@ pub const MAX_FRAME_BYTES: usize = 16 * 1024;
 
 /// How long the host waits for the ready reply before killing the child.
 pub const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The environment variable naming the project folder the host has open.
+///
+/// Set on every child at spawn, so a plugin can name the current project
+/// without the host adding a method to the API.
+pub const PROJECT_ENV: &str = "BOBBYCAT_PROJECT";
 
 /// The knobs a caller may tighten without changing the protocol.
 #[derive(Clone, Debug)]
@@ -282,6 +289,14 @@ impl PluginProcess {
         self.stdout.as_mut()
     }
 
+    /// Both pipes, taken out together for a bridge on its own thread.
+    ///
+    /// The bridge owns the pipes; this handle keeps the child, so dropping
+    /// the session still kills and reaps it and the bridge sees EOF.
+    pub fn take_pipes(&mut self) -> Option<(BufReader<ChildStdout>, ChildStdin)> {
+        Some((self.stdout.take()?, self.stdin.take()?))
+    }
+
     /// Signal end of input without killing the child.
     pub fn close_stdin(&mut self) {
         drop(self.stdin.take());
@@ -338,11 +353,13 @@ impl Drop for PluginProcess {
 ///
 /// `plugin_dir` is the child's working directory (where `${PLUGIN}`
 /// points), so a relative `entry.command` and its `args` land where the
-/// manifest says. On any failure the child is killed and reaped before the
-/// error returns.
+/// manifest says. `ctx` names the host's current folders: `ctx.project` is
+/// passed to the child as [`PROJECT_ENV`]. On any failure the child is
+/// killed and reaped before the error returns.
 pub fn load(
     manifest: &Manifest,
     plugin_dir: &Path,
+    ctx: &Context,
     config: &LoadConfig,
 ) -> Result<PluginProcess, LoadError> {
     match manifest.entry.kind {
@@ -354,14 +371,7 @@ pub fn load(
         }
     }
 
-    let mut child = Command::new(&manifest.entry.command)
-        .args(&manifest.entry.args)
-        .current_dir(plugin_dir)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(LoadError::Spawn)?;
+    let mut child = spawn(manifest, plugin_dir, ctx).map_err(LoadError::Spawn)?;
 
     let mut stdin = child
         .stdin
@@ -398,6 +408,24 @@ pub fn load(
             Err(error)
         }
     }
+}
+
+/// The command that starts a child, with its pipes and the host's context.
+fn command(manifest: &Manifest, plugin_dir: &Path, ctx: &Context) -> Command {
+    let mut command = Command::new(&manifest.entry.command);
+    command
+        .args(&manifest.entry.args)
+        .current_dir(plugin_dir)
+        .env(PROJECT_ENV, &ctx.project)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    command
+}
+
+/// Spawn the command built by [`command`].
+fn spawn(manifest: &Manifest, plugin_dir: &Path, ctx: &Context) -> io::Result<Child> {
+    command(manifest, plugin_dir, ctx).spawn()
 }
 
 /// Write hello, then wait for one bounded line on stdout.
@@ -533,6 +561,30 @@ mod tests {
 
     fn ready(id: u32, api: u32) -> String {
         json!({ "jsonrpc": "2.0", "id": id, "result": { "api": api } }).to_string()
+    }
+
+    #[test]
+    fn the_child_inherits_the_open_project_path() {
+        use std::ffi::OsStr;
+
+        let dir = std::env::temp_dir().join(format!("bobbycat-loader-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let manifest = Manifest::load(
+            r#"{"name":"bobbycat.env","version":"1.0.0","api":"1",
+                "entry":{"kind":"process","command":"python3"}}"#,
+        )
+        .expect("a manifest");
+        let ctx = Context {
+            project: dir.join("project"),
+            home: dir.clone(),
+            plugin: dir.join("plugin"),
+        };
+        let built = command(&manifest, &dir, &ctx);
+        let given = built
+            .get_envs()
+            .find(|(key, _)| *key == OsStr::new(PROJECT_ENV))
+            .and_then(|(_, value)| value);
+        assert_eq!(given, Some(ctx.project.as_os_str()));
     }
 
     #[test]

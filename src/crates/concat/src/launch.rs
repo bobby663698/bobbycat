@@ -6,7 +6,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-const USAGE: &str = "usage: concat [--project <PROJECT_DIRECTORY> | --software | --mcp [auto|window|headless] | --schema | --version | --smoke | --smoke-export <CLIP> | --whisper-cpu]";
+const USAGE: &str = "usage: concat [--project <PROJECT_DIRECTORY> | --software | --mcp [auto|window|headless] | --schema | --version | --smoke | --smoke-export <CLIP> | --whisper-cpu | --worker <JOB>]";
 
 /// What one run of the binary was asked to do.
 #[derive(Debug, PartialEq, Eq)]
@@ -50,6 +50,10 @@ pub enum Launch {
     /// instruction the CPU lacks would crash here, not at somebody's first
     /// transcription (#388).
     WhisperCpu,
+    /// Run one job in a process of its own: the export worker, whose crash
+    /// in a graphics driver takes only this helper down, not the editor.
+    /// The name after `--worker` selects the job (`export`).
+    Worker(String),
 }
 
 /// No arguments preserves the launch screen; a project names its directory.
@@ -68,6 +72,12 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Launch, String>
         Launch::Software
     } else if option == "--whisper-cpu" {
         Launch::WhisperCpu
+    } else if option == concat_worker::FLAG {
+        let job = args
+            .next()
+            .filter(|job| !job.is_empty())
+            .ok_or_else(|| "--worker requires a job's name".to_string())?;
+        Launch::Worker(job.to_string_lossy().into_owned())
     } else if option == "--mcp" {
         match args.next() {
             None => Launch::Mcp(None),
