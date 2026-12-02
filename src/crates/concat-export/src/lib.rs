@@ -23,6 +23,7 @@
 mod ahead;
 pub mod chains;
 pub mod flatten;
+pub mod parts;
 mod resolve;
 #[cfg(test)]
 mod speed_curve_tests;
@@ -562,6 +563,11 @@ pub struct ExportRequest {
     pub canvas: [u8; 4],
     /// The flattened clip list to render.
     pub clips: Vec<ExportClip>,
+    /// What lets this export be taken up where it stopped. Set by the
+    /// host, which knows the edit; `None` keeps the whole-file render the
+    /// API and older callers have always had.
+    #[serde(skip)]
+    pub resume: Option<parts::Resume>,
 }
 
 /// The engine's word for a document's colour range: the two enums are one
@@ -1200,6 +1206,26 @@ pub fn render_report_on(
     let container = request.codec.container();
     let sound_container = if container == "webm" { "webm" } else { "m4a" };
     let silent = directory.join(format!(".{stem}.concat-video.{container}"));
+    // Written in parts when the host can say what the edit is: a stopped
+    // export is taken up from the part it stopped in. The parts live beside
+    // the output in a hidden folder, outside the project and its manifest.
+    let plan = request.resume.as_ref().map(|resume| parts::Plan {
+        folder: parts::folder_for(&output),
+        container,
+        ranges: parts::ranges(total_frames, rate, resume.part_frames),
+        identity: format!(
+            "{}\n{}x{} {}/{} {:?} {} {total_frames}\n{}",
+            resume.key,
+            request.width,
+            request.height,
+            request.rate_num,
+            request.rate_den,
+            request.canvas,
+            request.effect_time_offset,
+            env!("CARGO_PKG_VERSION"),
+        ),
+        stop_after: resume.stop_after,
+    });
     let mixed = directory.join(format!(".{stem}.concat-audio.{sound_container}"));
     let muxed = directory.join(format!(".{stem}.concat-muxed.{container}"));
 
@@ -1228,6 +1254,7 @@ pub fn render_report_on(
             &visible,
             transitions,
             &silent,
+            plan.as_ref(),
             &mut reporter,
             &mut spent,
         )?;
@@ -1257,10 +1284,10 @@ pub fn render_report_on(
     spent.note(&mut op);
     match &result {
         Ok(_) => {
-            let fps = spent.frames as f64 / op.elapsed().as_secs_f64().max(1e-9);
+            let fps = spent.drawn() as f64 / op.elapsed().as_secs_f64().max(1e-9);
             op.done(format_args!(
                 "{} frames at {fps:.1} fps{}",
-                spent.frames,
+                spent.drawn(),
                 if spent.on_cpu {
                     ", drawn on the CPU"
                 } else {
@@ -1275,6 +1302,22 @@ pub fn render_report_on(
     let _ = std::fs::remove_file(&silent);
     let _ = std::fs::remove_file(&mixed);
     let _ = std::fs::remove_file(&muxed);
+    // Parts are kept only for an export that failed on its own, so the next
+    // export of the same edit can take them up. A finished or cancelled one
+    // leaves nothing behind.
+    if let Some(plan) = &plan {
+        match &result {
+            Err(_) if !reporter.cancel.load(Ordering::Relaxed) && plan.folder.is_dir() => {
+                log::info!(
+                    "export: the parts written are kept in {}; exporting again takes up from there",
+                    plan.folder.display()
+                );
+            }
+            _ => {
+                let _ = std::fs::remove_dir_all(&plan.folder);
+            }
+        }
+    }
 
     result.map(|notes| ExportReport {
         path: output.to_string_lossy().into_owned(),
@@ -1918,6 +1961,7 @@ fn render_picture(
     visible: &[&ExportClip],
     transitions: Vec<TransitionSpan>,
     destination: &Path,
+    plan: Option<&parts::Plan>,
     reporter: &mut Reporter<'_>,
     spent: &mut Spent,
 ) -> Result<Vec<Note>, String> {
@@ -2012,19 +2056,32 @@ fn render_picture(
         } else {
             "rendering"
         };
-        let (path, size, settings) = (
-            destination.to_path_buf(),
-            (request.width, request.height),
-            options.clone(),
-        );
-        let mut writer = Writer::start(destination, move || {
+        let (size, settings) = ((request.width, request.height), options.clone());
+        let open: parts::Open = Arc::new(move |path: &Path| {
             if hdr {
-                Encoder::create_hdr(&path, size.0, size.1, rate, &settings, signal)
+                Encoder::create_hdr(path, size.0, size.1, rate, &settings, signal)
             } else {
-                Encoder::create(&path, size.0, size.1, rate, &settings)
+                Encoder::create(path, size.0, size.1, rate, &settings)
             }
-        })
+        });
+        // Whole, or in parts taken up where a stopped export left them.
+        // The encoder's settings are part of what the parts are for: a
+        // pass begun again on the CPU's encoder starts its own parts.
+        let mut writer = parts::Split::start(
+            destination,
+            total_frames,
+            rate,
+            plan,
+            &format!("{options:?} hdr {hdr} {signal:?}"),
+            parts::warm_up(rate, !cutouts.is_empty()),
+            open,
+        )
         .map_err(|error| failed_encoding(&error, &options))?;
+        let first = writer.first();
+        spent.first = first;
+        if writer.taken_up() {
+            reporter.emit(first, total_frames, stage);
+        }
         // The encoder's own YUV out of the device where it takes one: the
         // frame is converted where it was drawn, and comes back at a byte
         // and a half a pixel rather than four.
@@ -2043,7 +2100,7 @@ fn render_picture(
         // times without any seeking - including retimed clips. Each reads on
         // a thread of its own, ahead of the drawing, and is opened a moment
         // before its run begins; see `ahead`.
-        let mut feeds = ahead::Feeds::new(read_lead(rate), spent.decoding.clone());
+        let mut feeds = ahead::Feeds::new(read_lead(rate), spent.decoding.clone()).from(first);
         let paced = |layer: &PlannedLayer| {
             // Aspect-correct: decode at the source's fitted size and let
             // the compositor place it, rather than stretching to the frame
@@ -2096,7 +2153,7 @@ fn render_picture(
             std::collections::VecDeque::new();
         while compositor.compositor().collect().is_some() {}
 
-        for index in 0..total_frames {
+        for index in first..total_frames {
             reporter.cancelled()?;
 
             let reading = std::time::Instant::now();
@@ -2270,6 +2327,9 @@ fn render_picture(
                 again_in_software(&error, &mut options, written, total_frames)?;
                 reporter.emit(0, total_frames, RENDERING_IN_SOFTWARE);
                 continue 'pass;
+            }
+            if let Some(why) = writer.halt() {
+                return Err(why);
             }
 
             // Retire decoders whose run has finished, so a long timeline does
@@ -2626,9 +2686,12 @@ struct Spent {
     /// The output's size and frames a second.
     size: (u32, u32),
     fps: f64,
-    /// The frames the picture has, and how many were drawn.
+    /// The frames the picture has, how many were drawn, and the first this
+    /// run drew: an export taken up from its parts starts past the frames
+    /// an earlier run wrote.
     total: i64,
     frames: i64,
+    first: i64,
     /// The adapter the picture was drawn on, as the drivers name it.
     adapter: String,
     /// How many times the device died under the export; see `recovered`.
@@ -2667,6 +2730,12 @@ struct Spent {
 }
 
 impl Spent {
+    /// The frames this run drew. Counting from frame 0 would credit a run
+    /// taken up from its parts with the frames an earlier run wrote.
+    fn drawn(&self) -> i64 {
+        (self.frames - self.first).max(0)
+    }
+
     /// A pass begins, on `encoder`: what the last one spent is for a file
     /// nobody will finish.
     fn pass(&mut self, encoder: &str) {
@@ -2674,6 +2743,7 @@ impl Spent {
             size: self.size,
             fps: self.fps,
             total: self.total,
+            first: self.first,
             adapter: std::mem::take(&mut self.adapter),
             losses: self.losses,
             on_cpu: self.on_cpu,
@@ -2715,7 +2785,14 @@ impl Spent {
         if self.cpu_frames > 0 {
             op.note(format_args!(
                 "{} of {} frames drawn on the CPU, faster than that adapter",
-                self.cpu_frames, self.frames
+                self.cpu_frames,
+                self.drawn()
+            ));
+        }
+        if self.first > 0 {
+            op.note(format_args!(
+                "taken up at frame {} of {}: the frames before it were written by an earlier run",
+                self.first, self.total
             ));
         }
         if self.losses > 0 {
@@ -2725,12 +2802,12 @@ impl Spent {
                 if self.losses == 1 { "" } else { "s" }
             ));
         }
-        let drawn = self.frames as f64 / self.picture.as_secs_f64().max(1e-9);
+        let drawn = self.drawn() as f64 / self.picture.as_secs_f64().max(1e-9);
         op.note(format_args!(
             "picture {} of {} frames at {drawn:.1} fps: planning {}, waiting for footage {}, \
              seeking footage {} for {} frames, drawing {}, waiting for the encoder {}, encoding {} \
              alongside",
-            self.frames,
+            self.drawn(),
             self.total,
             span(self.reading.saturating_sub(self.footage + self.seeking)),
             span(self.footage),
@@ -3673,6 +3750,7 @@ pub fn preview_plan(
         effect_time_offset: 0.0,
         canvas,
         clips: Vec::new(),
+        resume: None,
     };
     PreviewPlan {
         built: build_timeline(&shim, rate, &visible, transitions, Catalogue::builtin()),
@@ -4094,6 +4172,7 @@ mod tests {
             effect_time_offset: 0.0,
             canvas: [0, 0, 0, 255],
             clips,
+            resume: None,
         }
     }
 
@@ -5233,6 +5312,7 @@ mod tests {
             hdr: false,
             effect_time_offset: 0.0,
             clips: vec![footage],
+            resume: None,
         };
         assert!(!nested.exists());
         let cancel = AtomicBool::new(false);
@@ -5315,6 +5395,7 @@ mod tests {
             hdr: false,
             effect_time_offset: 0.0,
             clips: vec![footage],
+            resume: None,
         };
         let cancel = AtomicBool::new(false);
         let mut progress = |_: i64, _: i64, _: &'static str| {};
@@ -5418,6 +5499,7 @@ mod tests {
             hdr: false,
             effect_time_offset: 0.0,
             clips: vec![footage.clone(), sound.clone()],
+            resume: None,
         };
         let render = |request: &ExportRequest| {
             let cancel = AtomicBool::new(false);
@@ -5606,6 +5688,7 @@ mod tests {
             hdr: false,
             effect_time_offset: 0.0,
             clips: vec![clip],
+            resume: None,
         };
         let render = |request: &ExportRequest, lent: WgpuCompositor| {
             let cancel = AtomicBool::new(false);
@@ -5716,6 +5799,7 @@ mod tests {
             hdr: false,
             effect_time_offset: 0.0,
             clips: vec![clip],
+            resume: None,
         };
         let middles = |clip: ExportClip, name: &str, lent: WgpuCompositor| {
             let cancel = AtomicBool::new(false);
@@ -6114,6 +6198,7 @@ mod tests {
             hdr: false,
             effect_time_offset: 0.0,
             clips: pictures.into_iter().chain([sound]).collect(),
+            resume: None,
         };
         let cancel = AtomicBool::new(false);
         let mut progress = |_: i64, _: i64, _: &'static str| {};

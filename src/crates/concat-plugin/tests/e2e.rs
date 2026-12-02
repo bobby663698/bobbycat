@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 
 use concat_plugin::loader::{self, LoadConfig};
 use concat_plugin::manifest::Manifest;
+use concat_plugin::paths::Context;
 use serde_json::Value;
 
 const MANIFEST: &str = r#"{
@@ -46,7 +47,12 @@ fn a_real_plugin_completes_the_handshake_and_one_round_trip() {
     }
 
     let manifest = Manifest::load(MANIFEST).expect("a valid manifest");
-    let mut process = loader::load(&manifest, &plugin_dir(), &LoadConfig::default())
+    let ctx = Context {
+        project: plugin_dir(),
+        home: plugin_dir(),
+        plugin: plugin_dir(),
+    };
+    let mut process = loader::load(&manifest, &plugin_dir(), &ctx, &LoadConfig::default())
         .expect("the echo plugin started and answered ready");
     assert_eq!(process.ready.api, 1, "the plugin speaks this build's api");
     assert!(process.pid() > 0, "a real child is running");
@@ -75,6 +81,11 @@ fn a_real_plugin_completes_the_handshake_and_one_round_trip() {
     assert_eq!(
         reply["result"]["method"], "project.open",
         "the plugin echoed our call"
+    );
+    assert_eq!(
+        reply["result"]["project"],
+        serde_json::json!(ctx.project.to_string_lossy()),
+        "the child sees the project folder the host handed it"
     );
 
     // Close cleanly and reap the child rather than leaving it orphaned.
