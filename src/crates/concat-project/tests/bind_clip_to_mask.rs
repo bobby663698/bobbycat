@@ -235,3 +235,50 @@ fn binding_again_replaces_the_first_binding() {
     assert_eq!(xs.len(), 1, "one stop, not three");
     assert_eq!(xs[0].1, 0.5);
 }
+
+/// Evidence generator: run the real command chain a person triggers from
+/// the UI (track a box across the frame, then ride a text clip on it) and
+/// write the keys the compositor will read. A reader outside this crate
+/// turns these into two pictures showing the clip at the two ends.
+#[test]
+fn emit_ride_evidence_keys() {
+    let document = document();
+    let mut editor = Editor::from_document(&document).expect("the project opens");
+    // The box walks from the top-left to the bottom-right of the frame.
+    tracked(
+        &mut editor,
+        vec![
+            stop(0.0, -0.30, -0.25),
+            stop(0.25, 0.0, 0.0),
+            stop(0.5, 0.30, 0.25),
+        ],
+    );
+    editor
+        .apply(Command::BindClipToMask {
+            clip_id: "c2".to_owned(),
+            mask_clip_id: "c1".to_owned(),
+            mask_id: "m1".to_owned(),
+            shift_x: 0.0,
+            shift_y: 0.0,
+        })
+        .expect("the bind applies");
+
+    let (xs, ys) = offsets(&editor);
+    assert_eq!(xs.len(), 3, "all three stops land on c2");
+    assert_eq!(ys.len(), 3);
+    let evidence = serde_json::json!({
+        "source": "concat-project Command::FollowMask + Command::BindClipToMask",
+        "clip": "c2",
+        "mask_clip": "c1",
+        "mask_id": "m1",
+        "offsetX": xs,
+        "offsetY": ys,
+        "canvas": { "width": 1920, "height": 1080 },
+        "clip_size": { "w": 0.2, "h": 0.12 },
+    });
+    let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("ride-evidence-keys.json");
+    std::fs::write(&out, serde_json::to_string_pretty(&evidence).expect("JSON"))
+        .expect("the keys are written");
+    println!("RIDE_EVIDENCE={}", out.display());
+}

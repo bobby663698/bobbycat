@@ -1,0 +1,42 @@
+{
+  "canvas": {
+    "height": 1080,
+    "width": 1920
+  },
+  "clip": "c2",
+  "clip_size": {
+    "h": 0.12,
+    "w": 0.2
+  },
+  "mask_clip": "c1",
+  "mask_id": "m1",
+  "offsetX": [
+    [
+      0.0,
+      -0.3
+    ],
+    [
+      0.4,
+      0.0
+    ],
+    [
+      0.8,
+      0.3
+    ]
+  ],
+  "offsetY": [
+    [
+      0.0,
+      -0.25
+    ],
+    [
+      0.4,
+      0.0
+    ],
+    [
+      0.8,
+      0.25
+    ]
+  ],
+  "source": "concat-project Command::FollowMask + Command::BindClipToMask"
+}
