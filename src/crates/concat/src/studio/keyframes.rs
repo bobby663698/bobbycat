@@ -2405,6 +2405,19 @@ impl Studio {
             ));
             rows.push(rule());
         }
+        // A tracked box ends with the sheet closed. Its path stays on that
+        // clip's mask, and this row on another clip rides it: the sticker
+        // follows the target instead of sitting where it was first placed.
+        if self.track.last_mask.is_some() && clip.kind.is_visual() {
+            rows.push(action(
+                "ride-mask",
+                t("studio.rideTrackedBox"),
+                Glyph::Frame,
+                "",
+                !locked,
+            ));
+            rows.push(rule());
+        }
         // The clip's sound, written out as it plays, as a file of its own
         // in the bin. For anything with sound in it; a clip whose track is
         // muted still renders, since the file is the clip's and not the

@@ -228,7 +228,7 @@ mod tests {
     }
 
     use crate::commands::{
-        ClipMove, ClipPatch, Command, NewMedia, PlayheadSide, TrackFlag, TrimEdge,
+        ClipMove, ClipPatch, Command, FollowPoint, NewMedia, PlayheadSide, TrackFlag, TrimEdge,
     };
     use crate::doc::DocumentSettings;
     use crate::editor::Editor;
@@ -5442,6 +5442,24 @@ mod tests {
             },
             Command::RemoveFont {
                 family: "Inter".to_owned(),
+            },
+            Command::FollowMask {
+                clip_id: "c1".to_owned(),
+                mask_id: "m1".to_owned(),
+                path: vec![FollowPoint {
+                    at: 0.25,
+                    x: 0.1,
+                    y: 0.2,
+                    width: 0.3,
+                    height: 0.4,
+                }],
+            },
+            Command::BindClipToMask {
+                clip_id: "c2".to_owned(),
+                mask_clip_id: "c1".to_owned(),
+                mask_id: "m1".to_owned(),
+                shift_x: 0.1,
+                shift_y: -0.2,
             },
         ];
         for command in commands {

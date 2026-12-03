@@ -90,6 +90,10 @@ pub struct TrackingPane {
     start: Option<Point>,
     /// The box as it stands, in picture pixels.
     pub roi: Option<Roi>,
+    /// Where the box's picture was last written as a mask. Kept so a clip
+    /// can be bound to it afterwards, from its own menu: a track ends with
+    /// this sheet closing, and the person then picks the sticker to move.
+    pub last_mask: Option<(String, String)>,
     /// The room the picture was last given, in the sheet's coordinates.
     view: (f32, f32),
     /// What the sheet's footer says.
@@ -289,6 +293,10 @@ impl TrackingPane {
         // An empty id is minted by `tidy_all`, so a second run adds a
         // second mask rather than renaming the first.
         let masks = Mask::tidy_all(masks);
+        // The new mask's id, for the clip menu's "ride this box" verb. The
+        // same path is already keyed on the mask by UpdateClip; this only
+        // remembers where to read it from later.
+        self.last_mask = Some((run.clip_id.clone(), masks.last().map(|m| m.id.clone()).unwrap_or_default()));
         let stops = path.len();
         let lost = run.lost;
         let kept = run.kept;
@@ -453,6 +461,29 @@ mod tests {
         clip.source_start = 2.0;
         // The clip plays source 2s onwards, so source 7s is its own middle.
         assert!((clip_fraction(&clip, 7.0, 12.0, 0.0) - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_tracked_mask_keeps_an_id_the_clip_menu_can_bind_to() {
+        // A run mints one mask with no id; tidy gives it one. The id is what
+        // last_mask remembers and what BindClipToMask later reads back.
+        let mut masks = vec![Mask::of("", "", MaskShape::Rectangle)];
+        masks[0].follow(&[(
+            0.0,
+            RoiFractions {
+                x: 0.1,
+                y: 0.2,
+                width: 0.3,
+                height: 0.4,
+            },
+        )]);
+        let masks = Mask::tidy_all(masks);
+        let id = masks.last().expect("one mask").id.clone();
+        assert!(!id.is_empty(), "the menu needs an id to bind to");
+        assert!(
+            masks[0].keys.get("x").is_some_and(|keys| !keys.is_empty()),
+            "the tracked path is keyed"
+        );
     }
 
     #[test]

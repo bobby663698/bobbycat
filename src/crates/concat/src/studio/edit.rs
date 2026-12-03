@@ -585,6 +585,32 @@ impl Studio {
         );
     }
 
+    /// Bind a clip to the mask the tracking sheet last wrote. The menu on
+    /// the clip calls this after a track; the sheet itself is closed by then,
+    /// so the path is read from what it left behind. A clip on the same lane
+    /// as the mask, or one with no track yet, is left alone.
+    pub(crate) fn bind_clip_to_last_mask(&mut self, clip_id: &str) {
+        let Some((mask_clip_id, mask_id)) = self.track.last_mask.clone() else {
+            self.notify(&t("tracking.noTrack"), true);
+            return;
+        };
+        if clip_id == mask_clip_id {
+            self.notify(&t("tracking.sameClip"), true);
+            return;
+        }
+        if self.clip(clip_id).is_none() || self.clip(&mask_clip_id).is_none() {
+            self.notify(&t("tracking.noTrack"), true);
+            return;
+        }
+        let _ = self.apply(Command::BindClipToMask {
+            clip_id: clip_id.to_owned(),
+            mask_clip_id,
+            mask_id,
+            shift_x: 0.0,
+            shift_y: 0.0,
+        });
+    }
+
     /// The audible clip set, handed to playback whenever the edit changes.
     /// Not while a library file has the speakers: the timeline's sound is
     /// handed back when it lets them go.

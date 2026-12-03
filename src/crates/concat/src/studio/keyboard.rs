@@ -201,6 +201,9 @@ impl Studio {
                 self.inspector_jump = (self.inspector_jump.0 + 1, "Video", "Enhance");
             }
             "export-audio" => self.export_clip_audio(id),
+            // The tracking sheet left a mask with a path on another clip;
+            // this row on this clip makes it ride that path.
+            "ride-mask" => self.bind_clip_to_last_mask(id),
             // One of the two ways, or back to the recording when that way
             // is the one already on; on the selection when the clip is in
             // it, else on the clip alone.
