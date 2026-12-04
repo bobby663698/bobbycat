@@ -85,10 +85,21 @@ fn main() {
         }
     };
 
+    // Brief can be overridden from the environment so one build can exercise
+    // a real gateway against different goals without recompiling. Defaults to
+    // the original 15s teaser brief when unset.
+    let goal = std::env::var("AGENT_GOAL").unwrap_or_else(|_| {
+        "Open on the strongest frame and cut to a 15 second teaser.".to_owned()
+    });
+    let target_seconds = Some(
+        std::env::var("AGENT_TARGET_SECONDS")
+            .ok()
+            .and_then(|s| s.parse::<f64>().ok())
+            .unwrap_or(15.0),
+    );
     let brief = Brief {
-        goal: "Open on the strongest frame and cut to a 15 second teaser."
-            .to_owned(),
-        target_seconds: Some(15.0),
+        goal,
+        target_seconds,
         ..Brief::default()
     };
     let prompt_text = director::prompt(&brief, &timeline);
