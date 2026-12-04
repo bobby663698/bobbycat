@@ -73,6 +73,7 @@ const LEGAL_OPS: &[&str] = &[
     "addMedia",
     "removeMedia",
     "setMediaPlaceholder",
+    "setMediaMissing",
     "fillSlot",
     "batch",
     "addClip",
