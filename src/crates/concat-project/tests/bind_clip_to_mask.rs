@@ -276,8 +276,7 @@ fn emit_ride_evidence_keys() {
         "canvas": { "width": 1920, "height": 1080 },
         "clip_size": { "w": 0.2, "h": 0.12 },
     });
-    let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("ride-evidence-keys.json");
+    let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ride-evidence-keys.json");
     std::fs::write(&out, serde_json::to_string_pretty(&evidence).expect("JSON"))
         .expect("the keys are written");
     println!("RIDE_EVIDENCE={}", out.display());

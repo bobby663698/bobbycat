@@ -296,7 +296,10 @@ impl TrackingPane {
         // The new mask's id, for the clip menu's "ride this box" verb. The
         // same path is already keyed on the mask by UpdateClip; this only
         // remembers where to read it from later.
-        self.last_mask = Some((run.clip_id.clone(), masks.last().map(|m| m.id.clone()).unwrap_or_default()));
+        self.last_mask = Some((
+            run.clip_id.clone(),
+            masks.last().map(|m| m.id.clone()).unwrap_or_default(),
+        ));
         let stops = path.len();
         let lost = run.lost;
         let kept = run.kept;

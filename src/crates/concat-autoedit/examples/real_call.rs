@@ -167,11 +167,7 @@ fn main() {
             }
             Ok(Verdict::Rejected(r)) => {
                 problem += 1;
-                let _ = writeln!(
-                    verdict,
-                    "  rejected at {:?}: {}",
-                    r.command, r.why
-                );
+                let _ = writeln!(verdict, "  rejected at {:?}: {}", r.command, r.why);
             }
             Err(e) => {
                 problem += 1;
@@ -189,7 +185,10 @@ fn main() {
         "ok",
         &format!("{} candidates", candidates.len()),
     );
-    println!("{} candidates: {clean} clean, {problem} with a problem", candidates.len());
+    println!(
+        "{} candidates: {clean} clean, {problem} with a problem",
+        candidates.len()
+    );
 }
 
 fn describe(into: &mut String, a: &Attempt, label: &str) {
