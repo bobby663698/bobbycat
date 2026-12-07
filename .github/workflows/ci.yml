@@ -191,7 +191,16 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
           set -o pipefail
-          cargo clippy -p concat --lib --profile test -- -D warnings 2>&1 | tee clippy-window.log
+          # One rustc holds the generated UI for minutes with no output.
+          # Emit a heartbeat so the runner does not treat the silence as
+          # a hung step and send SIGTERM (exit 143) ~5 minutes in.
+          (cargo clippy -p concat --lib --profile test -- -D warnings 2>&1 | tee clippy-window.log) &
+          clippy_pid=$!
+          while kill -0 "$clippy_pid" 2>/dev/null; do
+            echo "clippy (the window) still running..."
+            sleep 30
+          done
+          wait "$clippy_pid"
       - name: Clippy (the Android shell)
         timeout-minutes: 25
         working-directory: src
