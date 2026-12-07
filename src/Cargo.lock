@@ -1157,7 +1157,7 @@ dependencies = [
 
 [[package]]
 name = "concat"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "block2 0.6.2",
  "concat-agent",
@@ -1201,7 +1201,7 @@ dependencies = [
 
 [[package]]
 name = "concat-agent"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "serde",
  "serde_json",
@@ -1211,7 +1211,7 @@ dependencies = [
 
 [[package]]
 name = "concat-android"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "android-build",
  "android_logger",
@@ -1224,7 +1224,7 @@ dependencies = [
 
 [[package]]
 name = "concat-api"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "base64 0.22.1",
  "concat-core",
@@ -1242,7 +1242,7 @@ dependencies = [
 
 [[package]]
 name = "concat-autoedit"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "concat-agent",
  "concat-project",
@@ -1253,7 +1253,7 @@ dependencies = [
 
 [[package]]
 name = "concat-cli"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "clap",
  "concat-api",
@@ -1268,11 +1268,11 @@ dependencies = [
 
 [[package]]
 name = "concat-core"
-version = "0.2.17"
+version = "0.2.18"
 
 [[package]]
 name = "concat-corpus"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "base64 0.22.1",
  "concat-api",
@@ -1286,7 +1286,7 @@ dependencies = [
 
 [[package]]
 name = "concat-effects"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "concat-core",
  "concat-project",
@@ -1298,7 +1298,7 @@ dependencies = [
 
 [[package]]
 name = "concat-export"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "concat-core",
  "concat-effects",
@@ -1313,7 +1313,7 @@ dependencies = [
 
 [[package]]
 name = "concat-host"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "concat-core",
  "concat-effects",
@@ -1344,7 +1344,7 @@ dependencies = [
 
 [[package]]
 name = "concat-log"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "log",
  "windows-sys 0.61.2",
@@ -1352,7 +1352,7 @@ dependencies = [
 
 [[package]]
 name = "concat-mcp"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "concat-api",
  "concat-server",
@@ -1362,7 +1362,7 @@ dependencies = [
 
 [[package]]
 name = "concat-media"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "concat-core",
  "ffmpeg-the-third",
@@ -1375,7 +1375,7 @@ dependencies = [
 
 [[package]]
 name = "concat-mobile"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "android_logger",
  "concat-core",
@@ -1397,7 +1397,7 @@ dependencies = [
 
 [[package]]
 name = "concat-plugin"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "serde",
  "serde_json",
@@ -1406,7 +1406,7 @@ dependencies = [
 
 [[package]]
 name = "concat-project"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "concat-core",
  "schemars",
@@ -1417,7 +1417,7 @@ dependencies = [
 
 [[package]]
 name = "concat-render"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "ash",
  "concat-core",
@@ -1434,14 +1434,14 @@ dependencies = [
 
 [[package]]
 name = "concat-script"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "concat-server"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "concat-api",
  "getrandom 0.3.4",
@@ -1459,7 +1459,7 @@ dependencies = [
 
 [[package]]
 name = "concat-speech"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "concat-host",
  "concat-log",
@@ -1477,7 +1477,7 @@ dependencies = [
 
 [[package]]
 name = "concat-text"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "fontdb 0.23.0",
  "memmap2",
@@ -1492,7 +1492,7 @@ dependencies = [
 
 [[package]]
 name = "concat-vision"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "concat-core",
  "concat-project",
@@ -1502,7 +1502,7 @@ dependencies = [
 
 [[package]]
 name = "concat-worker"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "concat-core",
  "log",
@@ -1656,7 +1656,7 @@ dependencies = [
 
 [[package]]
 name = "cpufeatures"
-version = "0.2.17"
+version = "0.2.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280"
 dependencies = [
@@ -2554,7 +2554,7 @@ dependencies = [
 
 [[package]]
 name = "getrandom"
-version = "0.2.17"
+version = "0.2.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"
 dependencies = [
@@ -5099,7 +5099,7 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
 
