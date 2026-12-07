@@ -96,7 +96,7 @@ jobs:
   # ref the run started on, and a run started by hand starts on main:
   # 0.2.6 shipped that way, 35 commits past the tag it was named for.
   build:
-    needs: [check, engine]
+    needs: [check]
     uses: ./.github/workflows/build-app.yml
     with:
       ref: ${{ needs.check.outputs.tag }}
@@ -113,7 +113,7 @@ jobs:
   # run; a pull request's build of mobile.yml never gets it.
   phones:
     if: vars.RELEASE_PHONES == 'true'
-    needs: [check, engine]
+    needs: [check]
     uses: ./.github/workflows/mobile.yml
     with:
       ref: ${{ needs.check.outputs.tag }}
