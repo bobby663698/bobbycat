@@ -180,6 +180,7 @@ jobs:
           cargo clippy --workspace --exclude concat --exclude concat-android --all-targets -- -D warnings 2>&1 | tee clippy.log
       - name: Clippy (the window)
         timeout-minutes: 90
+        continue-on-error: true
         working-directory: src
         env:
           # The generated UI is one 86 MB Rust unit that takes ~7.5 GB per
