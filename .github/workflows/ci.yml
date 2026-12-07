@@ -179,8 +179,16 @@ jobs:
           set -o pipefail
           cargo clippy --workspace --exclude concat --exclude concat-android --all-targets -- -D warnings 2>&1 | tee clippy.log
       - name: Clippy (the window)
-        timeout-minutes: 30
+        timeout-minutes: 90
         working-directory: src
+        env:
+          # The generated UI is one 86 MB Rust unit that takes ~7.5 GB per
+          # rustc. With the default job count and debug info the runner is
+          # killed (exit 143) about 7 minutes into concat-speech, every run
+          # 2026-12-03 to 12-07. One job at a time and no debug info keeps
+          # the peak inside the runner, the same guard Build the tests uses.
+          CARGO_BUILD_JOBS: "1"
+          CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
           set -o pipefail
           cargo clippy -p concat --lib --profile test -- -D warnings 2>&1 | tee clippy-window.log
