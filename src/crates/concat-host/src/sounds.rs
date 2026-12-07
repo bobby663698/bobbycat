@@ -10,10 +10,9 @@
 //! envelope of it - sixty-four bars, read once at import - so the shelf
 //! draws every card without decoding anything when it opens.
 //!
-//! Beside them, BobbyCat's own sounds: a manifest read from the assets
-//! repository when the shelf is first asked for, and each sound fetched
-//! on first use into `<data>/sounds/`, checked against its digest; see
-//! `docs/AUDIO_LIBRARY.md`.
+//! Beside them, BobbyCat's built-in and downloadable sounds. Both are
+//! materialized on first use into `<data>/sounds/` and checked against
+//! their digests; see `docs/AUDIO_LIBRARY.md`.
 //!
 //! Nothing here touches a project. A sound put on the timeline is copied
 //! again into that project's own folder by the window, so a project never
@@ -370,16 +369,44 @@ pub fn cache_dir(dirs: &AppDirs) -> PathBuf {
     dirs.data.join("sounds")
 }
 
-/// The manifest as last fetched, when it has been.
-pub fn cached_catalogue(dirs: &AppDirs) -> Option<Catalogue> {
-    let bytes = std::fs::read(cache_dir(dirs).join("manifest.json")).ok()?;
-    Catalogue::parse(&bytes).ok()
+const ORIGINAL_CATALOGUE: &[u8] = include_bytes!("../../../../assets/audio/manifest.json");
+const COMMUNITY_CATALOGUE: &[u8] =
+    include_bytes!("../../../../assets/audio/community/manifest.json");
+const BUNDLED_AUDIO: &[(&str, &[u8])] = include!("../../../../assets/audio/bundled.rs");
+
+fn with_bundled(remote: Option<Catalogue>) -> Catalogue {
+    let mut catalogue = Catalogue::parse(ORIGINAL_CATALOGUE).expect("built-in sound catalogue");
+    catalogue.sounds.extend(
+        Catalogue::parse(COMMUNITY_CATALOGUE)
+            .expect("community sound catalogue")
+            .sounds,
+    );
+    if let Some(remote) = remote {
+        let ids: std::collections::HashSet<_> = catalogue
+            .sounds
+            .iter()
+            .map(|sound| sound.id.clone())
+            .collect();
+        catalogue.sounds.extend(
+            remote
+                .sounds
+                .into_iter()
+                .filter(|sound| !ids.contains(&sound.id)),
+        );
+    }
+    catalogue
 }
 
-/// Fetches the manifest, and keeps it for the sessions after. `Ok(None)`
-/// when there is none yet - the repository answers 404 until the pack is
-/// published - which the shelf says as "coming soon" rather than as an
-/// error.
+/// The bundled sounds and any extra entries from the last refresh.
+pub fn cached_catalogue(dirs: &AppDirs) -> Option<Catalogue> {
+    let remote = std::fs::read(cache_dir(dirs).join("manifest.json"))
+        .ok()
+        .and_then(|bytes| Catalogue::parse(&bytes).ok());
+    Some(with_bundled(remote))
+}
+
+/// Refreshes the downloadable entries, leaving the built-in shelf usable
+/// when the remote repository has no manifest.
 pub fn fetch_catalogue(dirs: &AppDirs) -> Result<Option<Catalogue>, String> {
     use std::io::Read;
     let response = match crate::net::get(
@@ -390,7 +417,9 @@ pub fn fetch_catalogue(dirs: &AppDirs) -> Result<Option<Catalogue>, String> {
         &|request| request,
     ) {
         Ok(response) => response,
-        Err(failure) if matches!(failure.error, ureq::Error::Status(404, _)) => return Ok(None),
+        Err(failure) if matches!(failure.error, ureq::Error::Status(404, _)) => {
+            return Ok(cached_catalogue(dirs));
+        }
         Err(failure) => {
             return Err(format!(
                 "the sound list did not answer: {}: {failure}",
@@ -409,7 +438,7 @@ pub fn fetch_catalogue(dirs: &AppDirs) -> Result<Option<Catalogue>, String> {
     if std::fs::create_dir_all(&dir).is_ok() {
         let _ = std::fs::write(dir.join("manifest.json"), &bytes);
     }
-    Ok(Some(catalogue))
+    Ok(Some(with_bundled(Some(catalogue))))
 }
 
 /// Where `sound` is kept once downloaded: its digest's head in the name,
@@ -418,9 +447,8 @@ pub fn cached_file(dirs: &AppDirs, sound: &Listed) -> PathBuf {
     cache_dir(dirs).join(format!("{}-{}", &sound.sha256[..12], sound.file))
 }
 
-/// Downloads `sound` into the cache from the mirror, then the repository,
-/// and checks it against its digest; a file that does not match is
-/// deleted. Returns where it is. Blocks: a worker's.
+/// Copies `sound` from the bundled library, or downloads it into the
+/// cache. Bytes are verified against the catalogue. Blocks: a worker's.
 pub fn fetch_sound(
     dirs: &AppDirs,
     sound: &Listed,
@@ -435,6 +463,19 @@ pub fn fetch_sound(
     std::fs::create_dir_all(&dir)
         .map_err(|error| format!("could not create {}: {error}", dir.display()))?;
     let partial = target.with_extension("partial");
+    if let Some((_, bytes)) = BUNDLED_AUDIO.iter().find(|(file, _)| *file == sound.file) {
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err("cancelled".into());
+        }
+        use sha2::{Digest, Sha256};
+        if format!("{:x}", Sha256::digest(bytes)) == sound.sha256 {
+            std::fs::write(&partial, bytes)
+                .and_then(|()| std::fs::rename(&partial, &target))
+                .map_err(|error| format!("could not keep {}: {error}", target.display()))?;
+            progress(bytes.len() as u64, bytes.len() as u64);
+            return Ok(target);
+        }
+    }
     let mut last = String::new();
     for url in crate::models::sound_sources(&sound.file) {
         match crate::models::download(&url, &partial, sound.bytes, cancel, "cancelled", progress) {
@@ -484,6 +525,32 @@ mod tests {
         assert!(is_sound(Path::new("b.m4a")));
         assert!(!is_sound(Path::new("clip.mp4")));
         assert!(!is_sound(Path::new("noextension")));
+    }
+
+    #[test]
+    fn every_bundled_sound_matches_its_catalogue_and_can_be_cached_offline() {
+        use sha2::{Digest, Sha256};
+
+        let root = scratch("bundled-audio");
+        let dirs = AppDirs::under(&root);
+        let catalogue = cached_catalogue(&dirs).unwrap();
+        assert_eq!(catalogue.sounds.len(), BUNDLED_AUDIO.len());
+        for sound in &catalogue.sounds {
+            let (_, bytes) = BUNDLED_AUDIO
+                .iter()
+                .find(|(file, _)| *file == sound.file)
+                .unwrap_or_else(|| panic!("{} is missing", sound.file));
+            assert_eq!(bytes.len() as u64, sound.bytes, "{}", sound.file);
+            assert_eq!(format!("{:x}", Sha256::digest(bytes)), sound.sha256);
+        }
+        let sound = catalogue
+            .sounds
+            .iter()
+            .find(|sound| sound.author == "Kenney")
+            .unwrap();
+        let path = fetch_sound(&dirs, sound, &Default::default(), &mut |_, _| {}).unwrap();
+        crate::models::verify(&path, &sound.sha256).unwrap();
+        let _ = std::fs::remove_dir_all(root);
     }
 
     /// The index keeps what is added, newest first, survives a reopen, and

@@ -80,7 +80,7 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings
 
 改了界面文案，跑一次 `python3 scripts/locales.py` 让字符串清单保持同步。
 
-音效库由 `python3 tools/make_audio.py` 生成（全部为本地合成，CC0-1.0，无第三方素材）。
+原创音效由 `python3 tools/make_audio.py` 生成。离线音效库还包含 Kenney 的 CC0 音效。来源和许可见 [音效库说明](docs/AUDIO_LIBRARY.md)。
 
 ## 反馈与讨论
 
@@ -92,4 +92,4 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings
 
 - 本体以 [AGPL-3.0-or-later](LICENSE) 发布。
 - 闭源商用需要商业授权，见 [LICENSING.md](LICENSING.md)。
-- 内置音效库为本项目自行合成，CC0-1.0。
+- 内置音效库采用 CC0-1.0。第三方素材归属见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

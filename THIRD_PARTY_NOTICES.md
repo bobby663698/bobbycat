@@ -277,3 +277,22 @@ https://unsplash.com/photos/2v921tlqdXE), used under the Unsplash License. The s
 and is embedded in the app; each card is the effect's own shader run over
 it on the GPU when the app first needs the card (`concat-host`'s
 `cards.rs`).
+
+## Additional fonts, sounds, transitions and stickers
+
+- **LXGW WenKai TC, Long Cang, Ma Shan Zheng, ZCOOL KuaiLe, ZCOOL QingKe HuangYou,
+  and ZCOOL XiaoWei**: SIL Open Font License 1.1. Unmodified regular fonts
+  from https://github.com/google/fonts/tree/4662aa00aa3cbe69de11428b65ead922c2ab9683/ofl.
+  Copyright and licence files are alongside the fonts in
+  `src/crates/concat-text/fonts/` and in `licenses/fonts/` in the Windows package.
+- **Kenney sound effects**: CC0 1.0. Interface Sounds 1.0 is sourced from the
+  `hipdiscovery/Free-Sound-Effects` mirror at `d62e5880fe4206f504df25c1074a8c8314a170ba`.
+  The additional UI, Digital, Impact, and Sci-fi clips are encoded copies documented in
+  https://github.com/Barty-Bart/motion-graphics/blob/3d83d987d658601d8a1269eb691622bdcd427335/skills/sound-effects/LICENSES.md.
+  Original pack URLs, authors and checksums are in
+  `assets/audio/community/manifest.json`.
+- **Polka Dots Curtain** by bobylito and **Simple Flip** by nwoeanhinnogaehr:
+  WGSL adaptations of https://github.com/gl-transitions/gl-transitions/tree/68fb884955cd639ca799d48b237e553040ff7d61/transitions.
+  MIT. See `assets/licenses/GL-Transitions.txt`.
+- **OpenMoji stickers** by OpenMoji: CC BY-SA 4.0. Source and attribution
+  are in `assets/stickers/openmoji/README.md`.

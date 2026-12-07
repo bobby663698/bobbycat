@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "concat.polka-dots-curtain"
+name = "Polka Dots Curtain"
+kind = "transition"
+category = "Wipe"
+order = 29
+description = "Growing circles reveal the next shot in a field of dots."
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"

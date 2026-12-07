@@ -957,6 +957,10 @@ jobs:
             }
           }
           Copy-Item LICENSE, THIRD_PARTY_NOTICES.md $dir
+          $fontNotices = New-Item -ItemType Directory -Path "$dir\licenses\fonts" -Force
+          Copy-Item src\crates\concat-text\fonts\LICENSE-*.txt $fontNotices.FullName
+          Copy-Item assets\licenses\GL-Transitions.txt "$dir\licenses"
+          Copy-Item assets\stickers "$dir\stickers" -Recurse
           # The Visual C++ runtime DLLs anything in the folder imports, from
           # the newest redistributable folder Visual Studio carries.
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
