@@ -24,6 +24,7 @@ import {
     MediaItemData,
     MediaKind,
     SourcePreview,
+    StickerAssetData,
     TextPresetData,
 } from "workspace/media-pane.slint";
 import {
@@ -58,6 +59,7 @@ import { SceneChipData, ScenesSheetData, ScenesDialog } from "dialogs/scenes.sli
 import { PluginData, PluginsSheetData, PluginsDialog } from "dialogs/plugins.slint";
 import { TrackingData, TrackingDialog } from "dialogs/tracking.slint";
 import { AiData, AiDialog } from "dialogs/ai.slint";
+import { PauseData, PauseDialog } from "dialogs/pauses.slint";
 import { AvatarData } from "primitives/avatar.slint";
 import { VoiceoverData, VoiceoverPanel } from "dialogs/voiceover.slint";
 import { DockDivider, DockSide, SeatBox } from "dock.slint";
@@ -149,6 +151,7 @@ export {
     MediaFilter,
     MediaItemData,
     MediaKind,
+    StickerAssetData,
     SourcePreview,
     TextPresetData,
     Backdrop,
@@ -338,7 +341,7 @@ export component App inherits Window {
     /// then, and nothing that acts on what the sheet covers.
     property <bool> sheet-up: root.start.composing || root.export.open || root.settings.open
         || root.project-sheet.open || root.new-voice.open || root.relink.open
-        || root.confirm.open;
+        || root.confirm.open || root.pauses.open;
     /// Which floating tool card is in front: "captions" or "speech". The
     /// one opened or grabbed last; Escape closes it first.
     property <string> front-tool: "captions";
@@ -809,6 +812,7 @@ export component App inherits Window {
                 close => { root.titlebar-close(); }
                 open-settings => { root.open-settings(); }
                 add-pane(kind) => { Editor.dock-add(kind); }
+                ai-opened => { root.ai-opened(); }
                 export-clicked => { root.export-clicked(); }
             }
 
@@ -1120,10 +1124,19 @@ export component App inherits Window {
     // The AI sheet: a sentence in, cuts out, one of them taken. `in-out`
     // because the prompt is typed into the sheet and read back by it.
     in-out property <AiData> ai;
+    in property <PauseData> pauses;
+    callback pauses-run(minimum: string, margin: string);
+    callback pauses-toggle-row(index: int);
+    callback pauses-locate(index: int);
+    callback pauses-apply-selected();
+    callback pauses-listen(index: int);
+    callback pauses-dismissed();
     callback ai-prompt-edited(text: string);
     callback ai-recipe-picked(name: string);
+    callback ai-opened();
     callback ai-asked();
     callback ai-adopted(index: int);
+    callback ai-previewed(index: int);
     callback ai-discarded(index: int);
     callback ai-dismissed();
     callback tracking-pick();
@@ -1263,8 +1276,24 @@ export component App inherits Window {
         asked => { root.ai-asked(); }
         recipe-picked(name) => { root.ai-recipe-picked(name); }
         adopted(index) => { root.ai-adopted(index); }
+        previewed(index) => { root.ai-previewed(index); }
         discarded(index) => { root.ai-discarded(index); }
         dismiss => { root.ai-dismissed(); }
+    }
+
+    PauseDialog {
+        fill: root.sheets-fill;
+        inset-top: root.safe-area-insets.top;
+        inset-bottom: root.safe-area-insets.bottom;
+        inset-left: root.safe-area-insets.left;
+        inset-right: root.safe-area-insets.right;
+        data: root.pauses;
+        run(minimum, margin) => { root.pauses-run(minimum, margin); }
+        toggle-row(index) => { root.pauses-toggle-row(index); }
+        locate(index) => { root.pauses-locate(index); }
+        apply-selected => { root.pauses-apply-selected(); }
+        listen(index) => { root.pauses-listen(index); }
+        dismiss => { root.pauses-dismissed(); }
     }
 
     TrackingDialog {

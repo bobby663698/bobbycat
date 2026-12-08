@@ -1,0 +1,18 @@
+id = "bobbycat.outro-thanks"
+name = "片尾 · 致谢"
+language = "Chinese"
+order = 78
+offsetY = -0.06
+sample = "片尾"
+
+[style]
+content = "感谢观看"
+fontFamily = "Noto Sans CJK SC"
+fontWeight = 700
+fontSize = 0.075
+color = "#FDE9B0"
+align = "center"
+maxWidth = 0.78
+lineHeight = 1.2
+strokeWidth = 0.003
+strokeColor = "#101218"

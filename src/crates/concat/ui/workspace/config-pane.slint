@@ -712,6 +712,21 @@ export component ConfigPane inherits Rectangle {
             }
         }
 
+        if root.has-selection && root.selected.batch <= 1 && root.selected.name != "": HorizontalLayout {
+            padding-left: Theme.pad;
+            padding-right: Theme.pad;
+            height: 26px;
+
+            Text {
+                text: root.selected.name;
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                overflow: elide;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+        }
+
         // The tab's sections, as a strip of marks and words under the
         // tabs: on the panel itself, so it reads as a place inside the tab
         // and not a second row of tabs. One section needs no strip: the tab

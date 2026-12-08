@@ -1102,6 +1102,7 @@ pub struct Studio {
     /// it, and the run that follows it.
     pub track: crate::panes::tracking::TrackingPane,
     pub ai: crate::panes::ai::AiPane,
+    pub pauses: crate::panes::pauses::PausePane,
     /// The notice that part of the project cannot be shown, held back while
     /// the relink dialog the same open raised is up; raised when it closes.
     pub unread_pending: Option<String>,
@@ -1623,6 +1624,39 @@ fn shelves(
             art,
         });
     }
+    #[cfg(any(unix, windows))]
+    if kind == SHELF_KINDS[1] {
+        let group = groups.len() as i32;
+        for stem in ["invert0r", "contrast0r", "brightness"] {
+            let Ok((name, _)) = concat_export::native_frei0r_info(stem) else {
+                continue;
+            };
+            if groups.len() == group as usize {
+                groups.push("Frei0r".to_owned());
+            }
+            let id = format!("frei0r.{stem}");
+            let starred = favourites.contains(&id);
+            let shown = if view.favourites {
+                starred
+            } else if !query.is_empty() {
+                id.contains(&query) || name.to_lowercase().contains(&query)
+            } else if !view.category.is_empty() {
+                view.category.eq_ignore_ascii_case("Frei0r")
+            } else {
+                view.group < 0 || view.group == group
+            };
+            if shown {
+                entries.push(CatalogueEntryData {
+                    id: id.into(),
+                    name: name.into(),
+                    category: "Frei0r".into(),
+                    group,
+                    favourite: starred,
+                    ..Default::default()
+                });
+            }
+        }
+    }
     (
         groups.into_iter().map(SharedString::from).collect(),
         entries,
@@ -1988,6 +2022,7 @@ fn command_kind(command: &Command) -> &'static str {
         Command::FreezeFrame { .. } => "Freeze frame",
         Command::MergeClips { .. } => "Merge",
         Command::ConsolidateClips { .. } => "Merge into one clip",
+        Command::RemovePauses { .. } => "Remove pauses",
         Command::RemoveClips { ripple: true, .. } => "Ripple delete",
         Command::RemoveClips { .. } => "Delete",
         Command::UpdateClip { .. } => "Change clip",
@@ -2564,6 +2599,36 @@ fn chain_rows(chain: &[AppliedFilter]) -> (Vec<AppliedEntryData>, Vec<AppliedPar
     let mut rows = Vec::new();
     let mut knobs = Vec::new();
     for (index, entry) in chain.iter().enumerate() {
+        #[cfg(any(unix, windows))]
+        if let Some(Ok((name, parameters))) = entry
+            .id
+            .strip_prefix("frei0r.")
+            .map(concat_export::native_frei0r_info)
+        {
+            rows.push(AppliedEntryData {
+                id: entry.id.as_str().into(),
+                name: name.into(),
+                on: entry.enabled,
+                known: true,
+            });
+            for (parameter_index, parameter) in parameters.into_iter().enumerate() {
+                let key = parameter_index.to_string();
+                let value = entry.params.get(&key).copied().unwrap_or(parameter.default);
+                knobs.push(AppliedParamData {
+                    entry: index as i32,
+                    key: key.into(),
+                    label: parameter.name.into(),
+                    min: 0.0,
+                    max: 1.0,
+                    step: if parameter.toggle { 1.0 } else { 0.005 },
+                    default_value: parameter.default as f32,
+                    value: value as f32,
+                    fmt: ParamFormat::Plain,
+                    ..Default::default()
+                });
+            }
+            continue;
+        }
         let package = catalogue
             .packages()
             .find(|package| package.answers_to(&entry.id));
@@ -2822,6 +2887,14 @@ fn retired_effects(project: &Project) -> Vec<String> {
     for timeline in &project.timelines {
         for clip in &timeline.clips {
             for link in &clip.video_effects {
+                #[cfg(any(unix, windows))]
+                if link
+                    .id
+                    .strip_prefix("frei0r.")
+                    .is_some_and(|id| concat_export::native_frei0r_info(id).is_ok())
+                {
+                    continue;
+                }
                 if catalogue
                     .packages()
                     .any(|package| package.answers_to(&link.id))
@@ -3142,6 +3215,7 @@ impl Studio {
             relink: crate::panes::relink::RelinkPane::default(),
             track: crate::panes::tracking::TrackingPane::default(),
             ai: crate::panes::ai::AiPane::default(),
+            pauses: crate::panes::pauses::PausePane::default(),
             unread_pending: None,
             confirm: None,
             transition_selected: None,

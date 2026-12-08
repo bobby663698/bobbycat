@@ -21,6 +21,7 @@ use crate::model::{
 
 mod audio;
 mod clips;
+mod remove_pauses;
 pub use clips::{PlayheadSide, consolidation_clips, delete_to_playhead, why_not_merge};
 mod media;
 mod properties;
@@ -30,7 +31,8 @@ mod tracks;
 /// Fallback length for media whose container reports no duration.
 const UNKNOWN_DURATION: f64 = 5.0;
 /// How long a still lasts when first placed. Editorial default, not a fact.
-const DEFAULT_IMAGE_DURATION: f64 = 5.0;
+/// The timeline hold, in seconds, of a newly placed still image.
+pub const DEFAULT_IMAGE_DURATION: f64 = 5.0;
 /// How long a title lasts when first placed.
 const DEFAULT_TEXT_DURATION: f64 = 4.0;
 /// How long a layer covers when first placed. Editorial default, not a fact.
@@ -846,6 +848,14 @@ pub enum Command {
         /// The completed, probed render stored in the project media folder.
         item: NewMedia,
     },
+    /// Removes selected, disjoint spans from one clip with a single ripple edit.
+    #[serde(skip)]
+    RemovePauses {
+        /// The selected audio or video clip.
+        clip_id: String,
+        /// Open intervals in timeline seconds, strictly inside the clip.
+        spans: Vec<(f64, f64)>,
+    },
     /// Deletes clips from the active timeline. Unknown ids are ignored.
     RemoveClips {
         /// The clips to delete.
@@ -1159,6 +1169,17 @@ pub struct Outcome {
 /// those sentences names a host can match on.
 #[derive(Clone, PartialEq, Eq, Debug, thiserror::Error)]
 pub enum CommandError {
+    /// A requested pause cannot be split safely on this clip.
+    #[error("Cannot remove these pauses. Check the selected clip and proposed spans.")]
+    InvalidPauseSpans,
+    /// Removing a pause would remove a linked subtitle entirely.
+    #[error("A pause covers an entire subtitle. Deselect that pause to preserve the subtitle.")]
+    PauseWouldRemoveSubtitle,
+    /// Removing a pause would alter a linked subtitle with keyframes.
+    #[error(
+        "A pause overlaps a subtitle with keyframes. Deselect that pause to preserve the animation."
+    )]
+    PauseWouldTrimKeyframedSubtitle,
     /// [`Command::FillSlot`] named a media id no longer in the bin.
     #[error("That template slot no longer exists.")]
     SlotGone,
@@ -1386,6 +1407,9 @@ impl Command {
             Command::MoveClips { moves } => bad(moves.iter().map(|wanted| wanted.start)),
             Command::TrimClip { delta, .. } => bad([*delta]),
             Command::SplitClips { time, .. } => bad([*time]),
+            Command::RemovePauses { spans, .. } => {
+                spans.iter().any(|&(start, end)| bad([start, end]))
+            }
             Command::FreezeFrame { time, duration, .. } => bad([*time]) || bad(*duration),
             Command::ReplaceClipMedia {
                 item,
@@ -1533,6 +1557,9 @@ pub fn apply(
         | Command::MergeClips { .. }
         | Command::ConsolidateClips { .. }
         | Command::RemoveClips { .. }) => clips::apply(project, mint, command),
+        Command::RemovePauses { clip_id, spans } => {
+            remove_pauses::remove_pauses(project, mint, clip_id, spans)
+        }
         command @ (Command::UpdateClip { .. }
         | Command::StyleTextRange { .. }
         | Command::ClearTextStyles { .. }

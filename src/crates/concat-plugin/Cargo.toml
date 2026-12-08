@@ -17,6 +17,9 @@ description = "BobbyCat's plugin system: the manifest, the permission model, and
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 
+[target.'cfg(any(unix, windows))'.dependencies]
+libloading = "0.8"
+
 [dev-dependencies]
 tempfile = "3"
 

@@ -21,6 +21,7 @@
 pub mod chatterbox;
 #[cfg(feature = "isolate")]
 pub mod isolate;
+pub mod pauses;
 pub mod transcribe;
 pub mod tts;
 #[cfg(feature = "isolate")]

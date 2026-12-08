@@ -553,6 +553,11 @@ impl Studio {
                 pane.update(msg, self);
                 self.ai = pane;
             }
+            crate::panes::Msg::Pause(msg) => {
+                let mut pane = std::mem::take(&mut self.pauses);
+                pane.update(msg, self);
+                self.pauses = pane;
+            }
             crate::panes::Msg::Tracking(msg) => {
                 let mut pane = std::mem::take(&mut self.track);
                 pane.update(msg, self);

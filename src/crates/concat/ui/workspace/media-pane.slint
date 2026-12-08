@@ -1576,6 +1576,12 @@ struct ShapeCardData {
     commands: string,
 }
 
+export struct StickerAssetData {
+    id: string,
+    label: string,
+    picture: image,
+}
+
 // One figure, as a card: its outline in ink on a square tile, the name
 // underneath. The outline and not a filled figure, so the card says which
 // shape and not which colour - the colour is the clip's to set.
@@ -1718,6 +1724,105 @@ export component ShapeGrid inherits Rectangle {
     }
 }
 
+component StickerCard inherits Rectangle {
+    in property <StickerAssetData> sticker;
+    in property <bool> monochrome;
+    callback placed();
+
+    accessible-role: button;
+    accessible-label: root.sticker.label;
+    accessible-action-default => { root.placed(); }
+    opacity: drag.dragging ? 0.45 : 1.0;
+
+    property <string> payload: "sticker:\{root.sticker.id}";
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) {
+                root.placed();
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
+
+    drag := DragArea {
+        data: Payload.of(root.payload);
+        drag-image: Payload.preview(root.payload);
+        drag-image-offset-x: -8;
+        drag-image-offset-y: -4;
+        allow-copy: true;
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.placed(); }
+
+            tile := Rectangle {
+                y: 0;
+                height: root.width;
+                border-radius: Theme.r;
+                background: touch.pressed ? Theme.field-active : Theme.field;
+                border-width: 1px;
+                border-color: keys.has-focus ? Theme.accent
+                    : touch.has-hover ? Theme.line-strong : Theme.line;
+
+                Image {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: parent.width * 0.72;
+                    height: self.width;
+                    image-fit: contain;
+                    source: root.sticker.picture;
+                    colorize: root.monochrome ? Theme.fg : transparent;
+                }
+            }
+
+            Text {
+                x: 0;
+                y: tile.height + 4px;
+                width: root.width;
+                height: 14px;
+                text: root.sticker.label;
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+
+    Tip {
+        text: root.sticker.label;
+        active: touch.has-hover && !drag.dragging;
+    }
+}
+
+component StickerGrid inherits Rectangle {
+    in property <[StickerAssetData]> stickers;
+    in property <bool> monochrome;
+    callback placed(id: string);
+
+    property <length> gap: 8px;
+    property <length> min-card: 88px;
+    property <int> cols: Math.max(1,
+        Math.floor((root.width + root.gap) / (root.min-card + root.gap)));
+    property <length> card-w: (root.width - (root.cols - 1) * root.gap) / root.cols;
+    property <length> card-h: root.card-w + 4px + 14px;
+    property <int> rows: Math.ceil(root.stickers.length / root.cols);
+
+    height: root.rows > 0 ? root.rows * (root.card-h + root.gap) - root.gap : 0px;
+
+    for entry[index] in root.stickers: StickerCard {
+        x: Math.mod(index, root.cols) * (root.card-w + root.gap);
+        y: Math.floor(index / root.cols) * (root.card-h + root.gap);
+        width: root.card-w;
+        height: root.card-h;
+        sticker: entry;
+        monochrome: root.monochrome;
+        placed => { root.placed(entry.id); }
+    }
+}
+
 // ── the pane ─────────────────────────────────────────────────────────────────
 
 // Centred placeholder for a page with nothing on it.
@@ -1841,6 +1946,12 @@ export component MediaPane inherits Rectangle {
     /// Stickers page: add the figure `shape` names at the playhead, as a
     /// clip called `label`.
     callback add-shape(shape: string, label: string);
+    in property <[StickerAssetData]> sticker-assets;
+    in property <int> sticker-group;
+    in property <string> sticker-query;
+    callback sticker-category(group: int);
+    callback sticker-search(query: string);
+    callback add-sticker(id: string);
     /// Catalogue pages: apply to the selected clip; Rust validates & explains.
     callback apply-effect(effect-id: string);
     callback apply-transition(transition-id: string);
@@ -1899,6 +2010,7 @@ export component MediaPane inherits Rectangle {
     /// 0 = Styles, 1 = Languages, 2 = Captions
     property <int> text-category;
     property <bool> stickers-open: true;
+    property <bool> showing-shapes: true;
     property <bool> transitions-open: true;
     property <bool> effects-open: true;
     property <bool> filters-open: true;
@@ -2305,9 +2417,6 @@ export component MediaPane inherits Rectangle {
                         }
                     }
 
-                    // Stickers: the one shelf there is, Shapes, so its row
-                    // is always the current one. Pictures and animated
-                    // stickers are shelves for another day.
                     if root.tab == 2: VerticalLayout {
                         spacing: 1px;
                         CategoryHeading {
@@ -2316,10 +2425,29 @@ export component MediaPane inherits Rectangle {
                             open: root.stickers-open;
                             toggled => { root.stickers-open = !root.stickers-open; }
                         }
-                        if root.stickers-open: CategoryRow {
-                            height: 24px;
-                            label: I18n.t("mediaPane.shapes");
-                            current: true;
+                        if root.stickers-open: VerticalLayout {
+                            spacing: 1px;
+                            CategoryRow {
+                                height: 24px;
+                                label: I18n.t("mediaPane.shapes");
+                                current: root.showing-shapes;
+                                clicked => { root.showing-shapes = true; }
+                            }
+                            for label[group] in [
+                                I18n.t("mediaPane.stickerReactions"),
+                                I18n.t("mediaPane.stickerAnnotations"),
+                                I18n.t("mediaPane.stickerIllustrations"),
+                            ]: CategoryRow {
+                                height: 24px;
+                                label: label;
+                                current: !root.showing-shapes && root.sticker-group == group;
+                                clicked => {
+                                    if (root.showing-shapes || root.sticker-group != group) {
+                                        root.sticker-category(group);
+                                    }
+                                    root.showing-shapes = false;
+                                }
+                            }
                         }
                     }
 
@@ -2714,12 +2842,34 @@ export component MediaPane inherits Rectangle {
 
                 // The figures. Each card is one shape, placed at the
                 // playhead on a click or dragged onto a lane.
-                if root.tab == 2: HorizontalLayout {
+                if root.tab == 2 && root.showing-shapes: HorizontalLayout {
                     padding: 8px;
 
                     ShapeGrid {
                         horizontal-stretch: 1;
                         placed(shape, label) => { root.add-shape(shape, label); }
+                    }
+                }
+
+                if root.tab == 2 && !root.showing-shapes: VerticalLayout {
+                    padding: 8px;
+                    spacing: 8px;
+
+                    SearchField {
+                        text: root.sticker-query;
+                        placeholder: I18n.t("mediaPane.stickerSearch");
+                        edited(query) => { root.sticker-search(query); }
+                        property <string> held: root.sticker-query;
+                        changed held => { self.text = self.held; }
+                    }
+                    if root.sticker-assets.length > 0: StickerGrid {
+                        stickers: root.sticker-assets;
+                        monochrome: root.sticker-group == 1;
+                        placed(id) => { root.add-sticker(id); }
+                    }
+                    if root.sticker-assets.length == 0: Empty {
+                        glyph: Glyph.sticker;
+                        text: I18n.t("mediaPane.stickerEmpty");
                     }
                 }
 

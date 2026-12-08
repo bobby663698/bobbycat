@@ -1,0 +1,21 @@
+format = 2
+
+[effect]
+id = "concat.paper-white"
+name = "Paper White"
+kind = "filter"
+category = "Creative"
+order = 90
+intensity = "strength"
+
+[[param]]
+key = "strength"
+label = "Strength"
+min = 0.0
+max = 1.0
+step = 0.01
+default = 1.0
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"

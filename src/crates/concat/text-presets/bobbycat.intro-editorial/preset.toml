@@ -1,0 +1,18 @@
+id = "bobbycat.intro-editorial"
+name = "片头 · 正刊"
+language = "Chinese"
+order = 70
+offsetY = -0.12
+sample = "片头"
+
+[style]
+content = "故事从这里开始"
+fontFamily = "Noto Sans CJK SC"
+fontWeight = 700
+fontSize = 0.077
+color = "#F8F0DB"
+align = "center"
+maxWidth = 0.78
+lineHeight = 1.2
+strokeWidth = 0.003
+strokeColor = "#101218"

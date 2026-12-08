@@ -1,0 +1,20 @@
+id = "bobbycat.outro-next"
+name = "片尾 · 预告"
+language = "Chinese"
+order = 79
+offsetY = 0.02
+sample = "片尾"
+
+[style]
+content = "下集见　｜　更多故事"
+fontFamily = "Noto Sans CJK SC"
+fontWeight = 700
+fontSize = 0.049
+color = "#14282C"
+align = "center"
+maxWidth = 0.78
+lineHeight = 1.2
+background = "#A5F3FC"
+backgroundRadius = 0.014
+backgroundPaddingY = 0.012
+shadow = false

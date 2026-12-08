@@ -277,7 +277,16 @@ impl Session {
 
     /// Applies one edit command and returns the new state.
     pub fn apply(&mut self, command: Command) -> Result<EditorView, String> {
-        self.apply_within(None, command)
+        self.apply_typed(command).map_err(|error| error.to_string())
+    }
+
+    /// Applies one edit while retaining the engine's typed refusal.
+    pub fn apply_typed(
+        &mut self,
+        command: Command,
+    ) -> Result<EditorView, concat_project::CommandError> {
+        let outcome = self.editor.apply(command)?;
+        Ok(self.view_with(outcome.created_id))
     }
 
     /// Applies one edit command as a move of `gesture`, so that a knob

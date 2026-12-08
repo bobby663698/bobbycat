@@ -1,0 +1,18 @@
+id = "bobbycat.voice-subtitle"
+name = "口播 · 字幕"
+language = "Chinese"
+order = 76
+offsetY = 0.25
+sample = "口播"
+
+[style]
+content = "接下来我们看一个例子。"
+fontFamily = "Noto Sans CJK SC"
+fontWeight = 700
+fontSize = 0.049
+color = "#FFFFFF"
+align = "center"
+maxWidth = 0.82
+lineHeight = 1.2
+strokeWidth = 0.003
+strokeColor = "#101218"

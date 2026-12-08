@@ -23,6 +23,9 @@
 mod ahead;
 pub mod chains;
 pub mod flatten;
+mod frei0r;
+#[cfg(any(unix, windows))]
+pub use frei0r::native_frei0r_info;
 pub mod parts;
 mod resolve;
 #[cfg(test)]
@@ -2203,7 +2206,7 @@ fn render_picture(
                         .map_or(frame, std::sync::Arc::new);
                     layers.push(filled(
                         layer,
-                        frame,
+                        frei0r::apply(frame, chains.get(&layer.clip), &timeline, layer, time)?,
                         tracks.get(&layer.clip).copied().unwrap_or(0),
                         passes_at(&chains, &reveal_maps, &timeline, layer.clip, time),
                         geometry.get(&layer.clip),
@@ -2231,7 +2234,13 @@ fn render_picture(
                     };
                     layers.push(filled(
                         layer,
-                        std::sync::Arc::new(frame),
+                        frei0r::apply(
+                            Arc::new(frame),
+                            chains.get(&layer.clip),
+                            &timeline,
+                            layer,
+                            time,
+                        )?,
                         tracks.get(&layer.clip).copied().unwrap_or(0),
                         passes_at(&chains, &reveal_maps, &timeline, layer.clip, time),
                         geometry.get(&layer.clip),
@@ -3625,7 +3634,7 @@ pub fn preview_sources_of(
                 };
                 layers.push(filled(
                     layer,
-                    frame,
+                    frei0r::apply(frame, chains.get(&layer.clip), timeline, layer, time)?,
                     tracks.get(&layer.clip).copied().unwrap_or(0),
                     passes_at(chains, reveal_maps, timeline, layer.clip, time),
                     geometry.get(&layer.clip),
@@ -4292,6 +4301,161 @@ mod tests {
                 "plug.missing-first"
             ]
         );
+    }
+
+    #[test]
+    #[ignore = "requires BOBBYCAT_FREI0R_DIR and an installed test filter"]
+    fn native_filter_changes_both_preview_and_export_pixels() {
+        let temp = std::env::temp_dir();
+        let dir = temp.join(format!(
+            "bobbycat-frei0r-export-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("a time")
+                .as_nanos()
+        ));
+        std::fs::create_dir(&dir).expect("creates a new test folder");
+        let footage = dir.join("grey.mp4");
+        let mut encoder = Encoder::create(
+            &footage,
+            64,
+            64,
+            FrameRate::THIRTY,
+            &EncodeOptions::default(),
+        )
+        .expect("the native test must have a working encoder");
+        let id = std::env::var("BOBBYCAT_FREI0R_TEST_ID").unwrap_or_else(|_| "fixture_rgba".into());
+        let mut grey = Frame::black(64, 64);
+        grey.fill([64, 64, 64, 255]);
+        for _ in 0..30 {
+            encoder.write_frame(&grey).expect("writes the source");
+        }
+        encoder.finish().expect("finishes the source");
+        drop(encoder);
+        use concat_project::commands::{ClipPatch, NewMedia};
+        use concat_project::{Command, DocumentSettings, Editor};
+        let mut editor = Editor::new();
+        let media_id = editor
+            .apply(Command::AddMedia {
+                item: NewMedia {
+                    path: footage.to_string_lossy().into_owned(),
+                    name: "grey.mp4".into(),
+                    duration: Some(1.0),
+                    kind: concat_project::model::MediaKind::Video,
+                    width: Some(64),
+                    height: Some(64),
+                    frame_rate: None,
+                    frame_rate_fraction: None,
+                    video_codec: None,
+                    audio_codec: None,
+                    has_audio: false,
+                    audio_tracks: Vec::new(),
+                    origin: None,
+                    color_space: Default::default(),
+                },
+            })
+            .unwrap()
+            .created_id
+            .unwrap();
+        let track_id = editor.project().timelines[0].tracks[0].id.clone();
+        let clip_id = editor
+            .apply(Command::AddClip {
+                media_id,
+                track_id,
+                start: 0.0,
+                ripple: false,
+            })
+            .unwrap()
+            .created_id
+            .unwrap();
+        let (name, parameters) = native_frei0r_info(&id).unwrap();
+        assert!(!name.is_empty());
+        let mut effect = AppliedFilter::new(format!("frei0r.{id}"));
+        if !parameters.is_empty() {
+            effect.params.insert("0".into(), 0.95);
+        }
+        editor
+            .apply(Command::UpdateClip {
+                clip_id,
+                patch: ClipPatch {
+                    video_effects: Some(vec![effect.clone()]),
+                    ..Default::default()
+                },
+            })
+            .unwrap();
+        let document = editor.to_document(&DocumentSettings {
+            name: "Frei0r integration".into(),
+            width: 64,
+            height: 64,
+            rate_num: 30,
+            rate_den: 1,
+            canvas: [0, 0, 0, 255],
+        });
+        let project_file = dir.join("concat.json");
+        std::fs::write(&project_file, document.to_string()).unwrap();
+        let loaded = std::fs::read_to_string(&project_file)
+            .unwrap()
+            .parse()
+            .unwrap();
+        let editor = Editor::from_document(&loaded).unwrap();
+        let clips = flatten::flatten_timeline(editor.project(), None);
+        assert_eq!(clips[0].effects, vec![effect]);
+        let mut request = blend_request(clips);
+        request.width = 64;
+        request.height = 64;
+        request.output = dir.join("frei0r.mp4").to_string_lossy().into_owned();
+        let pool = concat_media::ReaderPool::new(16 * 1024 * 1024, 2);
+        let preview = preview_frame(
+            &pool,
+            &PreviewFrameRequest {
+                clips: request.clips.clone(),
+                time: 0.5,
+                width: 64,
+                height: 64,
+                rate_num: 30,
+                rate_den: 1,
+                color_space: ColorSpace::Sdr,
+                canvas: request.canvas,
+            },
+        )
+        .expect("previews the installed native filter");
+        let centre = (32 * 64 + 32) * 4;
+        assert!(
+            preview[centre].abs_diff(64) >= 15,
+            "the native filter must change the red channel"
+        );
+        let cancel = AtomicBool::new(false);
+        let mut progress = |_: i64, _: i64, _: &'static str| {};
+        let report = render_report_on(
+            &request,
+            None,
+            Reporter {
+                progress: &mut progress,
+                cancel: &cancel,
+            },
+        )
+        .expect("exports the same native filter");
+        let output = report.path;
+        let exported = pool
+            .frame(&concat_media::FrameRequest::new(
+                &output,
+                Rational::new(1, 2),
+                64,
+                64,
+            ))
+            .expect("reads the exported frame");
+        for channel in 0..3 {
+            assert!(
+                (i16::from(exported.pixels()[centre + channel])
+                    - i16::from(preview[centre + channel]))
+                .abs()
+                    <= 6,
+                "the encoded output must match the preview within codec rounding"
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

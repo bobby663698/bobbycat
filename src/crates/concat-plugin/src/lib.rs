@@ -58,3 +58,7 @@ pub mod permissions;
 pub use manifest::{Entry, EntryKind, Manifest, Permissions as DeclaredPermissions};
 pub use paths::{Context, Denied, Kind, Reason, Root};
 pub use permissions::{Capability, Grant};
+
+/// Native Frei0r 1.x video filters.
+#[cfg(any(unix, windows))]
+pub mod frei0r;

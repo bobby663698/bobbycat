@@ -15,6 +15,7 @@
 //! export sheet is the first, and the shape the rest follow.
 
 pub mod ai;
+pub mod pauses;
 pub mod captions;
 pub mod export;
 pub mod glide;
@@ -71,6 +72,8 @@ pub enum Msg {
     Tracking(tracking::TrackingMsg),
     /// To the AI sheet.
     Ai(ai::AiMsg),
+    /// To the local pause detector.
+    Pause(pauses::PauseMsg),
 }
 
 /// What a message says in the log: the activity trail of what the person
@@ -103,6 +106,7 @@ pub fn activity(msg: &Msg) -> Option<Activity> {
         | Msg::Captions(CaptionsMsg::Progress(_))
         | Msg::Speech(SpeechMsg::Progress(_))
         | Msg::Ai(ai::AiMsg::PromptEdited(_))
+        | Msg::Pause(_)
         | Msg::Scripts(scripts::ScriptsMsg::SourceEdited(_))
         | Msg::Scripts(scripts::ScriptsMsg::Finished(_))
         | Msg::Settings(SettingsMsg::ModelProgress { .. } | SettingsMsg::InstallProgress { .. }) => {

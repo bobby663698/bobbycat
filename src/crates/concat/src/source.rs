@@ -204,6 +204,61 @@ impl Studio {
         self.request_preview();
     }
 
+    /// Plays a disposable preview of the two sides of a proposed removal.
+    pub fn preview_pause_join(&mut self, id: &str, start: f64, end: f64) -> bool {
+        let Some(scratch) =
+            concat_project::pause_preview::preview_join(self.project(), id, start, end)
+        else {
+            return false;
+        };
+        self.preview_scratch(&scratch, crate::i18n::t("pauses.listen"))
+    }
+
+    /// Plays a temporary timeline without replacing the open project.
+    pub(crate) fn preview_scratch(&mut self, scratch: &Project, name: String) -> bool {
+        if scratch.active().duration() <= 0.0 {
+            return false;
+        }
+        let Some(session) = self.session.as_ref() else {
+            return false;
+        };
+        let project_dir = std::path::PathBuf::from(session.path());
+        let duration = scratch
+            .active()
+            .clips
+            .iter()
+            .map(|clip| clip.start + clip.duration)
+            .fold(0.0, f64::max);
+        let clips = Arc::new(concat_export::flatten::flatten_timeline_in(
+            &scratch,
+            None,
+            Some(&project_dir),
+        ));
+        self.pause();
+        if let Some(old) = self.source.take() {
+            old.timer.stop();
+        }
+        self.host
+            .playback
+            .set_clips(project_dir, crate::studio::audio_specs(&clips));
+        self.host.playback.seek(0.0);
+        self.source = Some(Source {
+            media_id: String::new(),
+            name,
+            kind: MediaKind::Audio,
+            row: -1,
+            card: String::new(),
+            clips,
+            duration,
+            time: 0.0,
+            playing: false,
+            timer: slint::Timer::default(),
+        });
+        self.source_toggle();
+        self.request_preview();
+        true
+    }
+
     /// Back to the timeline: its picture on the monitor, its sound in the
     /// speakers, the transport where the playhead was.
     pub fn close_source(&mut self) {

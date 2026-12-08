@@ -31,6 +31,7 @@ pub mod editor;
 /// Jianying `mix_mode` resource lookup for the draft exporter.
 pub mod mix_mode;
 pub mod model;
+pub mod pause_preview;
 pub mod placement;
 pub mod runs;
 pub mod speed;

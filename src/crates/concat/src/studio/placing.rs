@@ -3,6 +3,7 @@
 //! Placing things on the timeline.
 
 use super::*;
+use concat_project::commands::DEFAULT_IMAGE_DURATION;
 
 impl Studio {
     // ── placing things ──
@@ -55,6 +56,14 @@ impl Studio {
                 media: model::ShapeStyle::preset(id).map(|_| id.to_owned())?,
                 start: 0.0,
                 duration: LAYER_DURATION,
+                row: 0,
+            }),
+            "sticker" => Some(DropPlan {
+                kind: ClipKind::Image,
+                label: crate::stickers::get(id)?.label().to_owned(),
+                media: format!("sticker:{id}"),
+                start: 0.0,
+                duration: DEFAULT_IMAGE_DURATION as f32,
                 row: 0,
             }),
             // A sound from the Audio page: not in the bin yet, so its card
@@ -132,6 +141,15 @@ impl Studio {
                 plan.start = (cut - half).max(0.0) as f32;
             }
         }
+        if plan.media.starts_with("sticker:") {
+            let track = self.row_track(plan.row)?;
+            plan.start = self.timeline().nearest_free_start(
+                &track.id,
+                f64::from(plan.start),
+                DEFAULT_IMAGE_DURATION,
+                &[],
+            ) as f32;
+        }
         Some(plan)
     }
 
@@ -159,6 +177,10 @@ impl Studio {
         };
         if let Some(card) = plan.media.strip_prefix("sound:") {
             self.place_card(card, Some(track_id), f64::from(plan.start));
+            return;
+        }
+        if let Some(sticker) = plan.media.strip_prefix("sticker:") {
+            self.place_sticker(sticker, Some(track_id), f64::from(plan.start));
             return;
         }
         if let Some(transition) = plan.media.strip_prefix("transition:") {
@@ -235,6 +257,10 @@ impl Studio {
             self.place_card(card, None, start);
             return;
         }
+        if let Some(sticker) = plan.media.strip_prefix("sticker:") {
+            self.place_sticker(sticker, None, start);
+            return;
+        }
         if let Some(transition) = plan.media.strip_prefix("transition:") {
             let created = self.place_transition(
                 transition,
@@ -277,6 +303,104 @@ impl Studio {
             })
         };
         if let Some(id) = created {
+            self.selection = vec![id];
+        }
+    }
+
+    /// Registers a library sticker in the bin and places it as an image clip.
+    /// A click starts at the playhead, above any clip in that time span.
+    fn place_sticker(&mut self, id: &str, track_id: Option<String>, start: f64) {
+        let Some(sticker) = crate::stickers::get(id) else {
+            return;
+        };
+        let Some(session) = self.session.as_ref() else {
+            self.notify(&t("sounds.openProjectFirst"), true);
+            return;
+        };
+        if track_id.as_ref().is_some_and(|id| self.locked(id)) {
+            return;
+        }
+        let label = sticker.label();
+        let path = match sticker.project_file(std::path::Path::new(session.path())) {
+            Ok(path) => path.to_string_lossy().into_owned(),
+            Err(error) => {
+                self.notify(&tf("sounds.couldNotCopy", &[&label, &error]), true);
+                return;
+            }
+        };
+        let existing = self
+            .project()
+            .media
+            .iter()
+            .find(|item| item.path == path)
+            .map(|item| item.id.clone());
+        let item = if existing.is_none() {
+            match media::probe(&path) {
+                Ok(summary) => {
+                    let mut item = summary.to_new_media();
+                    item.name = label.to_owned();
+                    Some(item)
+                }
+                Err(error) => {
+                    self.notify(&error, true);
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        let track_id = track_id.or_else(|| {
+            let timeline = self.timeline();
+            timeline
+                .tracks
+                .last()
+                .filter(|track| {
+                    track.visible
+                        && !self.locked(&track.id)
+                        && timeline.is_free(&track.id, start, DEFAULT_IMAGE_DURATION, &[])
+                })
+                .map(|track| track.id.clone())
+        });
+
+        self.flush_commit();
+        self.last_commit = None;
+        self.session.as_mut().unwrap().end_gesture();
+        let created = (|| {
+            let gesture = "place-library-sticker";
+            let media_id = match item {
+                Some(item) => self.apply_within(gesture, Command::AddMedia { item })?,
+                None => existing?,
+            };
+            let track_id = match track_id {
+                Some(id) => id,
+                None => self.apply_within(gesture, Command::AddTrack { bottom: false })?,
+            };
+            let clip_id = self.apply_within(
+                gesture,
+                Command::AddClip {
+                    media_id,
+                    track_id,
+                    start,
+                    ripple: false,
+                },
+            )?;
+            self.apply_within(
+                gesture,
+                Command::SetClipTransform {
+                    clip_id: clip_id.clone(),
+                    scale: Some(0.3),
+                    offset_x: None,
+                    offset_y: None,
+                    rotation: None,
+                    stretch_x: None,
+                    stretch_y: None,
+                },
+            );
+            Some(clip_id)
+        })();
+        self.session.as_mut().unwrap().end_gesture();
+        if let Some(id) = created {
+            self.close_source();
             self.selection = vec![id];
         }
     }
@@ -445,6 +569,13 @@ impl Studio {
             self.notify(&t("studio.selectClipTimelineFirst"), true);
             return;
         };
+        if video
+            && id.starts_with("frei0r.")
+            && !matches!(first.kind, model::ClipKind::Video | model::ClipKind::Image)
+        {
+            self.notify(&t("studio.selectVideoImageText"), true);
+            return;
+        }
         // A batch is one kind of thing, so the first speaks for all of it.
         if video
             && !(graded(first.kind)
@@ -759,5 +890,74 @@ impl Studio {
         } else {
             self.chain_remove(false, (row - 1).max(0));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn library_sticker_placement_survives_reopening_and_undoes_in_one_step() {
+        let root =
+            std::env::temp_dir().join(format!("bobbycat-sticker-test-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let info = projects::create(
+            &root.to_string_lossy(),
+            "Sticker placement",
+            640,
+            360,
+            30,
+            1,
+            [128, 128, 128, 255],
+        )
+        .unwrap();
+        let dirs = concat_host::AppDirs::under(&root.join("app"));
+        let mut studio = Studio::new(crate::host::Host::start_in(dirs, None).unwrap());
+        studio.session = Some(Session::open_info(&info).unwrap());
+        studio
+            .apply(Command::AddShapeClip {
+                track_id: None,
+                above: true,
+                start: 0.0,
+                style: None,
+                duration: Some(5.0),
+                name: "Background".to_owned(),
+            })
+            .unwrap();
+        let background_track = studio.timeline().clips[0].track_id.clone();
+
+        studio.place_at_playhead("sticker:annotations/alert-circle");
+        let svg = studio.clip(&studio.selection[0]).unwrap();
+        assert_eq!(svg.kind, model::ClipKind::Image);
+        assert_ne!(svg.track_id, background_track);
+        assert_eq!(svg.scale, 0.3);
+        assert_eq!(svg.start, 0.0);
+
+        let plan = studio.plan("sticker:reactions/angry-face", 8.0, 0).unwrap();
+        studio.place(&plan);
+        let png = studio.clip(&studio.selection[0]).unwrap();
+        assert_eq!(png.start, 8.0);
+        assert_eq!(studio.project().media.len(), 2);
+        studio.undo();
+        assert_eq!(studio.timeline().clips.len(), 2);
+        assert_eq!(studio.project().media.len(), 1);
+        studio.redo();
+        studio.place_at_playhead("sticker:annotations/alert-circle");
+        assert_eq!(studio.timeline().clips.len(), 4);
+        assert_eq!(studio.project().media.len(), 2);
+
+        let mut session = studio.session.take().unwrap();
+        session.save(None).unwrap();
+        drop(session);
+        let opened = Session::open_info(&info).unwrap();
+        assert_eq!(opened.project().active().clips.len(), 4);
+        for item in &opened.project().media {
+            assert!(std::path::Path::new(&item.path).starts_with(&info.path));
+            assert!(media::probe(&item.path).is_ok(), "{}", item.path);
+        }
+        drop(opened);
+        drop(studio);
+        let _ = std::fs::remove_dir_all(root);
     }
 }

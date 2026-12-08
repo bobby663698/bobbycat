@@ -372,6 +372,16 @@ impl Studio {
         }
     }
 
+    /// Document revision used to reject proposals based on an earlier edit.
+    pub(crate) fn edit_revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// AI candidates are validated against the saved manifest.
+    pub(crate) fn has_unsaved_edits(&self) -> bool {
+        self.dirty
+    }
+
     pub fn apply(&mut self, command: Command) -> Option<String> {
         // An edit ends whatever burst the view was in.
         self.end_burst();
@@ -385,7 +395,7 @@ impl Studio {
         let session = self.session.as_mut()?;
         let chosen = matches!(command, Command::SetTimelineVideo { .. });
         let before = session.video().color_space;
-        match session.apply(command) {
+        match session.apply_typed(command) {
             Ok(view) => {
                 let after = session.video().color_space;
                 self.after_change();
@@ -396,7 +406,16 @@ impl Studio {
             }
             Err(error) => {
                 log::warn!("edit: {words} was asked for and refused: {error}; nothing changed");
-                self.notify(&error, true);
+                let message = match error {
+                    concat_project::CommandError::PauseWouldRemoveSubtitle => {
+                        crate::i18n::t("pauses.wouldRemoveSubtitle")
+                    }
+                    concat_project::CommandError::PauseWouldTrimKeyframedSubtitle => {
+                        crate::i18n::t("pauses.wouldTrimKeyframedSubtitle")
+                    }
+                    _ => error.to_string(),
+                };
+                self.notify(&message, true);
                 None
             }
         }

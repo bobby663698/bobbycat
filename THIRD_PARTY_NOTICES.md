@@ -296,3 +296,17 @@ it on the GPU when the app first needs the card (`concat-host`'s
   MIT. See `assets/licenses/GL-Transitions.txt`.
 - **OpenMoji stickers** by OpenMoji: CC BY-SA 4.0. Source and attribution
   are in `assets/stickers/openmoji/README.md`.
+- **Source Han Serif CN** by Adobe and contributors, **Smiley Sans** by
+  atelier anchor, **Fusion Pixel 12px Prop zh-Hans** by TakWolf and
+  contributors, and **Iansui** by ButTaiwan and contributors: SIL Open Font
+  License 1.1. Unmodified fonts from the upstream releases
+  [2.003R](https://github.com/adobe-fonts/source-han-serif/releases/tag/2.003R),
+  [v2.0.1](https://github.com/atelier-anchor/smiley-sans/releases/tag/v2.0.1),
+  [2026.11.10](https://github.com/TakWolf/fusion-pixel-font/releases/tag/2026.11.10),
+  and [v1.020](https://github.com/ButTaiwan/iansui/releases/tag/v1.020),
+  respectively. See `src/crates/concat-text/fonts/LICENSE-*.txt` for the
+  licence texts, including Fusion Pixel's three upstream notices.
+- **Fluent Emoji 3D** by Microsoft (MIT), **Tabler Icons** by Paweł Kuna
+  (MIT) and **Kitbitz** by CaptExcellent (CC0 1.0): 76 unmodified images.
+  Pinned source URLs, file digests and full notices are in
+  `assets/stickers/batch1/`.

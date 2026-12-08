@@ -12,6 +12,7 @@ description = "Rendering a timeline to a file, and one true frame of it to a mon
 gpu = []
 
 [dependencies]
+concat-plugin.workspace = true
 concat-core.workspace = true
 concat-media.workspace = true
 concat-render.workspace = true

@@ -1,0 +1,20 @@
+id = "bobbycat.note-context"
+name = "标注 · 补充"
+language = "Chinese"
+order = 75
+offsetY = -0.18
+sample = "标注"
+
+[style]
+content = "画面摄于清晨"
+fontFamily = "Noto Sans CJK SC"
+fontWeight = 600
+fontSize = 0.042
+color = "#FFFFFF"
+align = "center"
+maxWidth = 0.78
+lineHeight = 1.2
+background = "#4C1D95"
+backgroundRadius = 0.014
+backgroundPaddingY = 0.012
+shadow = false

@@ -1,0 +1,20 @@
+id = "bobbycat.note-key"
+name = "标注 · 要点"
+language = "Chinese"
+order = 74
+offsetY = -0.18
+sample = "标注"
+
+[style]
+content = "请留意画面中的变化"
+fontFamily = "Noto Sans CJK SC"
+fontWeight = 700
+fontSize = 0.045
+color = "#172018"
+align = "center"
+maxWidth = 0.78
+lineHeight = 1.2
+background = "#B9F28D"
+backgroundRadius = 0.014
+backgroundPaddingY = 0.012
+shadow = false

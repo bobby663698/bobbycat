@@ -2087,7 +2087,8 @@ impl Studio {
         // The AI sheet is redrawn whole: its offers are a model, and the
         // round that produced them is not something to compare field by
         // field on every publish.
-        app.set_ai(self.ai.data());
+        app.set_ai(self.ai.data(self.edit_revision()));
+        app.set_pauses(self.pauses.data());
         app.set_confirm(self.confirm_data());
 
         // The speech sheets, and the lists they choose from.
@@ -2704,6 +2705,15 @@ impl Studio {
                 // The AI sheet: a sentence in, candidates out, one taken.
                 // Same door as every other sheet in this menu.
                 row("ask", t("studio.askForCut"), Glyph::Sparkle, "", true),
+                row(
+                    "detect-pauses",
+                    t("pauses.title"),
+                    Glyph::Waveform,
+                    "",
+                    self.sole_selection()
+                        .and_then(|id| self.clip(&id))
+                        .is_some_and(|clip| self.clip_has_sound(clip)),
+                ),
                 row(
                     "clear-cache",
                     t("studio.clearProjectCache"),

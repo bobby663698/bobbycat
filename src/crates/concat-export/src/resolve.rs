@@ -496,9 +496,10 @@ pub(crate) fn shaded(effects: &[AppliedFilter]) -> Vec<AppliedFilter> {
         .iter()
         .filter(|applied| {
             applied.enabled
-                && catalogue
-                    .get(&applied.id)
-                    .is_some_and(|package| package.shader().is_some())
+                && (applied.id.starts_with("frei0r.")
+                    || catalogue
+                        .get(&applied.id)
+                        .is_some_and(|package| package.shader().is_some()))
         })
         .cloned()
         .collect()

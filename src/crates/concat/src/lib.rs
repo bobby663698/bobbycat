@@ -81,6 +81,7 @@ mod smoke_export;
 mod source;
 mod speed_ramp;
 mod start_watch;
+mod stickers;
 mod studio;
 mod sysinfo;
 /// Native Wayland file drops, which winit does not report; see the module.
@@ -1110,6 +1111,24 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             state.place_at_playhead(&format!("shape:{shape}:{label}"));
         }
     ));
+    editor.on_library_sticker_category(|group| {
+        Shell::with(|_, app| {
+            let editor = app.global::<Editor>();
+            editor.set_sticker_group(group);
+            editor.set_sticker_query(SharedString::default());
+            editor.set_sticker_assets(stickers::rows(group, ""));
+        });
+    });
+    editor.on_library_sticker_search(|query| {
+        Shell::with(|_, app| {
+            let editor = app.global::<Editor>();
+            editor.set_sticker_assets(stickers::rows(editor.get_sticker_group(), query.as_str()));
+            editor.set_sticker_query(query);
+        });
+    });
+    editor.on_library_add_sticker(on_window!(|state, id: SharedString| {
+        state.place_at_playhead(&format!("sticker:{id}"));
+    }));
     // A filter is a layer over a span of the timeline; an effect goes on
     // the selected clip's chain, and audio on the sound's.
     editor.on_library_apply_filter(on_window!(
@@ -2229,6 +2248,38 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
 
     // ── the AI sheet ──
+    app.on_pauses_listen(on_window!(|state, index: i32| {
+        if let Ok(index) = usize::try_from(index) {
+            state.handle(Msg::Pause(panes::pauses::PauseMsg::Listen(index)));
+        }
+    }));
+    app.on_pauses_toggle_row(on_window!(|state, index: i32| {
+        if let Ok(index) = usize::try_from(index) {
+            state.handle(Msg::Pause(panes::pauses::PauseMsg::Toggle(index)));
+        }
+    }));
+    app.on_pauses_locate(on_window!(|state, index: i32| {
+        if let Ok(index) = usize::try_from(index) {
+            state.handle(Msg::Pause(panes::pauses::PauseMsg::Locate(index)));
+        }
+    }));
+    app.on_pauses_apply_selected(on_window!(|state| {
+        state.handle(Msg::Pause(panes::pauses::PauseMsg::Apply));
+    }));
+    app.on_pauses_run(on_window!(
+        |state, text: slint::SharedString, margin: slint::SharedString| {
+            state.handle(Msg::Pause(panes::pauses::PauseMsg::Run(
+                text.to_string(),
+                margin.to_string(),
+            )));
+        }
+    ));
+    app.on_pauses_dismissed(on_window!(|state| {
+        state.handle(Msg::Pause(panes::pauses::PauseMsg::Close));
+    }));
+    app.on_ai_opened(on_window!(|state| {
+        state.handle(Msg::Ai(AiMsg::Open));
+    }));
     app.on_ai_prompt_edited(on_window!(|state, text: slint::SharedString| {
         state.handle(Msg::Ai(AiMsg::PromptEdited(text.to_string())));
     }));
@@ -2240,6 +2291,11 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     app.on_ai_adopted(on_window!(|state, index: i32| {
         state.handle(Msg::Ai(AiMsg::Adopt(index.max(0) as usize)));
+    }));
+    app.on_ai_previewed(on_window!(|state, index: i32| {
+        if let Ok(index) = usize::try_from(index) {
+            state.handle(Msg::Ai(AiMsg::Preview(index)));
+        }
     }));
     app.on_ai_discarded(on_window!(|state, index: i32| {
         state.handle(Msg::Ai(AiMsg::Discard(index.max(0) as usize)));
@@ -2730,6 +2786,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                         "plugins" => state.handle(Msg::Plugins(panes::plugins::PluginsMsg::Open)),
                         "track" => state.handle(Msg::Tracking(TrackingMsg::Pick)),
                         "ask" => state.handle(Msg::Ai(AiMsg::Open)),
+                        "detect-pauses" => {
+                            state.handle(Msg::Pause(panes::pauses::PauseMsg::Open));
+                        }
                         "clear-cache" => state.clear_project_cache(),
                         "settings" => state.handle(Msg::Settings(SettingsMsg::Open)),
                         "close-project" => {

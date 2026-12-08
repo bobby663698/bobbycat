@@ -369,7 +369,7 @@ const BUNDLED: [&[u8]; 5] = [
 /// (regular) weight: fontdb sets no variation axes. Kosugi Maru carries
 /// Japanese, Secular One and Rubik Scribble Hebrew. The window registers the
 /// same bytes for its preset cards (concat's fonts.rs).
-pub const BASE_FONTS: [&[u8]; 47] = [
+pub const BASE_FONTS: [&[u8]; 51] = [
     include_bytes!("../fonts/Inter-Regular.ttf"),
     include_bytes!("../fonts/Inter-SemiBold.ttf"),
     include_bytes!("../fonts/Inter-Bold.ttf"),
@@ -417,6 +417,10 @@ pub const BASE_FONTS: [&[u8]; 47] = [
     include_bytes!("../fonts/ZCOOLKuaiLe-Regular.ttf"),
     include_bytes!("../fonts/ZCOOLQingKeHuangYou-Regular.ttf"),
     include_bytes!("../fonts/ZCOOLXiaoWei-Regular.ttf"),
+    include_bytes!("../fonts/SourceHanSerifCN-Regular.otf"),
+    include_bytes!("../fonts/SmileySans-Oblique.ttf"),
+    include_bytes!("../fonts/fusion-pixel-12px-proportional-zh_hans.otf"),
+    include_bytes!("../fonts/Iansui-Regular.ttf"),
 ];
 
 /// Noto Sans CJK SC, cut to GB 2312, Big5 level 1, JIS X 0208, KS X 1001's
@@ -761,11 +765,18 @@ impl Fonts {
             {
                 continue;
             }
+            // Fusion Pixel draws regional indicators as separate letters.
+            // Keep those glyphs for explicitly styled text so fallback can
+            // still borrow a face that joins them into a flag.
+            let fusion_pixel = info.post_script_name == "Fusion-Pixel-12px-Prop-zh-Hans-Regular";
             self.db.with_face_data(info.id, |data, index| {
                 let Ok(face) = ttf_parser::Face::parse(data, index) else {
                     return;
                 };
                 for &ch in chars {
+                    if fusion_pixel && ('\u{1F1E6}'..='\u{1F1FF}').contains(&ch) {
+                        continue;
+                    }
                     let Some(rendition) = colour_glyphs::rendition(&face, ch) else {
                         continue;
                     };
@@ -2204,6 +2215,28 @@ mod tests {
             lowered, sorted,
             "sorted without regard to case, and once each"
         );
+    }
+
+    #[test]
+    fn bundled_chinese_faces_are_selectable_and_draw_their_own_glyphs() {
+        let fonts = Fonts::bundled();
+        let families = fonts.families();
+        for (family, sample) in [
+            ("Source Han Serif CN", "思源宋体"),
+            ("Smiley Sans", "得意黑"),
+            ("Fusion Pixel 12px Prop zh-Hans", "融合像素"),
+            ("Iansui", "芫荽臺灣"),
+        ] {
+            assert!(families.iter().any(|name| name == family), "{family}");
+            assert_eq!(fonts.missing(family, 400, sample), [], "{family}");
+            let title = TitleStyle {
+                font_family: family.to_owned(),
+                font_weight: 400.0,
+                ..style(sample)
+            };
+            let out = render(&fonts, &title, 640, 360).expect("a rendered title");
+            assert!(opaque_pixels(&out.png) > 100, "{family}");
+        }
     }
 
     fn style(content: &str) -> TitleStyle {

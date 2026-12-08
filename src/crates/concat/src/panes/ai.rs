@@ -41,6 +41,8 @@ pub enum AiMsg {
     Asked(Box<Session>),
     /// Take the candidate at this index.
     Adopt(usize),
+    /// Play the candidate's tried project without adopting it.
+    Preview(usize),
     /// Drop it.
     Discard(usize),
 }
@@ -59,6 +61,7 @@ impl std::fmt::Debug for AiMsg {
             Self::Ask => "AiMsg::Ask",
             Self::Asked(_) => "AiMsg::Asked",
             Self::Adopt(_) => "AiMsg::Adopt",
+            Self::Preview(_) => "AiMsg::Preview",
             Self::Discard(_) => "AiMsg::Discard",
         })
     }
@@ -70,6 +73,7 @@ pub struct AiPane {
     prompt: String,
     busy: bool,
     session: Option<Session>,
+    proposal_revision: Option<u64>,
     /// The house style a round is made in, when one is chosen. Kept as the
     /// recipe itself rather than its name so the prompt can be built without
     /// looking anything up again.
@@ -78,13 +82,18 @@ pub struct AiPane {
     /// start, or which cut was taken. A round's own outcome lives in its
     /// stage.
     notice: String,
+    adoption_revision: Option<u64>,
 }
 
 impl AiPane {
     /// The pane's state, as Slint reads it.
-    pub fn data(&self) -> AiData {
+    pub fn data(&self, revision: u64) -> AiData {
         let mut stage = 0;
-        let mut status = self.notice.clone();
+        let mut status = if self.adoption_revision.is_none_or(|adopted| adopted == revision) {
+            self.notice.clone()
+        } else {
+            String::new()
+        };
         let mut offers = Vec::new();
         if let Some(session) = &self.session {
             match session.stage() {
@@ -140,6 +149,7 @@ impl AiPane {
         match msg {
             AiMsg::Open => {
                 self.open = true;
+                self.adoption_revision = None;
                 self.notice.clear();
             }
             AiMsg::Close => self.open = false,
@@ -157,6 +167,7 @@ impl AiPane {
                 self.session = Some(*session);
             }
             AiMsg::Adopt(index) => self.adopt(index, studio),
+            AiMsg::Preview(index) => self.preview(index, studio),
             AiMsg::Discard(index) => {
                 if let Some(session) = &mut self.session {
                     let _ = session.discard(index);
@@ -172,18 +183,27 @@ impl AiPane {
             return;
         }
         if self.prompt.trim().is_empty() {
+            self.adoption_revision = None;
             self.notice = t("ai.emptyPrompt");
             return;
         }
         let Some(path) = studio.session.as_ref().map(|one| one.path().to_owned()) else {
+            self.adoption_revision = None;
             self.notice = t("ai.noProject");
             return;
         };
+        studio.flush_commit();
+        if studio.has_unsaved_edits() {
+            self.adoption_revision = None;
+            self.notice = t("ai.saveBeforeAsk");
+            return;
+        }
         let endpoint = match concat_agent::Config::load() {
             Ok(config) => config.active_endpoint().cloned(),
             Err(_) => None,
         };
         let Some(endpoint) = endpoint else {
+            self.adoption_revision = None;
             self.notice = t("ai.noEndpoint");
             return;
         };
@@ -192,6 +212,7 @@ impl AiPane {
         // project does not hold is the silent no-op this pipeline exists to
         // avoid.
         let Ok(timeline) = concat_autoedit::timeline_of(Path::new(&path)) else {
+            self.adoption_revision = None;
             self.notice = t("ai.noProject");
             return;
         };
@@ -201,7 +222,10 @@ impl AiPane {
             ..Brief::default()
         };
         let mut session = Session::new(endpoint, brief, timeline);
+        self.session = None;
+        self.proposal_revision = Some(studio.edit_revision());
         self.busy = true;
+        self.adoption_revision = None;
         self.notice.clear();
         crate::host::spawn_long_in_project(
             move || {
@@ -214,6 +238,33 @@ impl AiPane {
         );
     }
 
+    fn preview(&mut self, index: usize, studio: &mut Studio) {
+        studio.flush_commit();
+        if self.proposal_revision != Some(studio.edit_revision()) {
+            self.session = None;
+            self.adoption_revision = None;
+            self.notice = t("ai.proposalExpired");
+            return;
+        }
+        let Some(session) = &self.session else { return };
+        let Stage::Ready(list) = session.stage() else {
+            return;
+        };
+        let Some(offer) = list.get(index) else { return };
+        let Verdict::Clean(attempt) = &offer.verdict else {
+            return;
+        };
+        let name = tf("ai.previewName", &[&offer.candidate.title]);
+        if let Some(project) = concat_project::from_document(attempt.diff.document())
+            && studio.preview_scratch(&project, name)
+        {
+            self.open = false;
+        } else {
+            self.adoption_revision = None;
+            self.notice = t("ai.previewUnavailable");
+        }
+    }
+
     /// Applies one candidate as a single undoable edit.
     ///
     /// The commands go through [`Studio::apply`] rather than being written
@@ -221,6 +272,13 @@ impl AiPane {
     /// the edit belongs to the window's own history, with its undo, its
     /// dirty flag and its redraw.
     fn adopt(&mut self, index: usize, studio: &mut Studio) {
+        studio.flush_commit();
+        if self.proposal_revision != Some(studio.edit_revision()) {
+            self.session = None;
+            self.adoption_revision = None;
+            self.notice = t("ai.proposalExpired");
+            return;
+        }
         let Some(session) = &mut self.session else {
             return;
         };
@@ -236,9 +294,14 @@ impl AiPane {
             }
             (one.candidate.commands.clone(), one.candidate.title.clone())
         };
+        let before = studio.edit_revision();
         studio.apply(Command::Batch { commands });
-        let _ = session.discard(index);
-        self.notice = tf("ai.adopted", &[&title]);
+        if studio.edit_revision() != before {
+            self.session = None;
+            self.proposal_revision = None;
+            self.notice = tf("ai.adopted", &[&title]);
+            self.adoption_revision = Some(studio.edit_revision());
+        }
     }
 }
 
@@ -257,6 +320,10 @@ fn offer_of(one: &Offered) -> AiOffer {
         title: at_most(&one.candidate.title),
         rationale: at_most(&one.candidate.rationale),
         changes: changes.into(),
+        details: match &one.verdict {
+            Verdict::Clean(attempt) => attempt.diff.notes.join("\n").into(),
+            _ => SharedString::default(),
+        },
         state,
         note: at_most(&note),
         adoptable,
@@ -266,4 +333,25 @@ fn offer_of(one: &Offered) -> AiOffer {
 /// A string Slint can hold, cut if it is absurdly long rather than refused.
 fn at_most(text: &str) -> SharedString {
     SharedString::from(text.chars().take(400).collect::<String>())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AiPane;
+
+    #[test]
+    fn undo_revision_hides_adoption_notice() {
+        let mut pane = AiPane {
+            notice: "Adopted candidate".to_owned(),
+            adoption_revision: Some(7),
+            ..AiPane::default()
+        };
+
+        assert_eq!(pane.data(7).status.as_str(), "Adopted candidate");
+        assert!(pane.data(8).status.is_empty());
+
+        pane.adoption_revision = None;
+        pane.notice = "Candidate expired".to_owned();
+        assert_eq!(pane.data(8).status.as_str(), "Candidate expired");
+    }
 }

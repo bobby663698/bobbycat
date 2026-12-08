@@ -472,7 +472,11 @@ const VAD_MODEL: &[u8] = include_bytes!("../assets/ggml-silero-v6.2.0.bin");
 /// contexts are made without a built-in state, which `whisper_vad` writes
 /// through regardless - a null pointer. Cutting the speech out here works
 /// on every path, and keeps the spans for timing the captions as well.
-fn speech_spans(dirs: &AppDirs, samples: &[f32], threads: usize) -> Option<Vec<(f64, f64)>> {
+pub(crate) fn speech_spans(
+    dirs: &AppDirs,
+    samples: &[f32],
+    threads: usize,
+) -> Option<Vec<(f64, f64)>> {
     let spans = vad_model(dirs).and_then(|path| {
         let path = path
             .to_str()
@@ -594,7 +598,29 @@ impl<'a> SpeechReel<'a> {
 }
 
 /// The rate whisper hears at.
-const SAMPLE_RATE: u32 = 16_000;
+pub(crate) const SAMPLE_RATE: u32 = 16_000;
+
+pub(crate) fn speech_samples(
+    path: &str,
+    start: f64,
+    duration: f64,
+    stream: Option<u32>,
+) -> Result<Vec<f32>, String> {
+    let mut decoder = AudioDecoder::open(
+        path,
+        &AudioOptions {
+            start: Some(start),
+            duration: Some(duration),
+            filters: Vec::new(),
+            rate: SAMPLE_RATE,
+            channels: 1,
+            format: SampleFormat::F32,
+            stream: stream.map(|index| index as usize),
+        },
+    )
+    .map_err(|error| error.to_string())?;
+    decoder.collect_f32().map_err(|error| error.to_string())
+}
 
 /// A caption's span drawn in to the speech it covers. Whisper starts a
 /// caption where the one before it ended, so the silence between two lines
@@ -1110,20 +1136,12 @@ impl Transcriber {
 
         // The window, as whisper wants it: 16 kHz mono floats.
         progress(JobStage::Reading);
-        let mut decoder = AudioDecoder::open(
+        let samples = speech_samples(
             &request.path,
-            &AudioOptions {
-                start: Some(request.source_start),
-                duration: Some(request.window),
-                filters: Vec::new(),
-                rate: SAMPLE_RATE,
-                channels: 1,
-                format: SampleFormat::F32,
-                stream: request.audio_stream.map(|index| index as usize),
-            },
-        )
-        .map_err(|error| error.to_string())?;
-        let samples = decoder.collect_f32().map_err(|error| error.to_string())?;
+            request.source_start,
+            request.window,
+            request.audio_stream,
+        )?;
         if samples.is_empty() {
             return Err("nothing to transcribe: the clip has no audio".to_owned());
         }

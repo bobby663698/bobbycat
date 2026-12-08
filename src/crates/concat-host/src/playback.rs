@@ -542,10 +542,9 @@ struct Shared {
     peak_right: AtomicU32,
 }
 
-/// The longest the clock runs on past the callback's last word. A callback
-/// comes every buffer, ten milliseconds or so; one that has not come in a
-/// tenth of a second is a stalled device, and the clock waits for it.
-const COAST: std::time::Duration = std::time::Duration::from_millis(100);
+/// After a tenth of a second without a callback, the transport has coasted
+/// beyond normal buffer interpolation. The returning device rejoins it.
+const DEVICE_STALL: std::time::Duration = std::time::Duration::from_millis(100);
 
 impl Shared {
     fn new() -> Self {
@@ -585,7 +584,7 @@ impl Shared {
             return position;
         }
         let run_on = self.now_micros() - self.origin_micros.load(Ordering::Relaxed);
-        (run_on as f64 / 1_000_000.0).clamp(position, position + COAST.as_secs_f64())
+        (run_on as f64 / 1_000_000.0).max(position)
     }
 }
 
@@ -780,7 +779,16 @@ impl Playback {
     /// Starts the audio threads: the supervised output stream, the clock
     /// publisher and the decode workers. An error is a thread that could not
     /// be spawned, which is the machine's condition and not the caller's.
+    ///
+    /// On Windows, BOBBYCAT_AUDIO_OUTPUT optionally names one CPAL output
+    /// device for this process. If it is empty or unset, follow the default.
     pub fn start(events: Arc<dyn PlaybackEvents>) -> Result<Arc<Playback>, String> {
+        #[cfg(windows)]
+        let output_name = std::env::var("BOBBYCAT_AUDIO_OUTPUT")
+            .ok()
+            .filter(|name| !name.is_empty());
+        #[cfg(not(windows))]
+        let output_name = None;
         let (tx, rx) = mpsc::channel::<Msg>();
         let shared = Arc::new(Shared::new());
         let last_active: Arc<Mutex<Vec<ActiveClip>>> = Arc::new(Mutex::new(Vec::new()));
@@ -791,7 +799,7 @@ impl Playback {
             let last_active = Arc::clone(&last_active);
             std::thread::Builder::new()
                 .name("audio-output".into())
-                .spawn(move || supervise_stream(rx, shared, events, last_active))
+                .spawn(move || supervise_stream(rx, shared, events, last_active, output_name))
                 .map_err(|error| format!("could not spawn the audio thread: {error}"))?;
         }
 
@@ -855,7 +863,9 @@ impl Playback {
 
     /// Stops playing; the position holds.
     pub fn pause(&self) {
+        let position = self.shared.position_now();
         self.shared.playing.store(false, Ordering::Relaxed);
+        self.shared.stamp(position);
         if self.fine.swap(false, Ordering::Relaxed) {
             fine_timer(false);
         }
@@ -880,7 +890,7 @@ impl Playback {
 
     /// The clock as of now: [`Playback::position`] carried forward by the
     /// time since the device last reported, for drawing frames between its
-    /// buffers. At most [`COAST`] ahead, so a stalled device stalls it.
+    /// buffers. Continues on a monotonic clock if the output stops reporting.
     pub fn position_now(&self) -> f64 {
         self.shared.position_now()
     }
@@ -1456,6 +1466,7 @@ fn supervise_stream(
     shared: Arc<Shared>,
     events: Arc<dyn PlaybackEvents>,
     last_active: Arc<Mutex<Vec<ActiveClip>>>,
+    output_name: Option<String>,
 ) {
     use cpal::traits::{DeviceTrait, HostTrait};
 
@@ -1468,16 +1479,16 @@ fn supervise_stream(
 
     loop {
         let host = cpal::default_host();
-        let built = host
-            .default_output_device()
-            .ok_or_else(|| "no audio output device".to_owned())
-            .and_then(|device| {
-                let name = device.name().unwrap_or_default();
-                build_stream(&device, &rx, &shared, &events, &last_active).map(|s| (s, name))
-            });
+        let built = output_device(&host, output_name.as_deref()).and_then(|device| {
+            let name = device.name().unwrap_or_default();
+            build_stream(&device, &rx, &shared, &events, &last_active).map(|s| (s, name))
+        });
 
         match built {
             Ok((stream, device_name)) => {
+                if output_name.is_some() {
+                    log::info!("audio output opened on {device_name}");
+                }
                 backoff = std::time::Duration::from_secs(1);
                 reported_missing = false;
 
@@ -1495,6 +1506,9 @@ fn supervise_stream(
                             "audio stream failed; rebuilding".to_owned(),
                         );
                         break;
+                    }
+                    if output_name.is_some() {
+                        continue;
                     }
                     let current = cpal::default_host()
                         .default_output_device()
@@ -1529,12 +1543,8 @@ fn supervise_stream(
                     while let Ok(message) = receiver.try_recv() {
                         match message {
                             Msg::SetClips(next) => *locked(&last_active) = next,
-                            Msg::Play(at) => {
-                                shared.stamp(at);
-                                shared.playing.store(true, Ordering::Relaxed);
-                            }
-                            Msg::Pause => shared.playing.store(false, Ordering::Relaxed),
-                            Msg::Seek(at) => shared.stamp(at),
+                            // Play, pause and seek update the clock at their call site.
+                            Msg::Play(_) | Msg::Pause | Msg::Seek(_) => {}
                         }
                     }
                 }
@@ -1543,6 +1553,30 @@ fn supervise_stream(
             }
         }
     }
+}
+
+/// Resolves the exact name among output devices, or follows the system default.
+fn output_device(host: &cpal::Host, name: Option<&str>) -> Result<cpal::Device, String> {
+    use cpal::traits::{DeviceTrait, HostTrait};
+
+    let Some(name) = name else {
+        return host
+            .default_output_device()
+            .ok_or_else(|| "no audio output device".to_owned());
+    };
+    let mut matches = host
+        .output_devices()
+        .map_err(|error| error.to_string())?
+        .filter(|device| device.name().ok().as_deref() == Some(name));
+    let device = matches
+        .next()
+        .ok_or_else(|| format!("no audio output device named {name:?}"))?;
+    if matches.next().is_some() {
+        return Err(format!(
+            "more than one audio output device is named {name:?}"
+        ));
+    }
+    Ok(device)
 }
 
 /// A built, playing stream plus its error flag.
@@ -1602,7 +1636,7 @@ where
     // playback resumes the same clips at the shared clock's position.
     let mut clips: Vec<ActiveClip> = locked(last_active).clone();
     let mut playing = shared.playing.load(Ordering::Relaxed);
-    let mut position = shared.position();
+    let mut position = shared.position_now();
 
     let failed = Arc::new(AtomicBool::new(false));
     let rx = Arc::clone(rx);
@@ -1645,6 +1679,12 @@ where
                     return;
                 }
 
+                // An output that stopped calling us must not pull the transport
+                // back to its pre-outage position when it wakes up again.
+                let transport = shared.position_now();
+                if !sought && transport - position > DEVICE_STALL.as_secs_f64() {
+                    position = transport;
+                }
                 let silent = shared.muted.load(Ordering::Relaxed);
                 let (mut loudest_left, mut loudest_right) = (0.0f32, 0.0f32);
                 for frame in data.chunks_mut(channels) {
@@ -1732,11 +1772,11 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{COAST, Shared, sweep_plan, wav_data_range};
+    use super::{DEVICE_STALL, Shared, sweep_plan, wav_data_range};
     use std::sync::atomic::Ordering;
 
     #[test]
-    fn the_clock_runs_on_between_buffers_but_not_past_a_stall() {
+    fn the_clock_keeps_playing_when_the_output_stops_calling_back() {
         let shared = Shared::new();
         shared.stamp(5.0);
         std::thread::sleep(std::time::Duration::from_millis(20));
@@ -1746,15 +1786,21 @@ mod tests {
         shared.stamp(5.0);
         std::thread::sleep(std::time::Duration::from_millis(20));
         let now = shared.position_now();
-        assert!(now > 5.015 && now < 5.0 + COAST.as_secs_f64(), "{now}");
+        assert!(
+            now > 5.015 && now < 5.0 + DEVICE_STALL.as_secs_f64(),
+            "{now}"
+        );
         assert_eq!(shared.position(), 5.0, "the device's own word is unchanged");
 
-        std::thread::sleep(COAST + std::time::Duration::from_millis(20));
-        let stalled = shared.position_now();
-        assert!(
-            (stalled - (5.0 + COAST.as_secs_f64())).abs() < 1e-3,
-            "{stalled}"
-        );
+        shared
+            .origin_micros
+            .store(shared.now_micros() - 6_000_000, Ordering::Relaxed);
+        assert!(shared.position_now() >= 6.0);
+        shared.stamp(shared.position_now());
+        shared.playing.store(false, Ordering::Relaxed);
+        assert!(shared.position_now() >= 6.0);
+        assert_eq!(shared.position_now(), shared.position());
+        shared.playing.store(true, Ordering::Relaxed);
 
         // A reader between a callback's two stores - the new position, the
         // old origin - reads no earlier than the device's word, not back.
@@ -1762,7 +1808,7 @@ mod tests {
         shared.position_micros.store(5_010_000, Ordering::Relaxed);
         let between = shared.position_now();
         assert!(
-            (5.01..=5.01 + COAST.as_secs_f64()).contains(&between),
+            (5.01..=5.01 + DEVICE_STALL.as_secs_f64()).contains(&between),
             "{between}"
         );
     }

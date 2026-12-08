@@ -1,0 +1,18 @@
+id = "bobbycat.intro-chapter"
+name = "片头 · 章节"
+language = "Chinese"
+order = 71
+offsetY = -0.12
+sample = "片头"
+
+[style]
+content = "第一章　新的开始"
+fontFamily = "Noto Sans CJK SC"
+fontWeight = 800
+fontSize = 0.068
+color = "#A7F3D0"
+align = "center"
+maxWidth = 0.78
+lineHeight = 1.2
+strokeWidth = 0.003
+strokeColor = "#101218"

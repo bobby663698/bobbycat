@@ -1112,6 +1112,60 @@ impl Catalogue {
                 .add(package)
                 .unwrap_or_else(|error| panic!("built-in package {folder}: {error}"));
         }
+        macro_rules! builtin_look {
+            ($slug:literal, $name:literal, $expected:literal) => {{
+                let id = concat!("concat.batch3-", $slug);
+                let path = concat!("../../../../assets/luts/batch3/", $slug, ".cube");
+                let mut manifest = Manifest::parse(&crate::looks::manifest(
+                    id,
+                    $name,
+                    crate::looks::TABLE,
+                    crate::manifest::Space::Display,
+                ))
+                .expect("built-in look manifest");
+                manifest.effect.category = "Creative LUTs".to_owned();
+                manifest.effect.description = "A built-in SDR colour grade.".to_owned();
+                let table = crate::cube::parse(include_str!(concat!(
+                    "../../../../assets/luts/batch3/",
+                    $slug,
+                    ".cube"
+                )))
+                .unwrap_or_else(|error| panic!("built-in LUT {id}: {error}"));
+                let package = Package::from_manifest(
+                    manifest,
+                    Some(concat!(
+                        "[[probe]]\nname = \"transparent input\"\ninput = [0, 0, 0, 0]\nexpect = [",
+                        $expected,
+                        ", 0]"
+                    )),
+                    Some(crate::looks::SHADER),
+                    Some((std::path::PathBuf::from(path), Arc::new(table))),
+                )
+                .unwrap_or_else(|error| panic!("built-in LUT {id}: {error}"));
+                catalogue.add(package).expect("unique built-in look");
+            }};
+        }
+        // The display shader keeps alpha at zero while reading each table's black point.
+        builtin_look!("amber-glow", "Amber Glow", "0.000083685, 0.000015855, 0");
+        builtin_look!("polar-blue", "Polar Blue", "0, 0.000015855, 0.000142813");
+        builtin_look!(
+            "pale-rose",
+            "Pale Rose",
+            "0.00309372, 0.00233078, 0.00397873"
+        );
+        builtin_look!("moss", "Moss", "0.000142813, 0.000441551, 0.000041902");
+        builtin_look!(
+            "soft-matte",
+            "Soft Matte",
+            "0.00309372, 0.00309372, 0.00309372"
+        );
+        builtin_look!("hard-pop", "Hard Pop", "0, 0, 0");
+        builtin_look!(
+            "cyan-shadows",
+            "Cyan Shadows",
+            "0, 0.000320435, 0.000753403"
+        );
+        builtin_look!("milk-tea", "Milk Tea", "0.00233078, 0.00199509, 0.00169086");
         catalogue.sort();
         catalogue
     }

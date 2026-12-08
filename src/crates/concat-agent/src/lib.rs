@@ -124,25 +124,74 @@ pub fn chat(
     }
 }
 
+/// Result of looking for the selected model on the endpoint's model list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModelDiagnostic {
+    /// The selected model appears in the returned list.
+    Listed,
+    /// The endpoint answered, but the selected model was not listed.
+    /// Gateways can omit models, so this does not prove chat is unavailable.
+    NotListed,
+}
+
+/// A model-list probe failed. These values carry no URL, key or response body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ModelDiagnosticError {
+    /// The endpoint returned an HTTP error.
+    #[error("model endpoint returned HTTP {0}")]
+    Http(u16),
+    /// The connection failed or timed out.
+    #[error("could not reach model endpoint")]
+    Transport,
+    /// The response was not a model list.
+    #[error("model endpoint returned an invalid model list")]
+    InvalidResponse,
+}
+
+/// Probe the selected model without a completion request or project data.
+/// Run this on a worker. Success only verifies the model list, not chat.
+pub fn diagnose_model(endpoint: &Endpoint) -> Result<ModelDiagnostic, ModelDiagnosticError> {
+    let agent = ureq::AgentBuilder::new()
+        .redirects(0)
+        .timeout(std::time::Duration::from_secs(5))
+        .build();
+    let response = model_request(&agent, endpoint)
+        .call()
+        .map_err(|error| match error {
+            ureq::Error::Status(code, _) => ModelDiagnosticError::Http(code),
+            ureq::Error::Transport(_) => ModelDiagnosticError::Transport,
+        })?;
+    if !(200..300).contains(&response.status()) {
+        return Err(ModelDiagnosticError::Http(response.status()));
+    }
+    let body: serde_json::Value = response
+        .into_json()
+        .map_err(|_| ModelDiagnosticError::InvalidResponse)?;
+    let data = body["data"]
+        .as_array()
+        .ok_or(ModelDiagnosticError::InvalidResponse)?;
+    if data.iter().any(|model| model["id"].as_str().is_none()) {
+        return Err(ModelDiagnosticError::InvalidResponse);
+    }
+    Ok(
+        if data
+            .iter()
+            .any(|model| model["id"].as_str() == Some(endpoint.model.as_str()))
+        {
+            ModelDiagnostic::Listed
+        } else {
+            ModelDiagnostic::NotListed
+        },
+    )
+}
+
 /// Ask the endpoint what models it serves, for the picker.
 ///
 /// OpenAI-compatible endpoints answer `GET {base}/models`; Anthropic answers
 /// `GET {base}/v1/models`. A failure here is not fatal — the picker falls back
 /// to the model already in the config plus free text.
 pub fn models(endpoint: &Endpoint) -> Result<Vec<String>, Error> {
-    let url = match endpoint.flavour {
-        Flavour::Anthropic => format!("{}/v1/models", endpoint.base.trim_end_matches('/')),
-        Flavour::OpenAi => format!("{}/models", endpoint.base.trim_end_matches('/')),
-    };
-    let key = endpoint.resolve_key();
-    let req = ureq::get(&url);
-    let req = match endpoint.flavour {
-        Flavour::Anthropic => req
-            .set("x-api-key", &key)
-            .set("anthropic-version", "2023-06-01"),
-        Flavour::OpenAi => req.set("Authorization", &format!("Bearer {key}")),
-    };
-    let resp = req.call()?;
+    let resp = model_request(&ureq::agent(), endpoint).call()?;
     let v: serde_json::Value = resp.into_json()?;
     let mut out = Vec::new();
     if let Some(items) = v["data"].as_array() {
@@ -155,8 +204,111 @@ pub fn models(endpoint: &Endpoint) -> Result<Vec<String>, Error> {
     Ok(out)
 }
 
+fn model_request(agent: &ureq::Agent, endpoint: &Endpoint) -> ureq::Request {
+    let url = match endpoint.flavour {
+        Flavour::Anthropic => format!("{}/v1/models", endpoint.base.trim_end_matches('/')),
+        Flavour::OpenAi => format!("{}/models", endpoint.base.trim_end_matches('/')),
+    };
+    let key = endpoint.resolve_key();
+    let req = agent.get(&url);
+    match endpoint.flavour {
+        Flavour::Anthropic => req
+            .set("x-api-key", &key)
+            .set("anthropic-version", "2023-06-01"),
+        Flavour::OpenAi => req.set("Authorization", &format!("Bearer {key}")),
+    }
+}
+
 /// The system prompt BobbyCat ships with, when the user has not written one.
 pub const DEFAULT_SYSTEM: &str = "You are the assistant inside BobbyCat, a video editor. \
 Answer in the user's language. When the user asks for an edit, reply with the \
 concrete steps in BobbyCat's own terms — tracks, clips, keyframes, effects — \
 not with generic advice.";
+
+#[cfg(test)]
+mod diagnostic_tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    fn probe(
+        flavour: Flavour,
+        status: &str,
+        body: &str,
+    ) -> Result<ModelDiagnostic, ModelDiagnosticError> {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut endpoint = Endpoint::custom(
+            "test",
+            format!("http://{}", listener.local_addr().unwrap()),
+            "chosen",
+        );
+        endpoint.flavour = flavour;
+        endpoint.key = "test-token".into();
+        let answer = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut reader = BufReader::new(&mut stream);
+            let mut request = String::new();
+            loop {
+                let mut line = String::new();
+                let bytes = reader.read_line(&mut line).unwrap();
+                if bytes == 0 || line == "\r\n" {
+                    break;
+                }
+                request.push_str(&line.to_ascii_lowercase());
+            }
+            match flavour {
+                Flavour::OpenAi => {
+                    assert!(request.starts_with("get /models "));
+                    assert!(request.contains("authorization: bearer test-token\r\n"));
+                }
+                Flavour::Anthropic => {
+                    assert!(request.starts_with("get /v1/models "));
+                    assert!(request.contains("x-api-key: test-token\r\n"));
+                    assert!(request.contains("anthropic-version: 2023-06-01\r\n"));
+                }
+            }
+            stream.write_all(answer.as_bytes()).unwrap();
+        });
+        let result = diagnose_model(&endpoint);
+        if result != Err(ModelDiagnosticError::Transport) {
+            server.join().unwrap();
+        }
+        result
+    }
+
+    #[test]
+    fn diagnoses_selected_model_without_a_completion() {
+        assert_eq!(
+            probe(Flavour::OpenAi, "200 OK", r#"{"data":[{"id":"chosen"}]}"#),
+            Ok(ModelDiagnostic::Listed)
+        );
+        assert_eq!(
+            probe(Flavour::Anthropic, "200 OK", r#"{"data":[{"id":"other"}]}"#),
+            Ok(ModelDiagnostic::NotListed)
+        );
+    }
+
+    #[test]
+    fn diagnoses_refusals_without_provider_body_and_rejects_invalid_shape() {
+        assert_eq!(
+            probe(
+                Flavour::OpenAi,
+                "401 Unauthorized",
+                "sensitive provider reply"
+            ),
+            Err(ModelDiagnosticError::Http(401))
+        );
+        assert_eq!(
+            probe(Flavour::OpenAi, "200 OK", r#"{"data":[{}]}"#),
+            Err(ModelDiagnosticError::InvalidResponse)
+        );
+    }
+}

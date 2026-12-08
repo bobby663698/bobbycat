@@ -69,7 +69,10 @@ impl Host {
     /// the window's device; with it the monitor composites where the window
     /// draws.
     pub fn start(gpu: Option<Gpu>) -> Result<Host, String> {
-        let dirs = AppDirs::locate()?;
+        Self::start_in(AppDirs::locate()?, gpu)
+    }
+
+    pub(crate) fn start_in(dirs: AppDirs, gpu: Option<Gpu>) -> Result<Host, String> {
         let _ = std::fs::create_dir_all(&dirs.config);
         let host = Host {
             titles: Arc::new(concat_host::Titles::new(&dirs)),

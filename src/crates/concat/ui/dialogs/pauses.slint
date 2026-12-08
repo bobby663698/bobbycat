@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Button, Modal } from "../primitives/modal.slint";
+
+import { CheckBox } from "std-widgets.slint";
+
+export struct PauseRow { label: string, checked: bool }
+
+export struct PauseData {
+    open: bool,
+    busy: bool,
+    status: string,
+    rows: [PauseRow],
+    can-apply: bool,
+}
+
+export component PauseDialog inherits Modal {
+    in property <PauseData> data;
+    callback run(minimum: string, margin: string);
+    callback toggle-row(index: int);
+    callback locate(index: int);
+    callback apply-selected();
+    callback listen(index: int);
+    callback dismiss();
+
+    open: root.data.open;
+    title: I18n.t("pauses.title");
+    surface-width: 480px;
+    surface-height: 420px;
+    dismissable: !root.data.busy;
+
+    closed => { root.dismiss(); }
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+
+        Text {
+            text: I18n.t("pauses.minimum");
+            color: Theme.fg-muted;
+            font-size: Theme.fs;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            Rectangle {
+                height: 28px;
+                border-radius: Theme.r-sm;
+                border-width: 1px;
+                border-color: Theme.line;
+                background: Theme.well;
+                horizontal-stretch: 1;
+
+                input := TextInput {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    height: parent.height;
+                    vertical-alignment: center;
+                    text: "0.8";
+                    color: Theme.fg;
+                    font-size: Theme.fs;
+                    single-line: true;
+                    read-only: root.data.busy;
+                    accessible-label: I18n.t("pauses.minimum");
+                    accepted => { if (!root.data.busy) { root.run(self.text, margin.text); } }
+                }
+            }
+
+            Button {
+                label: I18n.t("pauses.detect");
+                primary: true;
+                enabled: !root.data.busy;
+                clicked => { root.run(input.text, margin.text); }
+            }
+        }
+
+        Text { text: I18n.t("pauses.margin"); color: Theme.fg-muted; font-size: Theme.fs; }
+        Rectangle {
+            height: 28px;
+            border-radius: Theme.r-sm;
+            border-width: 1px;
+            border-color: Theme.line;
+            background: Theme.well;
+            margin := TextInput {
+                x: 8px; width: parent.width - 16px; height: parent.height;
+                text: "0.1";
+                color: Theme.fg;
+                font-size: Theme.fs;
+                vertical-alignment: center;
+                single-line: true;
+                read-only: root.data.busy;
+                accessible-label: I18n.t("pauses.margin");
+                accepted => { if (!root.data.busy) { root.run(input.text, self.text); } }
+            }
+        }
+
+        Text {
+            text: root.data.status;
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+
+        for row[index] in root.data.rows: HorizontalLayout {
+            spacing: 8px;
+            CheckBox {
+                checked: row.checked;
+                accessible-label: row.label;
+                toggled => { root.toggle-row(index); }
+            }
+            Text {
+                text: row.label;
+                color: Theme.fg;
+                font-size: Theme.fs;
+                wrap: word-wrap;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            Button {
+                label: I18n.t("pauses.locate");
+                clicked => { root.locate(index); }
+            }
+            Button {
+                label: I18n.t("pauses.listen");
+                clicked => { root.listen(index); }
+            }
+        }
+
+        Rectangle { vertical-stretch: 1; }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button { label: I18n.t("pauses.apply"); enabled: root.data.can-apply; primary: true; clicked => { root.apply-selected(); } }
+            Button {
+                label: I18n.t("ai.close");
+                enabled: !root.data.busy;
+                clicked => { root.dismiss(); }
+            }
+        }
+    }
+}

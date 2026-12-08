@@ -868,7 +868,7 @@ fn close_gaps(timeline: &mut Timeline, removed: &[(String, f64, f64)]) {
 
 /// How much of `spans` lies before `at`, counting what they share once: a
 /// span reaching past `at` counts only up to it.
-fn removed_before(spans: &[(f64, f64)], at: f64) -> f64 {
+pub(super) fn removed_before(spans: &[(f64, f64)], at: f64) -> f64 {
     let mut before: Vec<(f64, f64)> = spans
         .iter()
         .filter(|(start, _)| *start < at)

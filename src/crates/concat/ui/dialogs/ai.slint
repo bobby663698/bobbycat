@@ -16,6 +16,7 @@ export struct AiOffer {
     /// How many places the document changed, measured on a copy, already
     /// worded - the sheet does no formatting.
     changes: string,
+    details: string,
     /// 0 clean, 1 inert (changed nothing), 2 refused, 3 could not be tried.
     state: int,
     /// Why it is not adoptable, when it is not: the engine's words, or the
@@ -62,7 +63,7 @@ export struct AiData {
 // Nothing is written until `adopted`; every change count shown was measured
 // on a copy of the project.
 export component AiDialog inherits Modal {
-    in-out property <AiData> data;
+    in property <AiData> data;
 
     /// What is typed, so the caller's copy stays the source of truth.
     callback prompt-edited(text: string);
@@ -71,6 +72,7 @@ export component AiDialog inherits Modal {
     /// Run one round.
     callback asked();
     callback adopted(index: int);
+    callback previewed(index: int);
     callback discarded(index: int);
     callback dismiss();
 
@@ -106,7 +108,8 @@ export component AiDialog inherits Modal {
                 y: 8px;
                 width: parent.width - 20px;
                 height: parent.height - 16px;
-                text <=> root.data.prompt;
+                text: root.data.prompt;
+                color: Theme.fg;
                 font-size: Theme.fs;
                 single-line: false;
                 wrap: word-wrap;
@@ -187,7 +190,10 @@ export component AiDialog inherits Modal {
             color: root.data.stage == 2 ? Theme.accent : Theme.fg-muted;
         }
 
-        for offer[index] in root.data.offers: Rectangle {
+        for offer[index] in root.data.offers: card := Rectangle {
+            property <bool> details-open: false;
+            property <string> offer-id: offer.id;
+            changed offer-id => { self.details-open = false; }
             border-radius: Theme.r-sm;
             border-width: 1px;
             border-color: Theme.line;
@@ -224,6 +230,23 @@ export component AiDialog inherits Modal {
                     wrap: word-wrap;
                 }
 
+                if (offer.details != ""): HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        label: card.details-open
+                            ? I18n.t("ai.hideDetails") : I18n.t("ai.showDetails");
+                        ghost: true;
+                        clicked => { card.details-open = !card.details-open; }
+                    }
+                }
+
+                if (offer.details != "" && card.details-open): Text {
+                    text: offer.details;
+                    font-size: Theme.fs-sm;
+                    color: Theme.fg-muted;
+                    wrap: word-wrap;
+                }
+
                 if (offer.note != ""): Text {
                     text: offer.note;
                     font-size: Theme.fs-sm;
@@ -239,6 +262,12 @@ export component AiDialog inherits Modal {
                         label: I18n.t("ai.discard");
                         enabled: !root.data.busy;
                         clicked => { root.discarded(index); }
+                    }
+
+                    Button {
+                        label: I18n.t("ai.preview");
+                        enabled: offer.adoptable && !root.data.busy;
+                        clicked => { root.previewed(index); }
                     }
 
                     Button {

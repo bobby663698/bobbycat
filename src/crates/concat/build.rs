@@ -103,6 +103,8 @@ fn main() {
         std::fs::write(out, table).expect("write bundled_cards.rs");
     }
 
+    bundle_stickers();
+
     // The .exe's icon. The window's own is set in app.slint, but Explorer,
     // the Start menu and a pinned taskbar button read the file's resources,
     // and without one they show Windows' generic program icon. Needs the
@@ -154,4 +156,67 @@ fn main() {
         .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
         .unwrap_or_else(|| "unknown".into());
     println!("cargo:rustc-env=BUILD_RUSTC={version}");
+}
+
+fn bundle_stickers() {
+    use std::{collections::BTreeMap, env, fs, path::PathBuf};
+
+    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("manifest dir"))
+        .join("../../../assets/stickers");
+    let batch = root.join("batch1");
+    let labels_path = batch.join("labels.zh-Hans.tsv");
+    println!("cargo:rerun-if-changed={}", root.display());
+    let labels = fs::read_to_string(labels_path).expect("bundled sticker labels");
+    let chinese: BTreeMap<_, _> = labels
+        .lines()
+        .filter_map(|row| row.split_once('\t'))
+        .collect();
+    let mut table = String::from("const BUNDLED: &[Sticker] = &[\n");
+    for (folder, prefix, group) in [
+        (batch.join("reactions"), "reactions", 0),
+        (batch.join("annotations"), "annotations", 1),
+        (batch.join("illustrations"), "illustrations", 2),
+        (root.join("openmoji"), "openmoji", 0),
+    ] {
+        let mut files: Vec<_> = fs::read_dir(&folder)
+            .unwrap_or_else(|error| panic!("{}: {error}", folder.display()))
+            .map(|entry| entry.expect("sticker file").path())
+            .filter(|path| {
+                matches!(
+                    path.extension().and_then(|ext| ext.to_str()),
+                    Some("png" | "svg")
+                )
+            })
+            .collect();
+        files.sort();
+        for file in files {
+            let filename = file
+                .file_name()
+                .and_then(|name| name.to_str())
+                .expect("sticker filename");
+            let (stem, extension) = filename.rsplit_once('.').expect("sticker extension");
+            let id = format!("{prefix}/{stem}");
+            let label = if prefix == "openmoji" {
+                stem.split('-')
+                    .take_while(|word| {
+                        word.len() < 4
+                            || !word
+                                .bytes()
+                                .all(|byte| byte.is_ascii_digit() || matches!(byte, b'A'..=b'F'))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            } else {
+                stem.replace('-', " ")
+            };
+            let chinese = chinese.get(id.as_str()).copied().unwrap_or("");
+            table.push_str(&format!(
+                "    Sticker {{ id: {id:?}, name: {label:?}, chinese: {chinese:?}, filename: {filename:?}, extension: {extension:?}, group: {group}, bytes: include_bytes!({:?}) }},\n",
+                file.display().to_string()
+            ));
+        }
+    }
+    table.push_str("];\n");
+    let out = PathBuf::from(env::var("OUT_DIR").expect("out dir")).join("bundled_stickers.rs");
+    fs::write(out, table).expect("write bundled stickers");
 }

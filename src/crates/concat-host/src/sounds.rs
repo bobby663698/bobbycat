@@ -528,12 +528,13 @@ mod tests {
     }
 
     #[test]
-    fn every_bundled_sound_matches_its_catalogue_and_can_be_cached_offline() {
+    fn every_bundled_sound_matches_its_catalogue_and_can_be_imported_offline() {
         use sha2::{Digest, Sha256};
 
         let root = scratch("bundled-audio");
         let dirs = AppDirs::under(&root);
         let catalogue = cached_catalogue(&dirs).unwrap();
+        let library_dir = root.join("imported");
         assert_eq!(catalogue.sounds.len(), BUNDLED_AUDIO.len());
         for sound in &catalogue.sounds {
             let (_, bytes) = BUNDLED_AUDIO
@@ -542,14 +543,13 @@ mod tests {
                 .unwrap_or_else(|| panic!("{} is missing", sound.file));
             assert_eq!(bytes.len() as u64, sound.bytes, "{}", sound.file);
             assert_eq!(format!("{:x}", Sha256::digest(bytes)), sound.sha256);
+            let path = fetch_sound(&dirs, sound, &Default::default(), &mut |_, _| {}).unwrap();
+            crate::models::verify(&path, &sound.sha256).unwrap();
+            let imported = prepare(&library_dir, &path)
+                .unwrap_or_else(|error| panic!("could not import {}: {error}", sound.file));
+            assert!(imported.duration > 0.0, "{}", sound.file);
+            assert!(!imported.bars.is_empty(), "{}", sound.file);
         }
-        let sound = catalogue
-            .sounds
-            .iter()
-            .find(|sound| sound.author == "Kenney")
-            .unwrap();
-        let path = fetch_sound(&dirs, sound, &Default::default(), &mut |_, _| {}).unwrap();
-        crate::models::verify(&path, &sound.sha256).unwrap();
         let _ = std::fs::remove_dir_all(root);
     }
 
