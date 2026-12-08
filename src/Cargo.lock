@@ -1244,7 +1244,6 @@ dependencies = [
 name = "concat-autoedit"
 version = "0.2.19"
 dependencies = [
- "concat-plugin",
  "concat-agent",
  "concat-project",
  "serde",
@@ -1305,6 +1304,7 @@ dependencies = [
  "concat-effects",
  "concat-log",
  "concat-media",
+ "concat-plugin",
  "concat-project",
  "concat-render",
  "concat-vision",
