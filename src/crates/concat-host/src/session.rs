@@ -280,6 +280,16 @@ impl Session {
         self.apply_typed(command).map_err(|error| error.to_string())
     }
 
+    /// Previews subtitle cuts with the live editor's ID allocation on a copy.
+    pub fn preview_caption_removal(
+        &self,
+        source: String,
+        track: String,
+        ids: Vec<String>,
+    ) -> Result<(Command, Project), concat_project::CommandError> {
+        self.editor.preview_caption_removal(source, track, ids)
+    }
+
     /// Applies one edit while retaining the engine's typed refusal.
     pub fn apply_typed(
         &mut self,

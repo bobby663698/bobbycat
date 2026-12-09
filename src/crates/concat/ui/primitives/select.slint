@@ -156,6 +156,11 @@ export component Select inherits Rectangle {
         list.show();
     }
 
+    public function take-focus() {
+        fs.focus();
+        root.ring = true;
+    }
+
     fs := FocusScope {
         enabled: root.enabled;
         // :focus-visible — keyboard focus only, see IconButton.

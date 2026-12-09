@@ -17,7 +17,9 @@
 
 use std::path::Path;
 
-use concat_autoedit::{Brief, Offered, Recipe, Session, Stage, Verdict};
+use concat_autoedit::{
+    Brief, Change, ChangeAction, ChangeKind, Offered, Recipe, Session, Stage, Verdict,
+};
 use concat_project::Command;
 use slint::{ModelRc, SharedString, VecModel};
 
@@ -37,6 +39,8 @@ pub enum AiMsg {
     RecipePicked(String),
     /// Ask for one round.
     Ask,
+    /// Probe a model list or the local MCP service.
+    Diagnose(bool),
     /// The round came back, whatever it came to.
     Asked(Box<Session>),
     /// Take the candidate at this index.
@@ -59,6 +63,7 @@ impl std::fmt::Debug for AiMsg {
             Self::PromptEdited(_) => "AiMsg::PromptEdited",
             Self::RecipePicked(_) => "AiMsg::RecipePicked",
             Self::Ask => "AiMsg::Ask",
+            Self::Diagnose(_) => "AiMsg::Diagnose",
             Self::Asked(_) => "AiMsg::Asked",
             Self::Adopt(_) => "AiMsg::Adopt",
             Self::Preview(_) => "AiMsg::Preview",
@@ -70,6 +75,8 @@ impl std::fmt::Debug for AiMsg {
 #[derive(Default)]
 pub struct AiPane {
     open: bool,
+    previewing: bool,
+    restore_preview_focus: bool,
     prompt: String,
     busy: bool,
     session: Option<Session>,
@@ -83,13 +90,20 @@ pub struct AiPane {
     /// stage.
     notice: String,
     adoption_revision: Option<u64>,
+    model_checking: bool,
+    model_status: String,
+    mcp_checking: bool,
+    mcp_status: String,
 }
 
 impl AiPane {
     /// The pane's state, as Slint reads it.
     pub fn data(&self, revision: u64) -> AiData {
         let mut stage = 0;
-        let mut status = if self.adoption_revision.is_none_or(|adopted| adopted == revision) {
+        let mut status = if self
+            .adoption_revision
+            .is_none_or(|adopted| adopted == revision)
+        {
             self.notice.clone()
         } else {
             String::new()
@@ -99,7 +113,18 @@ impl AiPane {
             match session.stage() {
                 Stage::Ready(list) => {
                     stage = 1;
-                    offers = list.iter().map(offer_of).collect();
+                    let expired = self.proposal_revision != Some(revision);
+                    if expired {
+                        status = t("ai.proposalExpired");
+                    }
+                    offers = list
+                        .iter()
+                        .map(|item| {
+                            let mut offer = offer_of(item);
+                            offer.adoptable &= !expired;
+                            offer
+                        })
+                        .collect();
                 }
                 Stage::Blocked(gap) => {
                     stage = 2;
@@ -125,6 +150,8 @@ impl AiPane {
             .collect::<Vec<_>>();
         AiData {
             open: self.open,
+            previewing: self.previewing,
+            restore_preview_focus: self.restore_preview_focus,
             prompt: self.prompt.as_str().into(),
             style: self
                 .recipe
@@ -138,6 +165,10 @@ impl AiPane {
                 .map(|one| SharedString::from(one.name.as_str()))
                 .unwrap_or_default(),
             busy: self.busy,
+            model_checking: self.model_checking,
+            model_status: self.model_status.as_str().into(),
+            mcp_checking: self.mcp_checking,
+            mcp_status: self.mcp_status.as_str().into(),
             stage,
             status: status.as_str().into(),
             offers: ModelRc::new(VecModel::from(offers)),
@@ -148,11 +179,22 @@ impl AiPane {
     pub fn update(&mut self, msg: AiMsg, studio: &mut Studio) {
         match msg {
             AiMsg::Open => {
+                if let Some(source) = studio.source.as_mut().filter(|source| source.return_to_ai) {
+                    source.return_to_ai = false;
+                    studio.close_source();
+                    self.return_from_preview();
+                    return;
+                }
                 self.open = true;
+                self.previewing = false;
+                self.restore_preview_focus = false;
                 self.adoption_revision = None;
                 self.notice.clear();
             }
-            AiMsg::Close => self.open = false,
+            AiMsg::Close => {
+                self.open = false;
+                self.restore_preview_focus = false;
+            }
             AiMsg::PromptEdited(text) => self.prompt = text,
             AiMsg::RecipePicked(name) => {
                 self.recipe = if name.is_empty() {
@@ -162,6 +204,7 @@ impl AiPane {
                 };
             }
             AiMsg::Ask => self.ask(studio),
+            AiMsg::Diagnose(model) => self.diagnose(model),
             AiMsg::Asked(session) => {
                 self.busy = false;
                 self.session = Some(*session);
@@ -238,6 +281,54 @@ impl AiPane {
         );
     }
 
+    fn diagnose(&mut self, model: bool) {
+        if model {
+            if self.model_checking {
+                return;
+            }
+            let Some(endpoint) = active_model() else {
+                self.model_status = t("ai.noEndpoint");
+                return;
+            };
+            self.model_checking = true;
+            crate::host::spawn_long(
+                move || {
+                    let result = concat_agent::diagnose_model(&endpoint);
+                    (endpoint, result)
+                },
+                |studio, _, _, (endpoint, result)| {
+                    studio.ai.model_checking = false;
+                    studio.ai.model_status = if active_model().is_some_and(|current| {
+                        current.base == endpoint.base
+                            && current.model == endpoint.model
+                            && current.flavour == endpoint.flavour
+                            && current.key == endpoint.key
+                            && current.key_env == endpoint.key_env
+                    }) {
+                        model_diagnostic_status(result)
+                    } else {
+                        t("ai.diagnosticChanged")
+                    };
+                },
+            );
+        } else if !self.mcp_checking {
+            self.mcp_checking = true;
+            crate::host::spawn_long(check_local_mcp, |studio, _, _, result| {
+                studio.ai.mcp_checking = false;
+                studio.ai.mcp_status = match result {
+                    Ok(count) => tf("ai.mcpPassed", &[&count]),
+                    Err(key) => t(key),
+                };
+            });
+        }
+    }
+
+    pub(crate) fn return_from_preview(&mut self) {
+        self.previewing = false;
+        self.restore_preview_focus = true;
+        self.open = true;
+    }
+
     fn preview(&mut self, index: usize, studio: &mut Studio) {
         studio.flush_commit();
         if self.proposal_revision != Some(studio.edit_revision()) {
@@ -258,6 +349,11 @@ impl AiPane {
         if let Some(project) = concat_project::from_document(attempt.diff.document())
             && studio.preview_scratch(&project, name)
         {
+            if let Some(source) = studio.source.as_mut() {
+                source.return_to_ai = true;
+            }
+            self.previewing = true;
+            self.restore_preview_focus = false;
             self.open = false;
         } else {
             self.adoption_revision = None;
@@ -305,29 +401,194 @@ impl AiPane {
     }
 }
 
+fn active_model() -> Option<concat_agent::Endpoint> {
+    concat_agent::Config::load()
+        .ok()?
+        .active_endpoint()
+        .cloned()
+}
+
+fn model_diagnostic_status(
+    result: Result<concat_agent::ModelDiagnostic, concat_agent::ModelDiagnosticError>,
+) -> String {
+    use concat_agent::{ModelDiagnostic as Outcome, ModelDiagnosticError as Error};
+    let key = match result {
+        Ok(Outcome::Listed) => "ai.modelListed",
+        Ok(Outcome::NotListed) => "ai.modelNotListed",
+        Err(Error::Http(401 | 403)) => "ai.modelAuth",
+        Err(Error::Http(code)) => return tf("ai.modelHttp", &[&code]),
+        Err(Error::Transport) => "ai.modelTransport",
+        Err(Error::InvalidResponse) => "ai.modelInvalid",
+    };
+    t(key)
+}
+
+fn check_local_mcp() -> Result<usize, &'static str> {
+    use std::io::BufReader;
+    use std::process::{Command, Stdio};
+    use std::time::Duration;
+
+    let init_error = "ai.mcpInitFailed";
+    let mut command = Command::new(std::env::current_exe().map_err(|_| init_error)?);
+    command
+        .args(["--mcp", "headless"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    let mut child = command.spawn().map_err(|_| init_error)?;
+    let input = child.stdin.take().expect("piped stdin");
+    let output = child.stdout.take().expect("piped stdout");
+    let (handshake, initialized) = std::sync::mpsc::channel();
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = send.send(probe_mcp(input, BufReader::new(output), || {
+            let _ = handshake.send(());
+        }));
+    });
+    let timeout = Duration::from_secs(5);
+    let result = if initialized.recv_timeout(timeout).is_ok() {
+        receive
+            .recv_timeout(timeout)
+            .unwrap_or(Err("ai.mcpToolsFailed"))
+    } else {
+        Err(init_error)
+    };
+    let _ = child.kill();
+    let _ = child.wait();
+    result
+}
+
+fn probe_mcp(
+    mut input: impl std::io::Write,
+    mut output: impl std::io::BufRead,
+    initialized: impl FnOnce(),
+) -> Result<usize, &'static str> {
+    let init_error = "ai.mcpInitFailed";
+    let tools_error = "ai.mcpToolsFailed";
+    writeln!(
+        input,
+        "{}",
+        serde_json::json!({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26", "capabilities": {},
+                "clientInfo": { "name": "bobbycat-diagnostic", "version": "1" }
+            }
+        })
+    )
+    .map_err(|_| init_error)?;
+    let mut line = String::new();
+    output.read_line(&mut line).map_err(|_| init_error)?;
+    let reply: serde_json::Value = serde_json::from_str(&line).map_err(|_| init_error)?;
+    if reply["id"] != 1 || !reply["result"]["protocolVersion"].is_string() {
+        return Err(init_error);
+    }
+    initialized();
+    writeln!(
+        input,
+        "{}",
+        serde_json::json!({
+            "jsonrpc": "2.0", "method": "notifications/initialized"
+        })
+    )
+    .map_err(|_| tools_error)?;
+    writeln!(
+        input,
+        "{}",
+        serde_json::json!({
+            "jsonrpc": "2.0", "id": 2, "method": "tools/list"
+        })
+    )
+    .map_err(|_| tools_error)?;
+    line.clear();
+    output.read_line(&mut line).map_err(|_| tools_error)?;
+    let reply: serde_json::Value = serde_json::from_str(&line).map_err(|_| tools_error)?;
+    if reply["id"] != 2 {
+        return Err(tools_error);
+    }
+    reply["result"]["tools"]
+        .as_array()
+        .map(Vec::len)
+        .ok_or(tools_error)
+}
+
 /// One candidate, as the sheet draws it.
 fn offer_of(one: &Offered) -> AiOffer {
-    let (state, changes, adoptable, note) = match &one.verdict {
-        Verdict::Clean(attempt) => {
-            let count = attempt.diff.notes.len();
-            (0, tf("ai.changes", &[&count]), true, String::new())
-        }
-        Verdict::Inert(_) => (1, t("ai.noChange"), false, t("ai.inert")),
-        Verdict::Rejected(rejection) => (2, t("ai.noChange"), false, rejection.why.clone()),
+    let (state, details, note) = match &one.verdict {
+        Verdict::Clean(attempt) => (
+            0,
+            attempt
+                .diff
+                .changes
+                .iter()
+                .map(change_line)
+                .collect::<Vec<_>>(),
+            String::new(),
+        ),
+        Verdict::Inert(_) => (1, Vec::new(), t("ai.inert")),
+        Verdict::Rejected(rejection) => (2, Vec::new(), rejection.why.clone()),
+    };
+    let changes = if details.is_empty() {
+        t("ai.noChange")
+    } else {
+        tf("ai.changes", &[&details.len()])
     };
     AiOffer {
         id: at_most(&one.candidate.id),
         title: at_most(&one.candidate.title),
         rationale: at_most(&one.candidate.rationale),
         changes: changes.into(),
-        details: match &one.verdict {
-            Verdict::Clean(attempt) => attempt.diff.notes.join("\n").into(),
-            _ => SharedString::default(),
-        },
+        details: ModelRc::new(VecModel::from(details)),
         state,
         note: at_most(&note),
-        adoptable,
+        adoptable: state == 0,
     }
+}
+
+fn change_line(change: &Change) -> SharedString {
+    let action = t(match change.action {
+        ChangeAction::Added => "ai.changeAdded",
+        ChangeAction::Removed => "ai.changeRemoved",
+        ChangeAction::Modified => "ai.changeModified",
+    });
+    let kind = t(match change.kind {
+        ChangeKind::Clip => "ai.changeClip",
+        ChangeKind::Media => "ai.changeMedia",
+        ChangeKind::Track => "ai.changeTrack",
+        ChangeKind::Timeline => "ai.changeTimeline",
+    });
+    let object = change.after.as_ref().or(change.before.as_ref());
+    let name = object
+        .and_then(|item| item.get("name"))
+        .and_then(serde_json::Value::as_str)
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or(&change.id);
+    let mut line = tf("ai.changeRow", &[&action, &kind, &at_most(name)]);
+    match (
+        track_id(change.before.as_ref()),
+        track_id(change.after.as_ref()),
+    ) {
+        (Some(before), Some(after)) if before != after => {
+            line.push_str(&tf("ai.changeTrackMove", &[&before, &after]));
+        }
+        (Some(track), _) | (_, Some(track)) => {
+            line.push_str(&tf("ai.changeTrackContext", &[&track]));
+        }
+        _ => {}
+    }
+    if let Some(timeline) = &change.timeline_id {
+        line.push_str(&tf("ai.changeTimelineContext", &[timeline]));
+    }
+    line.into()
+}
+
+fn track_id(object: Option<&serde_json::Value>) -> Option<&str> {
+    object?.get("trackId")?.as_str()
 }
 
 /// A string Slint can hold, cut if it is absurdly long rather than refused.
@@ -337,7 +598,61 @@ fn at_most(text: &str) -> SharedString {
 
 #[cfg(test)]
 mod tests {
-    use super::AiPane;
+    use super::{AiPane, change_line};
+    use concat_autoedit::{Change, ChangeAction, ChangeKind};
+
+    #[test]
+    fn mcp_probe_distinguishes_initialization_and_tool_list_results() {
+        use super::probe_mcp;
+        let init = r#"{"id":1,"result":{"protocolVersion":"2025-03-26"}}"#;
+        let tools = r#"{"id":2,"result":{"tools":[]}}"#;
+        assert_eq!(
+            probe_mcp(Vec::new(), &b""[..], || {}),
+            Err("ai.mcpInitFailed")
+        );
+        assert_eq!(
+            probe_mcp(Vec::new(), init.as_bytes(), || {}),
+            Err("ai.mcpToolsFailed")
+        );
+        let replies = format!("{init}\n{tools}\n");
+        let mut requests = Vec::new();
+        assert_eq!(probe_mcp(&mut requests, replies.as_bytes(), || {}), Ok(0));
+        let methods: Vec<_> = String::from_utf8(requests)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap()["method"].clone())
+            .collect();
+        assert_eq!(
+            methods,
+            ["initialize", "notifications/initialized", "tools/list"]
+        );
+    }
+
+    #[test]
+    fn change_row_shows_the_object_and_both_tracks_on_a_move() {
+        let change = Change {
+            action: ChangeAction::Modified,
+            kind: ChangeKind::Clip,
+            timeline_id: Some("timeline-test".into()),
+            id: "clip-test".into(),
+            before: Some(serde_json::json!({"trackId": "track-before"})),
+            after: Some(serde_json::json!({"trackId": "track-after"})),
+            timeline_order: None,
+        };
+        let line = change_line(&change);
+        let action = crate::i18n::t("ai.changeModified");
+        let kind = crate::i18n::t("ai.changeClip");
+        for expected in [
+            action.as_str(),
+            kind.as_str(),
+            "clip-test",
+            "track-before",
+            "track-after",
+            "timeline-test",
+        ] {
+            assert!(line.as_str().contains(expected), "{line}");
+        }
+    }
 
     #[test]
     fn undo_revision_hides_adoption_notice() {

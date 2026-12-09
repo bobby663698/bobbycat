@@ -113,6 +113,16 @@ export component PaneScroll inherits Rectangle {
 
     clip: true;
 
+    // The focus target is measured in window coordinates, like this viewport.
+    public function reveal(y: length, h: length) {
+        let top = y - root.absolute-position.y;
+        if (top < 0px) {
+            root.offset = root.at - top;
+        } else if (top + h > root.height) {
+            root.offset = root.at + root.height - top - h;
+        }
+    }
+
     wheel := TouchArea {
         // A scroll the inner controls do not handle bubbles up to here; this
         // is an ancestor of the content, not a sibling, which is what makes

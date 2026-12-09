@@ -16,6 +16,9 @@
 //! The sheet also reads a SubRip file in as captions, with the same look,
 //! and writes the timeline's captions out as one.
 
+#[path = "caption_bilingual.rs"]
+mod workbench_bilingual;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -25,6 +28,7 @@ use concat_project::model::{ClipKind, TextStyle};
 use concat_project::srt;
 use concat_speech::JobStage;
 use concat_speech::transcribe::Segment;
+use slint::ComponentHandle;
 
 use crate::host::{on_ui_in_project, spawn_long_in_project};
 use crate::i18n::{t, tf};
@@ -51,6 +55,27 @@ pub enum CaptionsMsg {
     Open,
     /// A clip's menu: the sheet on that clip's voice.
     OpenOnClip(String),
+    WorkbenchTrack(i32),
+    Assist(String, crate::caption_assist::Action),
+    BilingualConfirm(String, String),
+    BilingualSave(String, String),
+    BilingualVisibility(i32),
+    BilingualStack,
+    BilingualExport(bool),
+    WorkbenchLocate(String),
+    WorkbenchEdit(String, String),
+    WorkbenchCheck(String, bool),
+    WorkbenchPreviewCut,
+    WorkbenchApplyCut,
+    WorkbenchStyle(bool, i32),
+    WorkbenchSaveLook(String),
+    WorkbenchStyleOverride(bool),
+    WorkbenchFind(String, String),
+    WorkbenchTerms(String),
+    WorkbenchPunctuation,
+    WorkbenchConfirm(String, bool),
+    WorkbenchReplace,
+    WorkbenchResetReplace,
     Close,
     /// The library's Captions page came into view, or left it: a desk's
     /// home for what the phone's sheet shows.
@@ -148,6 +173,18 @@ pub struct CaptionsPane {
     timings: Timings,
     /// What the style picker's search holds.
     pub style_query: String,
+    workbench_track: Option<((String, String), String)>,
+    cut_revision: Option<((String, String), u64)>,
+    cut_ids: Vec<String>,
+    cut_previewed: bool,
+    correction: Option<CaptionCorrection>,
+}
+
+struct CaptionCorrection {
+    scope: (String, String),
+    track: String,
+    revision: u64,
+    rows: Vec<crate::ui::CaptionCorrectionRow>,
 }
 
 impl CaptionsPane {
@@ -155,6 +192,53 @@ impl CaptionsPane {
     /// this runs the studio's copy of the pane is a blank it must not read.
     pub fn update(&mut self, msg: CaptionsMsg, studio: &mut Studio) {
         match msg {
+            CaptionsMsg::WorkbenchTrack(index) => {
+                self.cut_ids.clear();
+                self.cut_previewed = false;
+                self.correction = None;
+                self.pick_workbench_track(studio, index);
+            }
+            CaptionsMsg::Assist(id, action) => {
+                let track = self.workbench_track(studio).map(str::to_owned);
+                let result = crate::caption_assist::apply(studio, track.as_deref(), &id, action);
+                crate::host::Shell::with(|_, app| {
+                    app.global::<crate::ui::CaptionAssist>()
+                        .set_feedback(result.err().map(t).unwrap_or_default().into());
+                });
+            }
+            CaptionsMsg::BilingualConfirm(source, translation) => {
+                self.confirm_bilingual(studio, source, translation);
+            }
+            CaptionsMsg::BilingualSave(id, words) => self.save_bilingual(studio, &id, words),
+            CaptionsMsg::BilingualVisibility(mode) => self.bilingual_visibility(studio, mode),
+            CaptionsMsg::BilingualStack => self.stack_bilingual(studio),
+            CaptionsMsg::BilingualExport(translation) => self.export_bilingual(studio, translation),
+            CaptionsMsg::WorkbenchCheck(id, checked) => self.check_cut(studio, id, checked),
+            CaptionsMsg::WorkbenchPreviewCut => self.cut_sentences(studio, false),
+            CaptionsMsg::WorkbenchApplyCut => self.cut_sentences(studio, true),
+            CaptionsMsg::WorkbenchFind(needle, replacement) => {
+                self.find_corrections(studio, &needle, &replacement)
+            }
+            CaptionsMsg::WorkbenchConfirm(id, confirmed) => {
+                if let Some(correction) = self.correction.as_mut()
+                    && let Some(row) = correction.rows.iter_mut().find(|row| row.id == id.as_str())
+                {
+                    row.confirmed = confirmed;
+                }
+            }
+            CaptionsMsg::WorkbenchTerms(table) => self.find_term_corrections(studio, &table),
+            CaptionsMsg::WorkbenchPunctuation => {
+                self.preview_corrections(studio, chinese_punctuation)
+            }
+            CaptionsMsg::WorkbenchReplace => self.apply_corrections(studio),
+            CaptionsMsg::WorkbenchStyleOverride(value) => self.set_style_override(studio, value),
+            CaptionsMsg::WorkbenchResetReplace => self.correction = None,
+            CaptionsMsg::WorkbenchSaveLook(name) => self.save_workbench_look(studio, &name),
+            CaptionsMsg::WorkbenchStyle(checked, position) => {
+                self.apply_workbench_style(studio, checked, position)
+            }
+            CaptionsMsg::WorkbenchLocate(id) => self.locate_workbench_row(studio, &id),
+            CaptionsMsg::WorkbenchEdit(id, text) => self.edit_workbench_row(studio, &id, &text),
             // A run in progress is shown as it is, however the panel is
             // asked for again: closing it never stopped the run.
             CaptionsMsg::Open | CaptionsMsg::OpenOnClip(_) if self.running => {
@@ -701,6 +785,576 @@ impl CaptionsPane {
             .collect()
     }
 
+    fn workbench_scope(studio: &Studio) -> Option<(String, String)> {
+        let session = studio.session.as_ref()?;
+        Some((session.path().to_owned(), studio.timeline().id.clone()))
+    }
+
+    fn workbench_tracks(studio: &Studio) -> Vec<&concat_project::model::Track> {
+        studio
+            .timeline()
+            .tracks
+            .iter()
+            .filter(|track| {
+                studio
+                    .timeline()
+                    .clips
+                    .iter()
+                    .any(|clip| clip.track_id == track.id && clip.kind == ClipKind::Text)
+            })
+            .collect()
+    }
+
+    fn workbench_track<'a>(&'a self, studio: &Studio) -> Option<&'a str> {
+        let (scope, track) = self.workbench_track.as_ref()?;
+        (Some(scope) == Self::workbench_scope(studio).as_ref()).then_some(track.as_str())
+    }
+
+    fn workbench_row<'a>(
+        &self,
+        studio: &'a Studio,
+        id: &str,
+    ) -> Option<&'a concat_project::model::Clip> {
+        let track = self.workbench_track(studio)?;
+        studio
+            .clip(id)
+            .filter(|clip| clip.track_id == track && clip.kind == ClipKind::Text)
+    }
+
+    fn pick_workbench_track(&mut self, studio: &Studio, index: i32) {
+        self.workbench_track = Self::workbench_scope(studio).and_then(|scope| {
+            let track = Self::workbench_tracks(studio)
+                .get(usize::try_from(index).ok()?)?
+                .id
+                .clone();
+            Some((scope, track))
+        });
+    }
+
+    fn locate_workbench_row(&self, studio: &mut Studio, id: &str) {
+        let Some(start) = self.workbench_row(studio, id).map(|clip| clip.start) else {
+            return;
+        };
+        studio.flush_commit();
+        studio.end_audition();
+        studio.transition_selected = None;
+        studio.selection = vec![id.to_owned()];
+        studio.seek(start as f32);
+    }
+
+    fn edit_workbench_row(&self, studio: &mut Studio, id: &str, text: &str) {
+        if !self
+            .workbench_row(studio, id)
+            .is_some_and(|clip| !studio.locked(&clip.track_id))
+        {
+            return;
+        }
+        if studio.sole_selection().as_deref() == Some(id) {
+            studio.flush_commit();
+            studio.clip_set_words(text, -1);
+            studio.flush_commit_as_command();
+        }
+    }
+
+    fn find_corrections(&mut self, studio: &mut Studio, needle: &str, replacement: &str) {
+        if !needle.is_empty() {
+            self.preview_corrections(studio, |words| words.replace(needle, replacement));
+        }
+    }
+
+    fn find_term_corrections(&mut self, studio: &mut Studio, table: &str) {
+        let mut terms = Vec::new();
+        for line in table.lines().map(str::trim).filter(|line| !line.is_empty()) {
+            let Some((variant, canonical)) = line.split_once('→') else {
+                self.correction = None;
+                studio.notify(&t("captions.termInvalid"), true);
+                return;
+            };
+            let (variant, canonical) = (variant.trim(), canonical.trim());
+            if variant.is_empty()
+                || canonical.is_empty()
+                || terms.iter().any(|(old, _)| *old == variant)
+            {
+                self.correction = None;
+                studio.notify(&t("captions.termInvalid"), true);
+                return;
+            }
+            terms.push((variant, canonical));
+        }
+        terms.sort_by_key(|(variant, _)| std::cmp::Reverse(variant.len()));
+        if !terms.is_empty() {
+            self.preview_corrections(studio, |words| replace_caption_terms(words, &terms));
+        }
+    }
+
+    fn preview_corrections(&mut self, studio: &mut Studio, transform: impl Fn(&str) -> String) {
+        studio.flush_commit();
+        self.correction = None;
+        let Some(track) = self.workbench_track(studio) else {
+            return;
+        };
+        let Some(scope) = Self::workbench_scope(studio) else {
+            return;
+        };
+        if studio.locked(track) {
+            return;
+        }
+        let mut rows: Vec<_> = studio
+            .timeline()
+            .clips
+            .iter()
+            .filter_map(|clip| {
+                if clip.track_id != track || clip.kind != ClipKind::Text {
+                    return None;
+                }
+                let words = &clip.text.as_ref()?.content;
+                let revised = transform(words);
+                (revised != *words).then(|| {
+                    (
+                        clip.start,
+                        crate::ui::CaptionCorrectionRow {
+                            id: clip.id.as_str().into(),
+                            time: crate::format::frames_timecode(
+                                clip.start as f32,
+                                studio.frame_rate(),
+                            )
+                            .into(),
+                            original: words.as_str().into(),
+                            revised: revised.into(),
+                            confirmed: false,
+                        },
+                    )
+                })
+            })
+            .collect();
+        rows.sort_by(|a, b| {
+            a.0.total_cmp(&b.0)
+                .then_with(|| a.1.id.as_str().cmp(b.1.id.as_str()))
+        });
+        self.correction = Some(CaptionCorrection {
+            scope,
+            track: track.to_owned(),
+            revision: studio.edit_revision(),
+            rows: rows.into_iter().map(|(_, row)| row).collect(),
+        });
+    }
+
+    fn current_correction(&self, studio: &Studio) -> Option<&CaptionCorrection> {
+        self.correction.as_ref().filter(|draft| {
+            Self::workbench_scope(studio).as_ref() == Some(&draft.scope)
+                && self.workbench_track(studio) == Some(draft.track.as_str())
+                && studio.edit_revision() == draft.revision
+                && !studio.locked(&draft.track)
+        })
+    }
+
+    fn apply_corrections(&mut self, studio: &mut Studio) {
+        studio.flush_commit();
+        let Some(draft) = self.current_correction(studio) else {
+            self.correction = None;
+            studio.notify(&t("captions.correctionExpired"), true);
+            return;
+        };
+        let commands: Vec<_> = draft
+            .rows
+            .iter()
+            .filter(|row| row.confirmed)
+            .filter_map(|row| {
+                let mut text = self.workbench_row(studio, row.id.as_str())?.text.clone()?;
+                text.set_content(row.revised.to_string(), None);
+                Some(Command::UpdateClip {
+                    clip_id: row.id.to_string(),
+                    patch: concat_project::commands::ClipPatch {
+                        text: Some(Some(text)),
+                        ..Default::default()
+                    },
+                })
+            })
+            .collect();
+        if !commands.is_empty() {
+            studio.apply(Command::Batch { commands });
+            self.correction = None;
+        }
+    }
+
+    fn set_style_override(&self, studio: &mut Studio, value: bool) {
+        studio.flush_commit();
+        let Some(clip) = studio
+            .sole_selection()
+            .and_then(|id| self.workbench_row(studio, &id))
+        else {
+            return;
+        };
+        if !studio.locked(&clip.track_id) && clip.text.is_some() {
+            studio.apply(Command::UpdateClip {
+                clip_id: clip.id.clone(),
+                patch: concat_project::commands::ClipPatch {
+                    caption_style_override: Some(value),
+                    ..Default::default()
+                },
+            });
+        }
+    }
+
+    fn save_workbench_look(&mut self, studio: &mut Studio, name: &str) {
+        studio.flush_commit();
+        let Some(clip) = studio
+            .sole_selection()
+            .and_then(|id| self.workbench_row(studio, &id))
+        else {
+            return;
+        };
+        let Some(style) = clip
+            .text
+            .as_ref()
+            .filter(|_| !studio.locked(&clip.track_id))
+        else {
+            return;
+        };
+        let name = name.trim();
+        let key = name.to_lowercase();
+        if studio
+            .text_presets
+            .iter()
+            .any(|preset| preset.name.to_lowercase() == key)
+        {
+            studio.notify(&t("captions.lookNameTaken"), true);
+            return;
+        }
+        match crate::presets::save_caption_look(&studio.host.dirs, name, style, clip.offset_y) {
+            Ok(id) => {
+                studio.text_presets = crate::presets::all(&studio.host.dirs);
+                studio.prefs.caption_style = Some(id);
+                studio.prefs.save(&studio.host.dirs);
+                self.style_query.clear();
+                studio.notify(&tf("captions.lookSaved", &[&name]), false);
+            }
+            Err(error) => {
+                use std::io::ErrorKind;
+                let message = match error.kind() {
+                    ErrorKind::AlreadyExists => t("captions.lookNameTaken"),
+                    ErrorKind::InvalidInput => t("captions.lookNameInvalid"),
+                    ErrorKind::InvalidData => t("captions.lookStyleInvalid"),
+                    _ => tf("captions.lookSaveFailed", &[&error]),
+                };
+                studio.notify(&message, true);
+            }
+        }
+    }
+
+    fn apply_workbench_style(&self, studio: &mut Studio, checked_only: bool, position: i32) {
+        studio.flush_commit();
+        let Some(track) = self.workbench_track(studio) else {
+            return;
+        };
+        let Some(reference) = studio
+            .sole_selection()
+            .and_then(|id| self.workbench_row(studio, &id))
+        else {
+            return;
+        };
+        let Some(reference_style) = reference.text.as_ref() else {
+            return;
+        };
+        if studio.locked(track) || (checked_only && !self.cut_is_current(studio)) {
+            return;
+        }
+
+        let Some(preset) = studio
+            .text_presets
+            .iter()
+            .find(|preset| preset.id == caption_style_id(studio))
+        else {
+            return;
+        };
+        let mut commands = Vec::new();
+        let mut font_changed = false;
+        for clip in &studio.timeline().clips {
+            if clip.track_id != track
+                || clip.kind != ClipKind::Text
+                || (checked_only && !self.cut_ids.contains(&clip.id))
+            {
+                continue;
+            }
+            let Some(text) = clip.text.as_ref() else {
+                continue;
+            };
+            let choice = caption_style_override(clip);
+            if choice == Some(true) {
+                continue;
+            }
+            let follow_all = choice == Some(false);
+            let mut styled = text.clone();
+            // A value different from the reference is a per-sentence override.
+            macro_rules! follow {
+                ($($field:ident),+ $(,)?) => {
+                    $(if follow_all || text.$field == reference_style.$field {
+                        styled.$field = preset.style.$field.clone();
+                    })+
+                };
+            }
+            follow!(
+                font_family,
+                font_size,
+                stroke_width,
+                stroke_color,
+                background,
+                line_height
+            );
+            if styled != *text {
+                font_changed |= styled.font_family != text.font_family;
+                commands.push(Command::UpdateClip {
+                    clip_id: clip.id.clone(),
+                    patch: concat_project::commands::ClipPatch {
+                        text: Some(Some(styled)),
+                        ..Default::default()
+                    },
+                });
+                commands.push(Command::UpdateClip {
+                    clip_id: clip.id.clone(),
+                    patch: concat_project::commands::ClipPatch {
+                        name: Some(clip.name.clone()),
+                        ..Default::default()
+                    },
+                });
+            }
+            if let Some(y) = usize::try_from(position)
+                .ok()
+                .and_then(|index| CAPTION_OFFSETS.get(index).copied())
+                .or(preset.offset_y)
+                && (follow_all || clip.offset_y == reference.offset_y)
+                && clip.offset_y != y
+                && clip.keys.is_empty()
+            {
+                commands.push(Command::SetClipTransform {
+                    clip_id: clip.id.clone(),
+                    offset_x: None,
+                    offset_y: Some(y),
+                    scale: None,
+                    rotation: None,
+                    stretch_x: None,
+                    stretch_y: None,
+                });
+            }
+        }
+        if commands.is_empty() {
+            studio.notify(&t("captions.styleNoChange"), false);
+            return;
+        }
+        let family = preset.style.font_family.trim().trim_matches('"');
+        let font = crate::presets::install_font(&studio.host.dirs, preset).or_else(|| {
+            if !font_changed
+                || studio
+                    .project()
+                    .fonts
+                    .iter()
+                    .any(|font| font.family == family)
+            {
+                return None;
+            }
+            studio
+                .installed_fonts
+                .iter()
+                .find(|(held, _)| held == family)
+                .cloned()
+        });
+        if let Some((family, path)) = font {
+            commands.insert(0, Command::AddFont { family, path });
+        }
+        studio.apply(Command::Batch { commands });
+    }
+
+    fn cut_is_current(&self, studio: &Studio) -> bool {
+        Self::workbench_scope(studio)
+            .map(|scope| (scope, studio.edit_revision()))
+            .is_some_and(|key| self.cut_revision.as_ref() == Some(&key))
+    }
+
+    fn check_cut(&mut self, studio: &Studio, id: String, checked: bool) {
+        if !self
+            .workbench_row(studio, &id)
+            .is_some_and(|clip| !studio.locked(&clip.track_id))
+        {
+            return;
+        }
+        if !self.cut_is_current(studio) {
+            self.cut_ids.clear();
+            self.cut_revision =
+                Self::workbench_scope(studio).map(|scope| (scope, studio.edit_revision()));
+        }
+        self.cut_ids.retain(|old| old != &id);
+        if checked {
+            self.cut_ids.push(id);
+        }
+        self.cut_previewed = false;
+    }
+
+    fn try_cut(
+        &self,
+        studio: &Studio,
+    ) -> Result<(Command, concat_project::model::Project), String> {
+        let invalid = || t("captions.cutUnavailable");
+        let track = self.workbench_track(studio).ok_or_else(invalid)?;
+        let timeline = studio.timeline();
+        let mut sources = timeline.clips.iter().filter(|clip| {
+            clip.kind == ClipKind::Video
+                && Some(clip.track_id.as_str()) == timeline.background_lane()
+                && !self.cut_ids.is_empty()
+                && self.cut_ids.iter().all(|id| {
+                    self.workbench_row(studio, id).is_some_and(|row| {
+                        row.start >= clip.start
+                            && row.start + row.duration <= clip.start + clip.duration
+                    })
+                })
+        });
+        let source = sources.next().ok_or_else(invalid)?;
+        if sources.next().is_some() {
+            return Err(invalid());
+        }
+        let (command, project) = studio
+            .session
+            .as_ref()
+            .ok_or_else(invalid)?
+            .preview_caption_removal(source.id.clone(), track.to_owned(), self.cut_ids.clone())
+            .map_err(|error| error.to_string())?;
+        let locked = timeline.tracks.iter().any(|track| {
+            studio.locked(&track.id)
+                && !timeline
+                    .clips
+                    .iter()
+                    .filter(|clip| clip.track_id == track.id)
+                    .eq(project
+                        .active()
+                        .clips
+                        .iter()
+                        .filter(|clip| clip.track_id == track.id))
+        });
+        if locked {
+            return Err(t("captions.cutLocked"));
+        }
+        Ok((command, project))
+    }
+
+    fn cut_sentences(&mut self, studio: &mut Studio, apply: bool) {
+        studio.flush_commit();
+        if !self.cut_is_current(studio) || (apply && !self.cut_previewed) {
+            self.cut_previewed = false;
+            studio.notify(&t("ai.proposalExpired"), true);
+            return;
+        }
+        self.cut_previewed = false;
+        match self.try_cut(studio) {
+            Ok((command, _)) if apply => {
+                studio.close_source();
+                studio.apply(command);
+            }
+            Ok((_, project)) => {
+                self.cut_previewed = studio.preview_scratch(&project, t("captions.cutPreview"));
+                if !self.cut_previewed {
+                    studio.notify(&t("ai.previewUnavailable"), true);
+                }
+            }
+            Err(message) => studio.notify(&message, true),
+        }
+    }
+
+    pub fn publish_workbench(
+        &self,
+        studio: &Studio,
+        global: crate::ui::CaptionWorkbench<'_>,
+        assist: crate::ui::CaptionAssist<'_>,
+    ) {
+        use slint::{Model, VecModel};
+
+        if !self.shown || studio.session.is_none() {
+            return;
+        }
+        self.publish_bilingual(studio, &global);
+        let tracks = Self::workbench_tracks(studio);
+        let track_id = self.workbench_track(studio);
+        crate::caption_assist::publish(studio, track_id, assist);
+        let names: Vec<slint::SharedString> = tracks
+            .iter()
+            .map(|track| track.id.as_str().into())
+            .collect();
+        if !global.get_tracks().iter().eq(names.iter().cloned()) {
+            global.set_tracks(std::rc::Rc::new(VecModel::from(names)).into());
+        }
+        let index = tracks
+            .iter()
+            .position(|track| Some(track.id.as_str()) == track_id)
+            .map_or(-1, |index| index as i32);
+        if global.get_track() != index {
+            global.set_track(index);
+        }
+
+        let mut clips: Vec<_> = studio
+            .timeline()
+            .clips
+            .iter()
+            .filter(|clip| Some(clip.track_id.as_str()) == track_id && clip.kind == ClipKind::Text)
+            .collect();
+        clips.sort_by(|a, b| a.start.total_cmp(&b.start).then_with(|| a.id.cmp(&b.id)));
+        let correction = self.current_correction(studio);
+        let correction_rows = correction.map_or(&[][..], |draft| draft.rows.as_slice());
+        if !global
+            .get_corrections()
+            .iter()
+            .eq(correction_rows.iter().cloned())
+        {
+            global
+                .set_corrections(std::rc::Rc::new(VecModel::from(correction_rows.to_vec())).into());
+        }
+        global.set_correction_empty(correction.is_some_and(|draft| draft.rows.is_empty()));
+        global.set_can_correct(track_id.is_some_and(|track| !studio.locked(track)));
+        global.set_can_replace(correction_rows.iter().any(|row| row.confirmed));
+        let cut_current = self.cut_is_current(studio);
+        global.set_can_preview(cut_current && !self.cut_ids.is_empty());
+        global.set_can_apply(cut_current && self.cut_previewed);
+        let rows: Vec<_> = clips
+            .into_iter()
+            .map(|clip| crate::ui::CaptionWorkbenchRow {
+                id: clip.id.as_str().into(),
+                checked: cut_current && self.cut_ids.contains(&clip.id),
+                checkable: !studio.locked(&clip.track_id),
+                time: crate::format::frames_timecode(clip.start as f32, studio.frame_rate()).into(),
+                content: clip
+                    .text
+                    .as_ref()
+                    .map_or("", |text| text.content.as_str())
+                    .into(),
+            })
+            .collect();
+        if !global.get_rows().iter().eq(rows.iter().cloned()) {
+            global.set_rows(std::rc::Rc::new(VecModel::from(rows)).into());
+        }
+
+        let selected = studio
+            .sole_selection()
+            .and_then(|id| self.workbench_row(studio, &id));
+        let id = selected.map_or("", |clip| clip.id.as_str());
+        let words = selected
+            .and_then(|clip| clip.text.as_ref())
+            .map_or("", |text| text.content.as_str());
+        if global.get_selected() != id {
+            global.set_selected(id.into());
+        }
+        if global.get_words() != words {
+            global.set_words(words.into());
+        }
+        let editable = selected.is_some_and(|clip| !studio.locked(&clip.track_id));
+        global.set_can_style(editable && selected.is_some_and(|clip| clip.text.is_some()));
+        let choice = selected.and_then(caption_style_override);
+        global.set_style_mode(match choice {
+            Some(true) => 1,
+            Some(false) => 2,
+            None => 0,
+        });
+        if global.get_editable() != editable {
+            global.set_editable(editable);
+        }
+    }
+
     /// The sheet as Slint shows it.
     pub fn data(&self, studio: &Studio) -> CaptionsSheetData {
         let sources = if self.open || self.shown {
@@ -948,6 +1602,7 @@ fn caption_clip(
             max_height: 0.0,
             // Runs are some words' looks, and these are other words.
             runs: Vec::new(),
+            highlight: None,
             ..base.clone()
         },
         None => TextStyle {
@@ -966,6 +1621,57 @@ fn caption_clip(
         duration: Some(duration),
         offset_y: Some(offset_y),
     }
+}
+
+fn caption_style_override(clip: &concat_project::model::Clip) -> Option<bool> {
+    clip.extra
+        .get(concat_project::commands::CAPTION_STYLE_OVERRIDE_KEY)
+        .and_then(|value| value.as_bool())
+}
+
+fn replace_caption_terms(mut words: &str, terms: &[(&str, &str)]) -> String {
+    let mut revised = String::with_capacity(words.len());
+    while let Some(first) = words.chars().next() {
+        if let Some((suffix, canonical)) = terms.iter().find_map(|(variant, canonical)| {
+            words
+                .strip_prefix(*variant)
+                .map(|suffix| (suffix, *canonical))
+        }) {
+            revised.push_str(canonical);
+            words = suffix;
+        } else {
+            revised.push(first);
+            words = &words[first.len_utf8()..];
+        }
+    }
+    revised
+}
+
+fn chinese_punctuation(words: &str) -> String {
+    fn han(ch: char) -> bool {
+        matches!(ch, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{20000}'..='\u{323af}')
+    }
+
+    let mut chars = words.chars().peekable();
+    let mut previous = None;
+    let mut revised = String::with_capacity(words.len());
+    while let Some(ch) = chars.next() {
+        let next = chars.peek().copied();
+        let adjacent = previous.is_some_and(han) || next.is_some_and(han);
+        let between_han_and_break =
+            previous.is_some_and(han) && next.is_none_or(|next| next.is_whitespace() || han(next));
+        revised.push(match ch {
+            ',' if adjacent => '，',
+            ';' if adjacent => '；',
+            ':' if adjacent => '：',
+            '?' if adjacent => '？',
+            '!' if adjacent => '！',
+            '.' if between_han_and_break => '。',
+            _ => ch,
+        });
+        previous = Some(ch);
+    }
+    revised
 }
 
 /// The look captions are set in, before their own size and place: the

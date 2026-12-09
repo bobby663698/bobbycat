@@ -39,6 +39,7 @@ mod fonts;
 mod format;
 mod gpu;
 mod grading;
+mod caption_assist;
 mod host;
 mod i18n;
 /// The iPhone's pickers and its way to Photos; see the module.
@@ -1701,6 +1702,88 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             state.prefs.caption_style = Some(id.to_string());
             state.prefs.save(&state.host.dirs);
         }));
+    let assist = app.global::<crate::ui::CaptionAssist>();
+    assist.on_estimate(on_window!(|state, id: SharedString| {
+        state.handle(Msg::Captions(CaptionsMsg::Assist(
+            id.to_string(), crate::caption_assist::Action::Estimate,
+        )));
+    }));
+    assist.on_toggle(on_window!(|state, id: SharedString| {
+        state.handle(Msg::Captions(CaptionsMsg::Assist(
+            id.to_string(), crate::caption_assist::Action::Toggle,
+        )));
+    }));
+    assist.on_retime(on_window!(|state, id: SharedString, index: i32, start: SharedString, end: SharedString| {
+        state.handle(Msg::Captions(CaptionsMsg::Assist(
+            id.to_string(), crate::caption_assist::Action::Retime {
+                index, start: start.to_string(), end: end.to_string(),
+            },
+        )));
+    }));
+    let caption_workbench = app.global::<crate::ui::CaptionWorkbench>();
+    caption_workbench.on_bilingual_confirm(on_window!(|state, source: SharedString, translation: SharedString| {
+        state.handle(Msg::Captions(CaptionsMsg::BilingualConfirm(source.to_string(), translation.to_string())));
+    }));
+    caption_workbench.on_bilingual_save(on_window!(|state, id: SharedString, words: SharedString| {
+        state.handle(Msg::Captions(CaptionsMsg::BilingualSave(id.to_string(), words.to_string())));
+    }));
+    caption_workbench.on_bilingual_visibility(on_window!(|state, mode: i32| {
+        state.handle(Msg::Captions(CaptionsMsg::BilingualVisibility(mode)));
+    }));
+    caption_workbench.on_bilingual_stack(on_window!(|state| {
+        state.handle(Msg::Captions(CaptionsMsg::BilingualStack));
+    }));
+    caption_workbench.on_bilingual_export(on_window!(|state, translation: bool| {
+        state.handle(Msg::Captions(CaptionsMsg::BilingualExport(translation)));
+    }));
+    caption_workbench.on_track_picked(on_window!(|state, index: i32| {
+        state.handle(Msg::Captions(CaptionsMsg::WorkbenchTrack(index)));
+    }));
+    caption_workbench.on_row_picked(on_window!(|state, id: SharedString| {
+        state.handle(Msg::Captions(CaptionsMsg::WorkbenchLocate(id.to_string())));
+    }));
+    caption_workbench.on_correction_terms(on_window!(|state, table: SharedString| {
+        state.handle(Msg::Captions(CaptionsMsg::WorkbenchTerms(table.to_string())));
+    }));
+    caption_workbench.on_correction_punctuation(on_window!(|state| {
+        state.handle(Msg::Captions(CaptionsMsg::WorkbenchPunctuation));
+    }));
+    caption_workbench.on_save_look(on_window!(|state, name: SharedString| {
+        state.handle(Msg::Captions(CaptionsMsg::WorkbenchSaveLook(name.to_string())));
+    }));
+    caption_workbench.on_style_override(on_window!(|state, value: bool| {
+        state.handle(Msg::Captions(CaptionsMsg::WorkbenchStyleOverride(value)));
+    }));
+    caption_workbench.on_correction_reset(on_window!(|state| {
+        state.handle(Msg::Captions(CaptionsMsg::WorkbenchResetReplace));
+    }));
+    caption_workbench.on_correction_find(on_window!(|state, needle: SharedString, replacement: SharedString| {
+        state.handle(Msg::Captions(CaptionsMsg::WorkbenchFind(needle.to_string(), replacement.to_string())));
+    }));
+    caption_workbench.on_correction_confirm(on_window!(|state, id: SharedString, confirmed: bool| {
+        state.handle(Msg::Captions(CaptionsMsg::WorkbenchConfirm(id.to_string(), confirmed)));
+    }));
+    caption_workbench.on_correction_apply(on_window!(|state| {
+        state.handle(Msg::Captions(CaptionsMsg::WorkbenchReplace));
+    }));
+    caption_workbench.on_style_apply(on_window!(|state, checked: bool, position: i32| {
+        state.handle(Msg::Captions(CaptionsMsg::WorkbenchStyle(checked, position)));
+    }));
+    caption_workbench.on_cut_checked(on_window!(|state, id: SharedString, checked: bool| {
+        state.handle(Msg::Captions(CaptionsMsg::WorkbenchCheck(
+            id.to_string(),
+            checked,
+        )));
+    }));
+    caption_workbench.on_cut_preview(on_window!(|state| {
+        state.handle(Msg::Captions(CaptionsMsg::WorkbenchPreviewCut));
+    }));
+    caption_workbench.on_cut_apply(on_window!(|state| {
+        state.handle(Msg::Captions(CaptionsMsg::WorkbenchApplyCut));
+    }));
+    caption_workbench.on_words_saved(on_window!(|state, id: SharedString, words: SharedString| {
+        state.handle(Msg::Captions(CaptionsMsg::WorkbenchEdit(id.to_string(), words.to_string())));
+    }));
     app.global::<Meters>().on_clip_cleared({
         let weak = app.as_weak();
         move || {
@@ -2099,6 +2182,19 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                 shell.studio.borrow().publish(&app, &shell.models);
                 return;
             }
+            if chord == "escape"
+                && shell
+                    .studio
+                    .borrow()
+                    .source
+                    .as_ref()
+                    .is_some_and(|source| source.return_to_ai)
+            {
+                handled = true;
+                shell.studio.borrow_mut().close_source();
+                shell.studio.borrow().publish(&app, &shell.models);
+                return;
+            }
             if on_start {
                 // The launch screen has no project to act on. Capture
                 // is handled above, so its keys work there too.
@@ -2285,6 +2381,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     app.on_ai_recipe_picked(on_window!(|state, name: slint::SharedString| {
         state.handle(Msg::Ai(AiMsg::RecipePicked(name.to_string())));
+    }));
+    app.on_ai_diagnose(on_window!(|state, model: bool| {
+        state.handle(Msg::Ai(AiMsg::Diagnose(model)));
     }));
     app.on_ai_asked(on_window!(|state| {
         state.handle(Msg::Ai(AiMsg::Ask));

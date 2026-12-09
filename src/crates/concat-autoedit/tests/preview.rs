@@ -4,9 +4,11 @@
 //! The copy, the gate, and the adoption, on the same minimal project the
 //! engine's stage 0 tests use.
 
-use concat_autoedit::{Candidate, ProjectCopy, Verdict, adopt, check, parse};
+use concat_autoedit::{
+    Candidate, ChangeAction, ChangeKind, ProjectCopy, Verdict, adopt, check, parse,
+};
 use concat_project::Command;
-use concat_project::commands::TrimEdge;
+use concat_project::commands::{TrackFlag, TrimEdge};
 use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;
@@ -59,6 +61,12 @@ fn a_copy_tries_commands_without_touching_the_project() {
             "the note names the clip: {:?}",
             attempt.diff.notes
         );
+        assert_eq!(attempt.diff.notes, ["~ clip c1"]);
+        let [change] = attempt.diff.changes.as_slice() else {
+            panic!("expected only the clip change");
+        };
+        assert_eq!(change.kind, ChangeKind::Clip);
+        assert_eq!(change.timeline_id.as_deref(), Some("tl1"));
         copy.root().to_path_buf()
     };
     assert_eq!(
@@ -67,6 +75,85 @@ fn a_copy_tries_commands_without_touching_the_project() {
         "the project's own document was never opened for writing"
     );
     assert!(!root.exists(), "and the copy went away with the guard");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn track_and_timeline_only_commands_produce_changes() {
+    let dir = project("track-timeline");
+    let copy = ProjectCopy::of(&dir).expect("copy");
+    for (command, kind, id, timeline, field, before, after, note) in [
+        (
+            Command::SetTrackFlag {
+                track_id: "t1".into(),
+                flag: TrackFlag::Muted,
+                value: true,
+            },
+            ChangeKind::Track,
+            "t1",
+            Some("tl1"),
+            "muted",
+            Value::Bool(false),
+            Value::Bool(true),
+            "~ track t1",
+        ),
+        (
+            Command::RenameTimeline {
+                timeline_id: "tl1".into(),
+                name: "Renamed".into(),
+            },
+            ChangeKind::Timeline,
+            "tl1",
+            None,
+            "name",
+            Value::String("Minimal".into()),
+            Value::String("Renamed".into()),
+            "~ timeline tl1",
+        ),
+    ] {
+        let attempt = copy.try_commands(&[command]).expect("applies");
+        assert_eq!(attempt.applied, [true]);
+        assert!(attempt.diff.changed);
+        assert_eq!(attempt.diff.notes, [note]);
+        let [change] = attempt.diff.changes.as_slice() else {
+            panic!("expected one change for {id}");
+        };
+        assert_eq!(change.action, ChangeAction::Modified);
+        assert_eq!(change.kind, kind);
+        assert_eq!(change.id, id);
+        assert_eq!(change.timeline_id.as_deref(), timeline);
+        assert_eq!(change.before.as_ref().unwrap()[field], before);
+        assert_eq!(change.after.as_ref().unwrap()[field], after);
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn reordering_timeline_tabs_reports_the_changed_positions() {
+    let dir = project("timeline-order");
+    let mut before: Value = serde_json::from_str(MINIMAL).expect("fixture JSON");
+    let video = before["timelines"][0]["video"].clone();
+    before["timelines"]
+        .as_array_mut()
+        .expect("timelines")
+        .push(serde_json::json!({
+            "id": "tl2", "name": "Second", "video": video, "tracks": [{"id": "t4"}], "clips": []
+        }));
+    fs::write(dir.join("concat.json"), before.to_string()).expect("writes the document");
+    let copy = ProjectCopy::of(&dir).expect("copy");
+    let attempt = copy
+        .try_commands(&[Command::MoveTimeline {
+            timeline_id: "tl2".into(),
+            index: 0,
+        }])
+        .expect("applies");
+    assert!(attempt.diff.changed);
+    assert_eq!(attempt.diff.notes, ["~ timeline tl1", "~ timeline tl2"]);
+    let [first, second] = attempt.diff.changes.as_slice() else {
+        panic!("expected the two changed positions");
+    };
+    assert_eq!(first.timeline_order, Some((0, 1)));
+    assert_eq!(second.timeline_order, Some((1, 0)));
     let _ = fs::remove_dir_all(&dir);
 }
 

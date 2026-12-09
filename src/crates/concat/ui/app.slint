@@ -87,7 +87,8 @@ import { ParamFormat } from "inspector/controls.slint";
 import { ToastData, ToastLayer } from "primitives/toast.slint";
 import { TooltipLayer } from "primitives/tooltip.slint";
 import { FontSearch } from "inspector/font-picker.slint";
-import { CaptionStyles } from "dialogs/captions.slint";
+import { CaptionStyles, CaptionWorkbench } from "dialogs/captions.slint";
+import { CaptionAssist, CaptionAssistToken } from "dialogs/caption-assist.slint";
 import { Meters } from "timeline/vu-meter.slint";
 import { MotionPose, MotionTile, MotionTiles } from "inspector/motion-picker.slint";
 import { Workspace } from "workspace/workspace.slint";
@@ -144,6 +145,9 @@ export {
     EffectData,
     FontSearch,
     CaptionStyles,
+    CaptionWorkbench,
+    CaptionAssist,
+    CaptionAssistToken,
     Meters,
     MotionPose,
     MotionTile,
@@ -812,6 +816,7 @@ export component App inherits Window {
                 close => { root.titlebar-close(); }
                 open-settings => { root.open-settings(); }
                 add-pane(kind) => { Editor.dock-add(kind); }
+                ai-entry-focus-request: root.ai-entry-focus-request;
                 ai-opened => { root.ai-opened(); }
                 export-clicked => { root.export-clicked(); }
             }
@@ -1134,7 +1139,9 @@ export component App inherits Window {
     callback ai-prompt-edited(text: string);
     callback ai-recipe-picked(name: string);
     callback ai-opened();
+    property <int> ai-entry-focus-request: 0;
     callback ai-asked();
+    callback ai-diagnose(bool);
     callback ai-adopted(index: int);
     callback ai-previewed(index: int);
     callback ai-discarded(index: int);
@@ -1274,11 +1281,19 @@ export component App inherits Window {
         data: root.ai;
         prompt-edited(text) => { root.ai-prompt-edited(text); }
         asked => { root.ai-asked(); }
+        diagnose(model) => { root.ai-diagnose(model); }
         recipe-picked(name) => { root.ai-recipe-picked(name); }
         adopted(index) => { root.ai-adopted(index); }
         previewed(index) => { root.ai-previewed(index); }
         discarded(index) => { root.ai-discarded(index); }
         dismiss => { root.ai-dismissed(); }
+        restore-entry-focus => {
+            if (root.phone || root.on-start) {
+                keys.focus();
+            } else {
+                root.ai-entry-focus-request += 1;
+            }
+        }
     }
 
     PauseDialog {

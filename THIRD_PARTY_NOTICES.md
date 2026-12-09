@@ -1,16 +1,15 @@
 # Third-party notices
 
-## FFmpeg
+## FFmpeg (Windows x64, ABI 62)
 
-BobbyCat links FFmpeg's libraries - libavformat, libavcodec, libavfilter,
-libavutil, libswscale and libswresample - through the `ffmpeg-the-third`
-crate, as shared libraries that ship beside it and can be replaced. The
-Slint app spawns no `ffmpeg` or `ffprobe` process.
+This build dynamically links against BtbN's FFmpeg win64 LGPL shared 8.1 build, version n8.1.3-9-g29e619e767-20260930. The package ships avcodec-62, avdevice-62, avfilter-11, avformat-62, avutil-60, swresample-6 and swscale-9 as separate DLLs. This FFmpeg build is licensed under LGPL-3.0-or-later. See the accompanying LGPL v3 and referenced GPL v3 texts, build configuration and DLL SHA-256 list.
 
-Every FFmpeg BobbyCat ships is LGPL, with nothing GPL or non-free in it: no
-x264, x265 or fdk-aac. H.264, HEVC and AAC are encoded by the platform's own
-encoders (VideoToolbox and AudioToolbox, Media Foundation and the GPUs'
-encoders, MediaCodec). Which build a binary carries:
+Binary release: https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-09-30-13-08
+Release asset: ffmpeg-n8.1.3-9-g29e619e767-win64-lgpl-shared-8.1.zip
+Upstream archive SHA-256: 3e47bda1607740550141e37c0e49d1e5182b34699f15adfd137ee266d346811a
+FFmpeg source revision: https://github.com/FFmpeg/FFmpeg/commit/29e619e767
+
+### FFmpeg on other platforms
 
 - macOS: FFmpeg 8.1 compiled from source by `src/scripts/ffmpeg-macos.sh`,
   LGPL-2.1-or-later, linking libvpx (BSD-3-Clause,
@@ -19,22 +18,22 @@ encoders, MediaCodec). Which build a binary carries:
   https://gitlab.com/AOMediaCodec/SVT-AV1), Opus (BSD-3-Clause,
   https://opus-codec.org) and dav1d (BSD-2-Clause,
   https://code.videolan.org/videolan/dav1d), as Homebrew builds them.
-- Windows and Linux: BtbN's `lgpl-shared` build
+
+- Linux: BtbN's `lgpl-shared` build
   (https://github.com/BtbN/FFmpeg-Builds), LGPL-3.0-or-later, which links
   the same libraries and libaom (BSD-2-Clause), the GPUs' encoder headers,
   OpenH264 (BSD-2-Clause, https://github.com/cisco/openh264) and Kvazaar
   (BSD-3-Clause, https://github.com/ultravideo/kvazaar). BobbyCat encodes
   H.264 with OpenH264 only where nothing of the platform's does - Linux
-  without a GPU encoder, Windows without Media Foundation's - and HEVC with
+  without a GPU encoder - and HEVC with
   Kvazaar only where no GPU encoder or Media Foundation's takes it.
   OpenH264 compiled from source, as BtbN's is, does not carry Cisco's
   patent licence, which covers Cisco's own binary only; neither carries
   any HEVC patent licence.
+
 - Android and iOS: an LGPL-2.1-or-later build compiled from FFmpeg's source
   by `src/scripts/ffmpeg-mobile.sh`, with the platform's codecs and nothing
   else, linked statically.
-
-FFmpeg source code: https://ffmpeg.org/download.html
 
 ## whisper.cpp
 

@@ -48,6 +48,6 @@ pub use candidate::{Candidate, Part, Score};
 pub use commit::{Rejection, Verdict, adopt, check, guard_pending_asr};
 pub use director::{Brief, ParseError, parse, prompt};
 pub use expand::{ExpandError, Expansion, Probe, db_to_linear, expand};
-pub use preview::{Diff, PreviewError, ProjectCopy};
+pub use preview::{Change, ChangeAction, ChangeKind, Diff, PreviewError, ProjectCopy};
 pub use recipe::{Colour, Recipe, Span, Subtitles, Transitions};
 pub use session::{Offered, Session, SessionError, Stage};

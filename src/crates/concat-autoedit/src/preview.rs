@@ -73,12 +73,56 @@ pub struct Attempt {
 pub struct Diff {
     /// Whether anything a person would see changed.
     pub changed: bool,
-    /// One line per clip added, removed or altered, and per media item.
+    /// Text summary for callers that display one line per change.
     pub notes: Vec<String>,
+    /// Stable object-level changes from the two written documents.
+    pub changes: Vec<Change>,
     /// The document after; what [`ProjectCopy::adopt`] writes back.
     after: Value,
 }
 
+/// The part of the project that changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ChangeKind {
+    /// A clip within a timeline.
+    Clip,
+    /// An item in the media bin.
+    Media,
+    /// A track within a timeline.
+    Track,
+    /// A timeline's own fields, excluding its tracks and clips.
+    Timeline,
+}
+
+/// Whether a project object was added, removed, or edited.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ChangeAction {
+    /// An object appeared.
+    Added,
+    /// An object disappeared.
+    Removed,
+    /// An existing object differs.
+    Modified,
+}
+
+/// A change confirmed by the editor's written project data.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Change {
+    /// What happened to the object.
+    pub action: ChangeAction,
+    /// Which sort of object changed.
+    pub kind: ChangeKind,
+    /// The containing timeline for clips and tracks.
+    pub timeline_id: Option<String>,
+    /// The object's persisted ID.
+    pub id: String,
+    /// The prior object, absent for additions.
+    pub before: Option<Value>,
+    /// The resulting object, absent for removals.
+    pub after: Option<Value>,
+    /// Prior and resulting zero-based positions among timelines present in both documents.
+    pub timeline_order: Option<(usize, usize)>,
+}
 /// A copy of one project's document, in a scratch directory of its own.
 pub struct ProjectCopy {
     root: PathBuf,
@@ -181,39 +225,71 @@ impl Drop for ProjectCopy {
 
 impl Diff {
     fn between(before: &Value, after: &Value) -> Self {
-        let before_clips = clips(before);
-        let after_clips = clips(after);
-        let mut notes = Vec::new();
-        for id in after_clips.keys() {
-            if !before_clips.contains_key(id) {
-                notes.push(format!("+ clip {id}"));
+        let before_objects = diff_objects(before);
+        let after_objects = diff_objects(after);
+        let keys: std::collections::BTreeSet<_> =
+            before_objects.keys().chain(after_objects.keys()).collect();
+        let before_order = shared_timeline_order(before, &after_objects);
+        let after_order = shared_timeline_order(after, &before_objects);
+        let mut changes = Vec::new();
+        for key in keys {
+            let was = before_objects.get(key);
+            let is = after_objects.get(key);
+            let (kind, timeline_id, id) = key;
+            let timeline_order = before_order
+                .get(id)
+                .zip(after_order.get(id))
+                .filter(|(from, to)| kind == &ChangeKind::Timeline && from != to)
+                .map(|(&from, &to)| (from, to));
+            if was == is && timeline_order.is_none() {
+                continue;
             }
+            let action = match (was, is) {
+                (None, _) => ChangeAction::Added,
+                (_, None) => ChangeAction::Removed,
+                _ => ChangeAction::Modified,
+            };
+            changes.push(Change {
+                action,
+                kind: *kind,
+                timeline_id: timeline_id.map(str::to_owned),
+                id: (*id).to_owned(),
+                before: was.cloned(),
+                after: is.cloned(),
+                timeline_order,
+            });
         }
-        for id in before_clips.keys() {
-            if !after_clips.contains_key(id) {
-                notes.push(format!("- clip {id}"));
-            }
-        }
-        for (id, was) in &before_clips {
-            if let Some(is) = after_clips.get(id)
-                && was != is
-            {
-                notes.push(format!("~ clip {id}"));
-            }
-        }
-        let before_media = ids_of(before, "media");
-        let after_media = ids_of(after, "media");
-        for id in after_media.difference(&before_media) {
-            notes.push(format!("+ media {id}"));
-        }
-        for id in before_media.difference(&after_media) {
-            notes.push(format!("- media {id}"));
-        }
+        changes.sort_by(|a, b| {
+            (a.kind, a.action, &a.id, &a.timeline_id).cmp(&(
+                b.kind,
+                b.action,
+                &b.id,
+                &b.timeline_id,
+            ))
+        });
+        let notes = changes
+            .iter()
+            .map(|change| {
+                let sign = match change.action {
+                    ChangeAction::Added => '+',
+                    ChangeAction::Removed => '-',
+                    ChangeAction::Modified => '~',
+                };
+                let kind = match change.kind {
+                    ChangeKind::Clip => "clip",
+                    ChangeKind::Media => "media",
+                    ChangeKind::Track => "track",
+                    ChangeKind::Timeline => "timeline",
+                };
+                format!("{sign} {kind} {}", change.id)
+            })
+            .collect();
         let changed = before.get("timelines") != after.get("timelines")
             || before.get("media") != after.get("media");
         Self {
             changed,
             notes,
+            changes,
             after: after.clone(),
         }
     }
@@ -267,25 +343,47 @@ fn scratch_dir() -> Result<PathBuf, PreviewError> {
     Err(PreviewError::NoScratch(base))
 }
 
-/// Every clip in the document, by id, across all timelines.
-fn clips(document: &Value) -> BTreeMap<String, Value> {
-    let mut out = BTreeMap::new();
+type ObjectKey<'a> = (ChangeKind, Option<&'a str>, &'a str);
+
+fn diff_objects(document: &Value) -> BTreeMap<ObjectKey<'_>, Value> {
+    let mut objects = BTreeMap::new();
     for timeline in array_of(document, "timelines") {
-        for clip in array_of(timeline, "clips") {
-            if let Some(id) = clip.get("id").and_then(Value::as_str) {
-                out.insert(id.to_owned(), clip.clone());
+        let Some(id) = object_id(timeline) else {
+            continue;
+        };
+        let mut fields = timeline.as_object().expect("timeline with an ID").clone();
+        for (key, kind) in [("clips", ChangeKind::Clip), ("tracks", ChangeKind::Track)] {
+            fields.remove(key);
+            for child in array_of(timeline, key) {
+                if let Some(child_id) = object_id(child) {
+                    objects.insert((kind, Some(id), child_id), child.clone());
+                }
             }
         }
+        objects.insert((ChangeKind::Timeline, None, id), Value::Object(fields));
     }
-    out
+    for media in array_of(document, "media") {
+        if let Some(id) = object_id(media) {
+            objects.insert((ChangeKind::Media, None, id), media.clone());
+        }
+    }
+    objects
 }
 
-/// The ids of the document's `key` array.
-fn ids_of(document: &Value, key: &str) -> std::collections::BTreeSet<String> {
-    array_of(document, key)
-        .filter_map(|item| item.get("id").and_then(Value::as_str))
-        .map(str::to_owned)
+fn shared_timeline_order<'a>(
+    document: &'a Value,
+    other_objects: &BTreeMap<ObjectKey<'_>, Value>,
+) -> BTreeMap<&'a str, usize> {
+    array_of(document, "timelines")
+        .filter_map(object_id)
+        .filter(|id| other_objects.contains_key(&(ChangeKind::Timeline, None, id)))
+        .enumerate()
+        .map(|(position, id)| (id, position))
         .collect()
+}
+
+fn object_id(object: &Value) -> Option<&str> {
+    object.get("id").and_then(Value::as_str)
 }
 
 fn array_of<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {

@@ -476,7 +476,12 @@ impl Studio {
     /// https://github.com/bobby663698/bobbycat/issues/224
     pub fn edit_targets(&self) -> Vec<String> {
         if let Some(id) = self.sole_selection() {
-            return vec![id];
+            return self
+                .clip(&id)
+                .filter(|clip| !self.locked(&clip.track_id))
+                .map(|_| id)
+                .into_iter()
+                .collect();
         }
         if self.selection.len() < 2 {
             return Vec::new();

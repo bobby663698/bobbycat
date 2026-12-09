@@ -22,6 +22,18 @@ pub(super) fn apply(
                 return Ok(Outcome::default());
             };
             let mut applied = false;
+            if let Some(override_style) = patch.caption_style_override
+                && clip.kind == crate::model::ClipKind::Text
+                && clip
+                    .extra
+                    .get(CAPTION_STYLE_OVERRIDE_KEY)
+                    .and_then(|value| value.as_bool())
+                    != Some(override_style)
+            {
+                clip.extra
+                    .insert(CAPTION_STYLE_OVERRIDE_KEY.to_owned(), override_style.into());
+                applied = true;
+            }
             if let Some(name) = patch.name {
                 applied |= assign(&mut clip.name, name);
             }

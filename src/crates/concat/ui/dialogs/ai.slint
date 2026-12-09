@@ -6,6 +6,46 @@ import { Theme } from "../theme/theme.slint";
 import { Glyph } from "../icons.slint";
 import { Button, Modal } from "../primitives/modal.slint";
 
+component AiButton inherits Button {
+    in property <bool> keep-focusable: false;
+    in property <bool> request-focus: false;
+    out property <bool> keyboard-focused: key.has-focus;
+    public function take-focus() { key.focus(); }
+    changed request-focus => { if (root.request-focus) { key.focus(); } }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    border-color: key.has-focus ? Theme.fg : root.primary ? Theme.accent : Theme.line;
+    key := FocusScope {
+        enabled: root.enabled || root.keep-focusable;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                if (root.enabled) { root.clicked(); }
+                accept
+            } else {
+                reject
+            }
+        }
+    }
+}
+
+component AiKeyboardScroll inherits FocusScope {
+    in property <length> content-height;
+    callback navigate(KeyEvent) -> EventResult;
+    focus-on-tab-navigation: false;
+    focus-on-click: false;
+    preferred-height: root.content-height;
+    vertical-stretch: 1;
+    capture-key-pressed(event) => { root.navigate(event) }
+
+    Flickable {
+        width: parent.width;
+        height: parent.height;
+        content-height: root.content-height;
+        @children
+    }
+}
+
 // One candidate the model proposed, as the sheet shows it.
 export struct AiOffer {
     /// Stable within the round; what `adopted` and `discarded` name.
@@ -16,7 +56,7 @@ export struct AiOffer {
     /// How many places the document changed, measured on a copy, already
     /// worded - the sheet does no formatting.
     changes: string,
-    details: string,
+    details: [string],
     /// 0 clean, 1 inert (changed nothing), 2 refused, 3 could not be tried.
     state: int,
     /// Why it is not adoptable, when it is not: the engine's words, or the
@@ -35,6 +75,8 @@ export struct AiRecipe {
 
 export struct AiData {
     open: bool,
+    previewing: bool,
+    restore-preview-focus: bool,
     /// What the person is asking for.
     prompt: string,
     /// The style the round will be cut in, by name. Empty when none.
@@ -45,6 +87,10 @@ export struct AiData {
     recipe: string,
     /// A round is running: the prompt cannot be edited and nothing pressed.
     busy: bool,
+    model-checking: bool,
+    model-status: string,
+    mcp-checking: bool,
+    mcp-status: string,
     /// 0 idle, 1 ready, 2 blocked (material is missing), 3 failed.
     stage: int,
     /// One line under the prompt: what is happening, or the gap the model
@@ -71,10 +117,12 @@ export component AiDialog inherits Modal {
     callback recipe-picked(name: string);
     /// Run one round.
     callback asked();
+    callback diagnose(model: bool);
     callback adopted(index: int);
     callback previewed(index: int);
     callback discarded(index: int);
     callback dismiss();
+    callback restore-entry-focus();
 
     open: root.data.open;
     title: I18n.t("ai.title");
@@ -82,6 +130,24 @@ export component AiDialog inherits Modal {
     surface-width: 620px;
     surface-height: 560px;
     dismissable: !root.data.busy;
+    property <int> selected: 0;
+    property <int> active-candidate: Math.max(0, Math.min(selected, data.offers.length - 1));
+    property <bool> restore-preview: root.open && root.data.restore-preview-focus
+        && root.data.offers.length > 0 && root.data.offers[root.active-candidate].adoptable && !root.data.busy;
+    changed open => {
+        if (root.open) {
+            if (root.generating || root.data.offers.length == 0
+                || (root.data.restore-preview-focus && !root.restore-preview)) {
+                goal.focus();
+            }
+        } else if (!root.data.previewing) {
+            root.restore-entry-focus();
+        }
+    }
+    property <bool> generating: data.busy;
+    changed generating => {
+        if (root.generating) { root.selected = 0; goal.focus(); }
+    }
 
     closed => {
         if (!root.data.busy) {
@@ -89,206 +155,269 @@ export component AiDialog inherits Modal {
         }
     }
 
-    VerticalLayout {
-        padding: 16px;
-        spacing: 12px;
-
-        // A well of its own rather than a bare TextInput: a text box with no
-        // edge is invisible on this surface's background, and a person who
-        // cannot see where to type will press Ask on an empty prompt.
-        Rectangle {
-            height: 96px;
-            border-radius: Theme.r-sm;
-            border-width: 1px;
-            border-color: Theme.line;
-            background: Theme.well;
-
-            TextInput {
-                x: 10px;
-                y: 8px;
-                width: parent.width - 20px;
-                height: parent.height - 16px;
-                text: root.data.prompt;
-                color: Theme.fg;
-                font-size: Theme.fs;
-                single-line: false;
-                wrap: word-wrap;
-                read-only: root.data.busy;
-                edited => { root.prompt-edited(self.text); }
+    AiKeyboardScroll {
+        content-height: content.preferred-height;
+        navigate(event) => {
+            if (event.text == Key.Escape) {
+                if (!root.data.busy) { root.dismiss(); }
+                return accept;
             }
+            if (event.modifiers.control || event.modifiers.alt || event.modifiers.meta) {
+                return reject;
+            }
+            if (goal.has-focus && (event.text == Key.Backtab
+                || (event.text == Key.Tab && event.modifiers.shift))) {
+                close-button.take-focus();
+                return accept;
+            }
+            if (close-button.keyboard-focused && event.text == Key.Tab && !event.modifiers.shift) {
+                goal.focus();
+                return accept;
+            }
+            return reject;
         }
 
-        HorizontalLayout {
+        content := VerticalLayout {
+            padding: 16px;
             spacing: 12px;
 
-            // The chosen style as words, only when there is no row of chips
-            // to show it: otherwise the name would say the same thing twice,
-            // once in the row and once beside the button.
-            Text {
-                text: root.data.recipes.length == 0 ? root.data.style : "";
-                color: Theme.fg-dim;
-                font-size: Theme.fs-sm;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-            }
-
-            Button {
-                label: I18n.t("ai.ask");
-                primary: true;
-                enabled: !root.data.busy;
-                clicked => { root.asked(); }
-            }
-        }
-
-        // The house styles, as chips: three of them, so a row reads faster
-        // than a dropdown and shows every choice at once.
-        if (root.data.recipes.length > 0): HorizontalLayout {
-            spacing: 6px;
-
-            for one in root.data.recipes: Rectangle {
-                height: 26px;
-                border-radius: 13px;
+            // A well of its own rather than a bare TextInput: a text box with no
+            // edge is invisible on this surface's background, and a person who
+            // cannot see where to type will press Ask on an empty prompt.
+            Rectangle {
+                height: 96px;
+                border-radius: Theme.r-sm;
                 border-width: 1px;
-                border-color: root.data.recipe == one.name ? Theme.accent : Theme.line;
-                background: root.data.recipe == one.name ? Theme.accent-soft : Theme.field;
-                opacity: root.data.busy ? 0.5 : 1.0;
+                border-color: Theme.line;
+                background: Theme.well;
 
-                HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    alignment: center;
+                goal := TextInput {
+                    x: 10px;
+                    y: 8px;
+                    width: parent.width - 20px;
+                    height: parent.height - 16px;
+                    text: root.data.prompt;
+                    color: Theme.fg;
+                    font-size: Theme.fs;
+                    single-line: false;
+                    wrap: word-wrap;
+                    read-only: root.data.busy;
+                    edited => { root.prompt-edited(self.text); }
+                }
+            }
 
-                    Text {
-                        text: one.title;
-                        font-size: Theme.fs-sm;
-                        color: root.data.recipe == one.name ? Theme.accent : Theme.fg-muted;
-                        vertical-alignment: center;
+            HorizontalLayout {
+                spacing: 12px;
+
+                // The chosen style as words, only when there is no row of chips
+                // to show it: otherwise the name would say the same thing twice,
+                // once in the row and once beside the button.
+                Text {
+                    text: root.data.recipes.length == 0 ? root.data.style : "";
+                    color: Theme.fg-dim;
+                    font-size: Theme.fs-sm;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+
+                AiButton {
+                    label: I18n.t("ai.ask");
+                    primary: true;
+                    enabled: !root.data.busy;
+                    clicked => { root.asked(); }
+                }
+            }
+
+            // The house styles, as chips: three of them, so a row reads faster
+            // than a dropdown and shows every choice at once.
+            if (root.data.recipes.length > 0): HorizontalLayout {
+                spacing: 6px;
+
+                for one in root.data.recipes: Rectangle {
+                    height: 26px;
+                    border-radius: 13px;
+                    border-width: 1px;
+                    border-color: root.data.recipe == one.name ? Theme.accent : Theme.line;
+                    background: root.data.recipe == one.name ? Theme.accent-soft : Theme.field;
+                    opacity: root.data.busy ? 0.5 : 1.0;
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        alignment: center;
+
+                        Text {
+                            text: one.title;
+                            font-size: Theme.fs-sm;
+                            color: root.data.recipe == one.name ? Theme.accent : Theme.fg-muted;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            if (!root.data.busy) {
+                                // Tapping the chosen one clears it: a style that
+                                // cannot be turned off is a style forced on.
+                                root.recipe-picked(root.data.recipe == one.name ? "" : one.name);
+                            }
+                        }
                     }
                 }
 
-                TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        if (!root.data.busy) {
-                            // Tapping the chosen one clears it: a style that
-                            // cannot be turned off is a style forced on.
-                            root.recipe-picked(root.data.recipe == one.name ? "" : one.name);
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+            }
+
+            Text {
+                text: root.data.status;
+                font-size: Theme.fs-sm;
+                wrap: word-wrap;
+                // A gap and a failure read the same; only the accent differs, so
+                // a person can tell "it needs material" from "it did not work".
+                color: root.data.stage == 2 ? Theme.accent : Theme.fg-muted;
+            }
+
+            for summary[index] in root.data.offers: AiButton {
+                block: true;
+                label: summary.title + " · " + summary.changes + " · "
+                    + I18n.t(summary.state == 0 ? (summary.adoptable ? "ai.candidateReady" : "ai.candidateExpired")
+                    : summary.state == 1 ? "ai.noChange" : "ai.candidateRejected");
+                primary: index == root.active-candidate;
+                request-focus: root.open && !root.data.restore-preview-focus
+                    && !root.generating && index == root.active-candidate;
+                clicked => { root.selected = index; }
+            }
+
+            if root.data.offers.length > 0: card := Rectangle {
+                property <int> index: root.active-candidate;
+                property <AiOffer> offer: root.data.offers[index];
+                property <bool> details-open: false;
+                property <string> offer-id: offer.id;
+                changed offer-id => { self.details-open = false; }
+                border-radius: Theme.r-sm;
+                border-width: 1px;
+                border-color: Theme.line;
+                background: Theme.well;
+
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 6px;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+
+                        Text {
+                            text: offer.title;
+                            font-size: Theme.fs;
+                            font-weight: 700;
+                            color: Theme.fg;
+                            horizontal-stretch: 1;
+                            wrap: word-wrap;
+                        }
+
+                        Text {
+                            text: offer.changes;
+                            font-size: Theme.fs-sm;
+                            color: offer.adoptable ? Theme.accent : Theme.fg-dim;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    if (offer.rationale != ""): Text {
+                        text: offer.rationale;
+                        font-size: Theme.fs-sm;
+                        color: Theme.fg-muted;
+                        wrap: word-wrap;
+                    }
+
+                    if (offer.details.length > 0): HorizontalLayout {
+                        alignment: start;
+                        AiButton {
+                            label: card.details-open
+                                ? I18n.t("ai.hideDetails") : I18n.t("ai.showDetails");
+                            ghost: true;
+                            clicked => { card.details-open = !card.details-open; }
+                        }
+                    }
+
+                    if card.details-open: VerticalLayout {
+                        spacing: 4px;
+                        for line in offer.details: Text {
+                            text: line;
+                            font-size: Theme.fs-sm;
+                            color: Theme.fg-muted;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    if (offer.note != ""): Text {
+                        text: offer.note;
+                        font-size: Theme.fs-sm;
+                        color: Theme.fg-dim;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 8px;
+
+                        AiButton {
+                            label: I18n.t("ai.discard");
+                            enabled: !root.data.busy;
+                            clicked => { goal.focus(); root.discarded(index); }
+                        }
+
+                        AiButton {
+                            label: I18n.t("ai.preview");
+                            enabled: offer.adoptable && !root.data.busy;
+                            request-focus: root.restore-preview;
+                            clicked => { root.selected = index; root.previewed(index); }
+                        }
+
+                        AiButton {
+                            label: I18n.t("ai.adopt");
+                            primary: true;
+                            enabled: offer.adoptable && !root.data.busy;
+                            clicked => { goal.focus(); root.adopted(index); }
                         }
                     }
                 }
             }
 
-            Rectangle { horizontal-stretch: 1; background: transparent; }
-        }
-
-        Text {
-            text: root.data.status;
-            font-size: Theme.fs-sm;
-            wrap: word-wrap;
-            // A gap and a failure read the same; only the accent differs, so
-            // a person can tell "it needs material" from "it did not work".
-            color: root.data.stage == 2 ? Theme.accent : Theme.fg-muted;
-        }
-
-        for offer[index] in root.data.offers: card := Rectangle {
-            property <bool> details-open: false;
-            property <string> offer-id: offer.id;
-            changed offer-id => { self.details-open = false; }
-            border-radius: Theme.r-sm;
-            border-width: 1px;
-            border-color: Theme.line;
-            background: Theme.well;
-
-            VerticalLayout {
-                padding: 12px;
-                spacing: 6px;
-
-                HorizontalLayout {
-                    spacing: 8px;
-
-                    Text {
-                        text: offer.title;
-                        font-size: Theme.fs;
-                        font-weight: 700;
-                        color: Theme.fg;
-                        horizontal-stretch: 1;
-                        wrap: word-wrap;
-                    }
-
-                    Text {
-                        text: offer.changes;
-                        font-size: Theme.fs-sm;
-                        color: offer.adoptable ? Theme.accent : Theme.fg-dim;
-                        vertical-alignment: center;
-                    }
+            for model in [true, false]: VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: I18n.t(model ? "ai.modelDiagnostic" : "ai.mcpDiagnostic");
+                    color: Theme.fg;
+                    wrap: word-wrap;
                 }
-
-                if (offer.rationale != ""): Text {
-                    text: offer.rationale;
-                    font-size: Theme.fs-sm;
+                Text {
+                    text: (model ? root.data.model-checking : root.data.mcp-checking)
+                        ? I18n.t("ai.diagnosticChecking")
+                        : (model ? root.data.model-status : root.data.mcp-status);
                     color: Theme.fg-muted;
                     wrap: word-wrap;
                 }
-
-                if (offer.details != ""): HorizontalLayout {
-                    alignment: start;
-                    Button {
-                        label: card.details-open
-                            ? I18n.t("ai.hideDetails") : I18n.t("ai.showDetails");
-                        ghost: true;
-                        clicked => { card.details-open = !card.details-open; }
-                    }
-                }
-
-                if (offer.details != "" && card.details-open): Text {
-                    text: offer.details;
-                    font-size: Theme.fs-sm;
-                    color: Theme.fg-muted;
-                    wrap: word-wrap;
-                }
-
-                if (offer.note != ""): Text {
-                    text: offer.note;
-                    font-size: Theme.fs-sm;
-                    color: Theme.fg-dim;
-                    wrap: word-wrap;
-                }
-
-                HorizontalLayout {
-                    alignment: end;
-                    spacing: 8px;
-
-                    Button {
-                        label: I18n.t("ai.discard");
-                        enabled: !root.data.busy;
-                        clicked => { root.discarded(index); }
-                    }
-
-                    Button {
-                        label: I18n.t("ai.preview");
-                        enabled: offer.adoptable && !root.data.busy;
-                        clicked => { root.previewed(index); }
-                    }
-
-                    Button {
-                        label: I18n.t("ai.adopt");
-                        primary: true;
-                        enabled: offer.adoptable && !root.data.busy;
-                        clicked => { root.adopted(index); }
-                    }
+                AiButton {
+                    label: I18n.t((model ? root.data.model-status : root.data.mcp-status) == ""
+                        ? "ai.diagnosticTest" : "ai.diagnosticRetry");
+                    enabled: !(model ? root.data.model-checking : root.data.mcp-checking);
+                    clicked => { root.diagnose(model); }
                 }
             }
-        }
 
-        Rectangle { vertical-stretch: 1; background: transparent; }
+            Rectangle { vertical-stretch: 1; background: transparent; }
 
-        HorizontalLayout {
-            alignment: end;
+            HorizontalLayout {
+                alignment: end;
 
-            Button {
-                label: I18n.t("ai.close");
-                enabled: !root.data.busy;
-                clicked => { root.dismiss(); }
+                close-button := AiButton {
+                    keep-focusable: true;
+                    label: I18n.t("ai.close");
+                    enabled: !root.data.busy;
+                    clicked => { root.dismiss(); }
+                }
             }
         }
     }

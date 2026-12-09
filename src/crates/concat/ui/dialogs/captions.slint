@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah and BobbyCat contributors
 
+import { CheckBox } from "std-widgets.slint";
+import { CaptionAction, CaptionAssist, CaptionAssistForm, CaptionField } from "caption-assist.slint";
 import { ResizeBox } from "../primitives/resize-box.slint";
 import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
@@ -9,6 +11,7 @@ import { Button, CopyChip, DialogRow, DialogSection, Modal, Progress } from "../
 import { SegmentedControl } from "../primitives/segmented-control.slint";
 import { Select } from "../primitives/select.slint";
 import { StylePicker, TextPresetData } from "../inspector/style-picker.slint";
+import { SourcePreview } from "../workspace/source-preview.slint";
 
 /// The captions' look: a text preset, searched for in the list the Text
 /// page's Styles and Languages draw from. A global, as the font picker's
@@ -21,6 +24,631 @@ export global CaptionStyles {
     in property <TextPresetData> current;
     callback query-changed(text: string);
     callback picked(id: string);
+}
+
+export struct CaptionWorkbenchRow {
+    id: string,
+    checked: bool,
+    checkable: bool,
+    time: string,
+    content: string,
+}
+
+export struct CaptionCorrectionRow {
+    id: string,
+    time: string,
+    original: string,
+    revised: string,
+    confirmed: bool,
+}
+
+export struct CaptionBilingualData {
+    paired: bool,
+    source-id: string,
+    translation-id: string,
+    source-text: string,
+    translation-text: string,
+    source-writable: bool,
+    translation-writable: bool,
+    needs-review: bool,
+    can-switch: bool,
+    can-stack: bool,
+    visible: int,
+}
+
+export global CaptionWorkbench {
+    in property <CaptionBilingualData> bilingual;
+    in-out property <int> bilingual-visible: -1;
+    in property <[string]> translation-ids;
+    in property <[string]> translation-labels;
+    callback bilingual-confirm(source: string, translation: string);
+    callback bilingual-save(id: string, words: string);
+    callback bilingual-visibility(mode: int);
+    callback bilingual-stack();
+    callback bilingual-export(translation: bool);
+    in property <bool> can-correct;
+    in property <bool> can-replace;
+    in property <bool> correction-empty;
+    in property <[CaptionCorrectionRow]> corrections;
+    callback correction-reset();
+    callback correction-terms(table: string);
+    callback correction-punctuation();
+    callback correction-find(needle: string, replacement: string);
+    callback correction-confirm(id: string, confirmed: bool);
+    callback correction-apply();
+    in property <[string]> tracks;
+    in-out property <int> track: -1;
+    in property <[CaptionWorkbenchRow]> rows;
+    in property <string> selected;
+    in property <string> words;
+    in property <bool> editable;
+    in property <bool> can-style;
+    in property <int> style-mode;
+    callback style-override(value: bool);
+    callback save-look(name: string);
+    callback style-apply(checked-only: bool, position: int);
+    in property <bool> can-preview;
+    in property <bool> can-apply;
+    callback cut-checked(id: string, checked: bool);
+    callback cut-preview();
+    callback cut-apply();
+    callback track-picked(index: int);
+    callback row-picked(id: string);
+    callback words-saved(id: string, text: string);
+}
+
+component CaptionWorkbenchButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback activated();
+    callback reveal-focus(y: length, h: length);
+
+    min-height: 30px;
+    border-radius: Theme.r;
+    border-width: 1px;
+    border-color: keys.has-focus || root.selected ? Theme.accent : Theme.line;
+    background: touch.has-hover || root.selected ? Theme.field-hover : Theme.field;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.activated(); }
+
+    keys := FocusScope {
+        focus-gained(reason) => {
+            if (reason == FocusReason.tab-navigation) {
+                root.reveal-focus(root.absolute-position.y, root.height);
+            }
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.activated();
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { keys.focus(); root.activated(); }
+    }
+    Text {
+        x: 8px;
+        width: Math.max(0px, parent.width - 16px);
+        height: parent.height;
+        text: root.label;
+        color: Theme.fg;
+        font-size: Theme.fs;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+component BilingualWords inherits VerticalLayout {
+    callback reveal-focus(y: length, h: length);
+
+    in property <string> label;
+    in property <string> clip-id;
+    in property <string> saved-words;
+    in property <bool> writable;
+    spacing: 6px;
+    Text {
+        text: root.label;
+        color: Theme.fg;
+        font-size: Theme.fs;
+    }
+    Rectangle {
+        min-height: 66px;
+        border-radius: Theme.r;
+        border-width: 1px;
+        border-color: words.has-focus ? Theme.accent : Theme.line;
+        background: Theme.field;
+        clip: true;
+        words := TextInput {
+            x: 8px;
+            y: 6px;
+            width: Math.max(0px, parent.width - 16px);
+            height: parent.height - 12px;
+            accessible-label: root.label;
+            color: Theme.fg;
+            font-size: Theme.fs;
+            single-line: false;
+            wrap: word-wrap;
+            read-only: !root.writable;
+            changed has-focus => {
+                if (self.has-focus) { root.reveal-focus(parent.absolute-position.y, parent.height); }
+            }
+            property <string> clip-id: root.clip-id;
+            property <string> saved-words: root.saved-words;
+            changed clip-id => { self.text = self.saved-words; }
+            changed saved-words => { self.text = self.saved-words; }
+            init => { self.text = self.saved-words; }
+        }
+    }
+    CaptionAction {
+        reveal-focus(y, h) => { root.reveal-focus(y, h); }
+        caption: I18n.t("captions.workbenchSave");
+        enabled: root.writable && words.text != root.saved-words;
+        clicked => { CaptionWorkbench.bilingual-save(root.clip-id, words.text); }
+    }
+}
+
+component CaptionBilingualForm inherits VerticalLayout {
+    callback reveal-focus(y: length, h: length);
+
+    spacing: 6px;
+    if CaptionWorkbench.bilingual.paired: VerticalLayout {
+        spacing: 6px;
+        BilingualWords {
+            reveal-focus(y, h) => { root.reveal-focus(y, h); }
+            label: I18n.t("captions.bilingualSource");
+            clip-id: CaptionWorkbench.bilingual.source-id;
+            saved-words: CaptionWorkbench.bilingual.source-text;
+            writable: CaptionWorkbench.bilingual.source-writable;
+        }
+        BilingualWords {
+            reveal-focus(y, h) => { root.reveal-focus(y, h); }
+            label: I18n.t("captions.bilingualTranslation");
+            clip-id: CaptionWorkbench.bilingual.translation-id;
+            saved-words: CaptionWorkbench.bilingual.translation-text;
+            writable: CaptionWorkbench.bilingual.translation-writable;
+        }
+        if CaptionWorkbench.bilingual.needs-review: Text {
+            text: I18n.t("captions.bilingualNeedsReview");
+            color: Theme.fg;
+            wrap: word-wrap;
+        }
+        if CaptionWorkbench.bilingual.needs-review: CaptionAction {
+            reveal-focus(y, h) => { root.reveal-focus(y, h); }
+            caption: I18n.t("captions.bilingualReview");
+            enabled: CaptionWorkbench.bilingual.source-writable && CaptionWorkbench.bilingual.translation-writable;
+            clicked => { CaptionWorkbench.bilingual-confirm(CaptionWorkbench.bilingual.source-id, CaptionWorkbench.bilingual.translation-id); }
+        }
+        Text {
+            text: I18n.t("captions.bilingualVisibility");
+            color: Theme.fg-muted;
+            wrap: word-wrap;
+        }
+        Select {
+            options: [I18n.t("captions.bilingualBoth"), I18n.t("captions.bilingualSource"), I18n.t("captions.bilingualTranslation")];
+            current <=> CaptionWorkbench.bilingual-visible;
+            enabled: CaptionWorkbench.bilingual.can-switch;
+            changed(index) => { CaptionWorkbench.bilingual-visibility(index); }
+        }
+        CaptionAction {
+            reveal-focus(y, h) => { root.reveal-focus(y, h); }
+            caption: I18n.t("captions.bilingualStack");
+            enabled: CaptionWorkbench.bilingual.can-stack;
+            clicked => { CaptionWorkbench.bilingual-stack(); }
+        }
+        export-kind := Select {
+            options: [I18n.t("captions.bilingualSource"), I18n.t("captions.bilingualTranslation")];
+            current: 0;
+        }
+        CaptionAction {
+            reveal-focus(y, h) => { root.reveal-focus(y, h); }
+            caption: I18n.t("captions.exportSrt");
+            clicked => { CaptionWorkbench.bilingual-export(export-kind.current == 1); }
+        }
+    }
+    if !CaptionWorkbench.bilingual.paired && CaptionWorkbench.translation-labels.length > 0: VerticalLayout {
+        property <string> source-id: CaptionWorkbench.bilingual.source-id;
+        property <string> chosen-id;
+        changed source-id => { self.chosen-id = ""; candidate.current = -1; }
+        spacing: 6px;
+        candidate := Select {
+            options: CaptionWorkbench.translation-labels;
+            current: -1;
+            placeholder: I18n.t("captions.bilingualChoose");
+            changed(index) => { parent.chosen-id = CaptionWorkbench.translation-ids[index]; }
+        }
+        CaptionAction {
+            reveal-focus(y, h) => { root.reveal-focus(y, h); }
+            caption: I18n.t("captions.bilingualLink");
+            enabled: parent.chosen-id != "";
+            clicked => { CaptionWorkbench.bilingual-confirm(parent.source-id, parent.chosen-id); }
+        }
+    }
+}
+
+export component CaptionWorkbenchForm inherits VerticalLayout {
+    callback reveal-focus(y: length, h: length);
+
+    // Native Tab skips children clipped by PaneScroll. Only bridge the
+    // boundary at the end of sentence removal; each destination reveals itself.
+    property <int> after-cut-focus-request;
+    property <int> cut-focus-request;
+    property <bool> edit-words: CaptionWorkbench.editable && !CaptionWorkbench.bilingual.paired;
+
+    function focus-after-cut() -> bool {
+        if (CaptionWorkbench.can-style || root.edit-words
+            || (CaptionAssist.clip-id != "" && (CaptionAssist.editable || CaptionAssist.tokens.length > 0))) {
+            root.after-cut-focus-request += 1;
+            return true;
+        }
+        return false;
+    }
+
+    function focus-cut() -> bool {
+        if (CaptionWorkbench.rows.length > 0 && (CaptionWorkbench.can-apply || CaptionWorkbench.can-preview)) {
+            root.cut-focus-request += 1;
+            return true;
+        }
+        if (track.enabled) {
+            root.reveal-focus(track.absolute-position.y, track.height);
+            track.take-focus();
+            return true;
+        }
+        return false;
+    }
+
+    padding: 8px;
+    spacing: 6px;
+
+    track := Select {
+        options: CaptionWorkbench.tracks;
+        current <=> CaptionWorkbench.track;
+        placeholder: I18n.t("captions.workbenchTrack");
+        enabled: CaptionWorkbench.tracks.length > 0;
+        changed(index) => { CaptionWorkbench.track-picked(index); }
+    }
+
+    if CaptionWorkbench.tracks.length == 0: Text {
+        text: I18n.t("captions.workbenchEmpty");
+        color: Theme.fg-muted;
+        font-size: Theme.fs-sm;
+        wrap: word-wrap;
+    }
+
+    CaptionBilingualForm {
+        reveal-focus(y, h) => { root.reveal-focus(y, h); }
+    }
+
+    for row in CaptionWorkbench.rows: HorizontalLayout {
+        spacing: 6px;
+        CheckBox {
+            checked: row.checked;
+            enabled: row.checkable;
+            accessible-label: I18n.t("captions.workbenchCheck") + " " + row.time;
+            toggled => { CaptionWorkbench.cut-checked(row.id, self.checked); }
+        }
+        CaptionWorkbenchButton {
+            reveal-focus(y, h) => { root.reveal-focus(y, h); }
+            horizontal-stretch: 1;
+            label: row.time + "  " + row.content;
+            selected: CaptionWorkbench.selected == row.id;
+            activated => { CaptionWorkbench.row-picked(row.id); }
+        }
+    }
+
+    if CaptionWorkbench.can-correct: VerticalLayout {
+        spacing: 6px;
+        find := CaptionField {
+            reveal-focus(y, h) => { root.reveal-focus(y, h); }
+            placeholder-text: I18n.t("captions.correctionFind");
+            edited => { CaptionWorkbench.correction-reset(); }
+        }
+        replacement := CaptionField {
+            reveal-focus(y, h) => { root.reveal-focus(y, h); }
+            placeholder-text: I18n.t("captions.correctionValue");
+            edited => { CaptionWorkbench.correction-reset(); }
+        }
+        CaptionAction {
+            reveal-focus(y, h) => { root.reveal-focus(y, h); }
+            caption: I18n.t("captions.correctionPreview");
+            enabled: find.text != "";
+            clicked => { CaptionWorkbench.correction-find(find.text, replacement.text); }
+        }
+        Text {
+            text: I18n.t("captions.termFormat");
+            color: Theme.fg-muted;
+            wrap: word-wrap;
+        }
+        Rectangle {
+            min-height: 62px;
+            border-radius: Theme.r;
+            background: Theme.field;
+            clip: true;
+            terms := TextInput {
+                x: 6px;
+                y: 4px;
+                width: Math.max(0px, parent.width - 12px);
+                height: Math.max(0px, parent.height - 8px);
+                color: Theme.fg;
+                single-line: false;
+                accessible-label: I18n.t("captions.termFormat");
+                edited => { CaptionWorkbench.correction-reset(); }
+            }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            CaptionAction {
+                reveal-focus(y, h) => { root.reveal-focus(y, h); }
+                caption: I18n.t("captions.termPreview");
+                enabled: terms.text != "";
+                clicked => { CaptionWorkbench.correction-terms(terms.text); }
+            }
+            CaptionAction {
+                reveal-focus(y, h) => { root.reveal-focus(y, h); }
+                caption: I18n.t("captions.punctuationPreview");
+                clicked => { CaptionWorkbench.correction-punctuation(); }
+            }
+        }
+        if CaptionWorkbench.correction-empty: Text {
+            text: I18n.t("captions.correctionNoMatch");
+            color: Theme.fg-muted;
+            wrap: word-wrap;
+        }
+        for row in CaptionWorkbench.corrections: HorizontalLayout {
+            spacing: 6px;
+            CheckBox {
+                checked: row.confirmed;
+                accessible-label: I18n.t("captions.correctionConfirm") + " " + row.time;
+                toggled => { CaptionWorkbench.correction-confirm(row.id, self.checked); }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Text {
+                    text: row.time + "  " + row.original;
+                    color: Theme.fg-muted;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: row.revised;
+                    color: Theme.fg;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        if CaptionWorkbench.corrections.length > 0: CaptionAction {
+            reveal-focus(y, h) => { root.reveal-focus(y, h); }
+            caption: I18n.t("captions.correctionApply");
+            enabled: CaptionWorkbench.can-replace;
+            clicked => { CaptionWorkbench.correction-apply(); }
+        }
+    }
+
+    if CaptionWorkbench.rows.length > 0: cut-actions := VerticalLayout {
+        spacing: 6px;
+        property <bool> source-open: SourcePreview.open;
+        property <bool> return-focus;
+        property <int> focus-request: root.cut-focus-request;
+
+        changed focus-request => {
+            if (apply.enabled) {
+                apply.take-focus();
+            } else if (preview.enabled) {
+                preview.take-focus();
+            }
+        }
+
+        changed source-open => {
+            if (!self.source-open && self.return-focus) {
+                self.return-focus = false;
+                if (SourcePreview.name != I18n.t("captions.cutPreview")) {
+                    return;
+                }
+                if (preview.enabled) {
+                    preview.take-focus();
+                } else if (apply.enabled) {
+                    apply.take-focus();
+                } else if (track.enabled) {
+                    track.take-focus();
+                    root.reveal-focus(track.absolute-position.y, track.height);
+                }
+            }
+        }
+
+        preview := CaptionAction {
+            reveal-focus(y, h) => { root.reveal-focus(y, h); }
+            caption: I18n.t("captions.cutPreview");
+            enabled: CaptionWorkbench.can-preview;
+            navigate-tab(backward) => {
+                if (backward) { return false; }
+                if (apply.enabled) {
+                    apply.take-focus();
+                    return true;
+                }
+                return root.focus-after-cut();
+            }
+            clicked => {
+                CaptionWorkbench.cut-preview();
+                // Arm only after this control has successfully opened its source.
+                cut-actions.return-focus = SourcePreview.open
+                    && SourcePreview.name == I18n.t("captions.cutPreview");
+            }
+        }
+        apply := CaptionAction {
+            reveal-focus(y, h) => { root.reveal-focus(y, h); }
+            caption: I18n.t("captions.cutApply");
+            enabled: CaptionWorkbench.can-apply;
+            navigate-tab(backward) => {
+                if (!backward) { return root.focus-after-cut(); }
+                if (preview.enabled) {
+                    preview.take-focus();
+                    return true;
+                }
+                return false;
+            }
+            clicked => {
+                cut-actions.return-focus = false;
+                CaptionWorkbench.cut-apply();
+            }
+        }
+    }
+
+    if CaptionWorkbench.can-style: VerticalLayout {
+        spacing: 6px;
+        property <int> focus-request: root.after-cut-focus-request;
+        changed focus-request => {
+            if (protect.enabled) {
+                protect.take-focus();
+            } else {
+                follow.take-focus();
+            }
+        }
+        Text {
+            text: I18n.t("captions.styleReference");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+        StylePicker {
+            current: CaptionStyles.current;
+            matches: CaptionStyles.matches;
+            query-changed(text) => { CaptionStyles.query-changed(text); }
+            picked(id) => { CaptionStyles.picked(id); }
+        }
+        Text {
+            text: CaptionWorkbench.style-mode == 1 ? I18n.t("captions.styleProtected")
+                : CaptionWorkbench.style-mode == 2 ? I18n.t("captions.styleFollowing")
+                : I18n.t("captions.styleCompatible");
+            color: Theme.fg-muted;
+            wrap: word-wrap;
+        }
+        VerticalLayout {
+            spacing: 6px;
+            protect := CaptionAction {
+                reveal-focus(y, h) => { root.reveal-focus(y, h); }
+                navigate-tab(backward) => {
+                    if (backward) { return root.focus-cut(); }
+                    if (follow.enabled) {
+                        follow.take-focus();
+                        return true;
+                    }
+                    return false;
+                }
+                caption: I18n.t("captions.styleProtect");
+                enabled: CaptionWorkbench.style-mode != 1;
+                clicked => { CaptionWorkbench.style-override(true); }
+            }
+            follow := CaptionAction {
+                reveal-focus(y, h) => { root.reveal-focus(y, h); }
+                navigate-tab(backward) => {
+                    if (!backward) { return false; }
+                    if (protect.enabled) {
+                        protect.take-focus();
+                        return true;
+                    }
+                    return root.focus-cut();
+                }
+                caption: I18n.t("captions.styleFollow");
+                enabled: CaptionWorkbench.style-mode != 2;
+                clicked => { CaptionWorkbench.style-override(false); }
+            }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            look-name := CaptionField {
+                reveal-focus(y, h) => { root.reveal-focus(y, h); }
+                horizontal-stretch: 1;
+                placeholder-text: I18n.t("captions.lookName");
+            }
+            CaptionAction {
+                reveal-focus(y, h) => { root.reveal-focus(y, h); }
+                caption: I18n.t("captions.lookSave");
+                enabled: look-name.text != "";
+                clicked => { CaptionWorkbench.save-look(look-name.text); }
+            }
+        }
+        position := Select {
+            current: -1;
+            placeholder: I18n.t("captions.stylePosition");
+            options: [I18n.t("common.bottom"), I18n.t("captions.centre"), I18n.t("common.top")];
+        }
+        VerticalLayout {
+            spacing: 6px;
+            CaptionAction {
+                reveal-focus(y, h) => { root.reveal-focus(y, h); }
+                caption: I18n.t("captions.styleTrack");
+                clicked => { CaptionWorkbench.style-apply(false, position.current); }
+            }
+            CaptionAction {
+                reveal-focus(y, h) => { root.reveal-focus(y, h); }
+                caption: I18n.t("captions.styleChecked");
+                enabled: CaptionWorkbench.can-preview;
+                clicked => { CaptionWorkbench.style-apply(true, position.current); }
+            }
+        }
+    }
+
+    if root.edit-words: VerticalLayout {
+        spacing: 6px;
+        property <int> focus-request: root.after-cut-focus-request;
+        changed focus-request => {
+            if (!CaptionWorkbench.can-style) {
+                root.reveal-focus(editor.absolute-position.y, editor.height);
+                words.focus();
+            }
+        }
+        editor := Rectangle {
+            min-height: 66px;
+            border-radius: Theme.r;
+            border-width: 1px;
+            border-color: words.has-focus ? Theme.accent : Theme.line;
+            background: Theme.field;
+            clip: true;
+
+            words := TextInput {
+                x: 8px;
+                y: 6px;
+                width: Math.max(0px, parent.width - 16px);
+                height: parent.height - 12px;
+                accessible-label: I18n.t("captions.workbenchWords");
+                key-pressed(event) => {
+                    if (!CaptionWorkbench.can-style
+                        && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta
+                        && (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift))
+                        && root.focus-cut()) {
+                        return EventResult.accept;
+                    }
+                    return EventResult.reject;
+                }
+                changed has-focus => {
+                    if (self.has-focus) { root.reveal-focus(parent.absolute-position.y, parent.height); }
+                }
+                color: Theme.fg;
+                font-size: Theme.fs;
+                single-line: false;
+                wrap: word-wrap;
+                property <string> clip-id: CaptionWorkbench.selected;
+                property <string> saved-words: CaptionWorkbench.words;
+                changed clip-id => { self.text = self.saved-words; }
+                changed saved-words => { self.text = self.saved-words; }
+                init => { self.text = self.saved-words; }
+            }
+        }
+        CaptionWorkbenchButton {
+            reveal-focus(y, h) => { root.reveal-focus(y, h); }
+            label: I18n.t("captions.workbenchSave");
+            activated => { CaptionWorkbench.words-saved(CaptionWorkbench.selected, words.text); }
+        }
+    }
+
+    if CaptionAssist.clip-id != "": CaptionAssistForm {
+        cut-focus-request: root.after-cut-focus-request;
+        after-cut: !CaptionWorkbench.can-style && !root.edit-words;
+        focus-cut => { return root.focus-cut(); }
+        reveal-focus(y, h) => { root.reveal-focus(y, h); }
+    }
 }
 
 // Captions: what the tray's Captions tool opens.

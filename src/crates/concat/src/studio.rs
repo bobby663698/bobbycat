@@ -1976,6 +1976,7 @@ pub(crate) fn file_name_of(path: &str) -> String {
 /// enum's own name, so a line reads `Split`, not `SplitClips`.
 fn command_kind(command: &Command) -> &'static str {
     match command {
+        Command::ConfirmSubtitlePair { .. } => "Confirm subtitle pair",
         Command::AddMedia { .. } => "Import media",
         Command::RemoveMedia { .. } => "Remove media",
         Command::SetMediaPlaceholder { .. } => "Set media as a template slot",
@@ -2023,6 +2024,7 @@ fn command_kind(command: &Command) -> &'static str {
         Command::MergeClips { .. } => "Merge",
         Command::ConsolidateClips { .. } => "Merge into one clip",
         Command::RemovePauses { .. } => "Remove pauses",
+        Command::RemoveCaptionSentences { .. } => "Remove caption sentences",
         Command::RemoveClips { ripple: true, .. } => "Ripple delete",
         Command::RemoveClips { .. } => "Delete",
         Command::UpdateClip { .. } => "Change clip",

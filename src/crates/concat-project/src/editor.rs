@@ -166,6 +166,31 @@ impl Editor {
         &mut self.project
     }
 
+    /// Returns a proposed caption-removal command and its resulting project.
+    /// This runs the same edit as adoption without changing this session or
+    /// consuming its IDs. The host must discard the proposal if the edit or
+    /// its selected timeline changes before adoption.
+    pub fn preview_caption_removal(
+        &self,
+        source_clip_id: String,
+        caption_track_id: String,
+        caption_ids: Vec<String>,
+    ) -> Result<(Command, Project), CommandError> {
+        let command = Command::RemoveCaptionSentences {
+            source_clip_id,
+            caption_track_id,
+            caption_ids,
+        };
+        let mut scratch = Self {
+            project: self.project.clone(),
+            mint: self.mint.clone(),
+            undo: VecDeque::new(),
+            redo: Vec::new(),
+        };
+        scratch.apply(command.clone())?;
+        Ok((command, scratch.project))
+    }
+
     /// Applies one command, recording the state before it for undo.
     ///
     /// A command that fails leaves the project and history untouched, and

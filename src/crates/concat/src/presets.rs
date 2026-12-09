@@ -44,6 +44,7 @@
 //! a project carries the font's path the way it carries any font added by
 //! hand.
 
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use concat_host::AppDirs;
@@ -168,6 +169,7 @@ impl PresetStyle {
             max_width: self.max_width.unwrap_or(0.0).max(0.0),
             max_height: self.max_height.unwrap_or(0.0).max(0.0),
             runs: self.runs.unwrap_or_default(),
+            highlight: None,
         };
         // A hand-written run past the words, or on top of another, comes
         // out in the shape the editor keeps them in.
@@ -179,6 +181,70 @@ impl PresetStyle {
 /// Where the user's presets live.
 pub fn dir(dirs: &AppDirs) -> PathBuf {
     dirs.config.join("text-presets")
+}
+
+/// Writes only the style fields used by the subtitle workbench.
+pub fn save_caption_look(
+    dirs: &AppDirs,
+    name: &str,
+    style: &TextStyle,
+    offset_y: f64,
+) -> io::Result<String> {
+    let name = name.trim();
+    let key = name.to_lowercase();
+    if key.is_empty()
+        || key.len() > 64
+        || name.chars().any(char::is_control)
+        || name.contains(['/', '\\', ':'])
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    if [&style.font_family, &style.stroke_color, &style.background]
+        .iter()
+        .any(|value| value.contains(['/', '\\', ':']) || value.chars().any(char::is_control))
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+
+    // The case-insensitive name maps to a filename without user path characters.
+    let id = format!(
+        "caption-{}",
+        key.bytes()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    );
+    let look = toml::Table::from_iter([
+        ("fontFamily".to_owned(), style.font_family.clone().into()),
+        ("fontSize".to_owned(), style.font_size.into()),
+        ("strokeWidth".to_owned(), style.stroke_width.into()),
+        ("strokeColor".to_owned(), style.stroke_color.clone().into()),
+        ("background".to_owned(), style.background.clone().into()),
+        ("lineHeight".to_owned(), style.line_height.into()),
+    ]);
+    let document = toml::Table::from_iter([
+        ("id".to_owned(), id.clone().into()),
+        ("name".to_owned(), name.to_owned().into()),
+        ("offsetY".to_owned(), offset_y.into()),
+        ("style".to_owned(), toml::Value::Table(look)),
+    ]);
+    let encoded = toml::to_string(&document).map_err(io::Error::other)?;
+
+    let directory = dir(dirs);
+    std::fs::create_dir_all(&directory)?;
+    let path = directory.join(format!("{id}.toml"));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)?;
+    if let Err(error) = file
+        .write_all(encoded.as_bytes())
+        .and_then(|()| file.sync_all())
+    {
+        drop(file);
+        let _ = std::fs::remove_file(&path);
+        return Err(error);
+    }
+    Ok(id)
 }
 
 /// The presets that ship with the app: the files under text-presets/,

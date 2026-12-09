@@ -330,7 +330,7 @@ impl Titles {
                     continue;
                 }
             };
-            out.push(TitleClip {
+            let base = TitleClip {
                 clip_id: clip.id.clone(),
                 clip: ExportClip {
                     path: path.to_string_lossy().into_owned(),
@@ -412,7 +412,69 @@ impl Titles {
                 block: art.block,
                 offset: art.offset,
                 frame,
-            });
+            };
+            // All monitor and export entry points use this same title list.
+            // A timed plain caption is a sequence of stills; a styled
+            // animation keeps its original clip-wide clock.
+            if let Painting::Title(style) = painting
+                && clip.keys.is_empty()
+                && clip.motion.is_none()
+                && clip.masks.is_empty()
+                && clip.video_effects.is_empty()
+                && clip.transition_in.is_none()
+                && clip.fade_in == 0.0
+                && clip.fade_out == 0.0
+                && let Some(intervals) =
+                    concat_project::caption_timing::highlight_intervals(style, clip.duration)
+            {
+                let mut variants = Vec::with_capacity(intervals.len());
+                for (start, end, style) in intervals {
+                    let mut variant = base.clone();
+                    if let Some(style) = &style {
+                        let painting = Painting::Title(style);
+                        let key = key_of(project, painting, width, height);
+                        let art = if live {
+                            self.painted_live(project, key, painting, width, height)
+                                .ok()
+                                .map(|(path, art, frame)| (path, art, Some(frame)))
+                        } else {
+                            let found = if paint {
+                                self.painted(project, key, painting, width, height).ok()
+                            } else {
+                                self.kept_painting(key, width, height)
+                            };
+                            found.map(|(path, art)| (path, art, None))
+                        };
+                        let Some((path, art, frame)) = art else {
+                            if !paint && !live {
+                                complete = false;
+                            }
+                            variants.clear();
+                            break;
+                        };
+                        if art.canvas
+                            != (
+                                base.clip.media_width.unwrap_or(width),
+                                base.clip.media_height.unwrap_or(height),
+                            )
+                        {
+                            variants.clear();
+                            break;
+                        }
+                        variant.clip.path = path.to_string_lossy().into_owned();
+                        variant.clip.reveal_map = Some(Arc::clone(&art.reveal));
+                        variant.frame = frame;
+                    }
+                    variant.clip.start = clip.start + start;
+                    variant.clip.duration = end - start;
+                    variants.push(variant);
+                }
+                if !variants.is_empty() {
+                    out.extend(variants);
+                    continue;
+                }
+            }
+            out.push(base);
         }
         Some((out, complete))
     }
@@ -938,6 +1000,60 @@ mod tests {
     use super::*;
     use concat_project::{Command, Editor};
 
+    #[test]
+    fn timed_caption_uses_identical_stills_in_ready_preview_and_export() {
+        use concat_project::caption_timing::CaptionHighlight;
+
+        let dirs = scratch("timed_caption");
+        let titles = Titles::new(&dirs);
+        let mut editor = Editor::new();
+        let mut text = TextStyle {
+            content: "中 hello".into(),
+            ..Default::default()
+        };
+        let mut timing = CaptionHighlight::estimate(&text.content, 2.0);
+        assert!(timing.retime(1, 1.25, 1.75, 2.0));
+        text.highlight = Some(timing);
+        editor
+            .apply(Command::AddTextClip {
+                above: false,
+                track_id: None,
+                start: 2.0,
+                style: Some(text),
+                duration: Some(2.0),
+                offset_y: None,
+            })
+            .unwrap();
+        let (_, complete) = titles.ready(editor.project(), 640, 360);
+        assert!(!complete);
+        let export = titles.clips(editor.project(), 640, 360);
+        let (preview, complete) = titles.ready(editor.project(), 640, 360);
+        assert!(complete);
+        let intervals = |items: Vec<TitleClip>| {
+            items
+                .into_iter()
+                .map(|title| (title.clip.start, title.clip.duration, title.clip.path))
+                .collect::<Vec<_>>()
+        };
+        let exported = intervals(export);
+        assert_eq!(intervals(preview), exported);
+        assert_eq!(
+            exported
+                .iter()
+                .map(|(at, duration, _)| (*at, *duration))
+                .collect::<Vec<_>>(),
+            [(2.0, 1.0), (3.0, 0.25), (3.25, 0.5), (3.75, 0.25)]
+        );
+        assert_eq!(exported[1].2, exported[3].2);
+        assert_ne!(
+            std::fs::read(&exported[0].2).unwrap(),
+            std::fs::read(&exported[1].2).unwrap()
+        );
+        assert_ne!(
+            std::fs::read(&exported[2].2).unwrap(),
+            std::fs::read(&exported[1].2).unwrap()
+        );
+    }
     fn scratch(name: &str) -> AppDirs {
         let dir =
             std::env::temp_dir().join(format!("concat-titles-test-{name}-{}", std::process::id()));

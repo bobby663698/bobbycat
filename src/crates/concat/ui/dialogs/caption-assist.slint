@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { LineEdit } from "std-widgets.slint";
+import { Button } from "../primitives/modal.slint";
+import { I18n } from "../i18n.slint";
+import { Select } from "../primitives/select.slint";
+import { Theme } from "../theme/theme.slint";
+
+export struct CaptionAssistToken {
+    label: string,
+    start: string,
+    end: string,
+}
+
+export global CaptionAssist {
+    in property <string> clip-id;
+    in property <bool> editable;
+    in property <bool> highlight-on;
+    in property <[CaptionAssistToken]> tokens;
+    in property <[string]> labels;
+    in-out property <int> token-index;
+    in-out property <string> feedback;
+    in property <string> advice;
+    callback estimate(id: string);
+    callback toggle(id: string);
+    callback retime(id: string, index: int, start: string, end: string);
+}
+
+// One action per row: the library column can be narrower than its label.
+export component CaptionAction inherits Button {
+    in property <string> caption;
+    callback reveal-focus(y: length, h: length);
+    callback dismiss-preview() -> bool;
+    callback navigate-tab(backward: bool) -> bool;
+
+    public function take-focus() {
+        root.reveal-focus(root.absolute-position.y, root.height);
+        keys.focus();
+    }
+
+    block: true;
+    min-height: Math.max(28px, caption-text.preferred-height + 10px);
+    max-height: root.min-height;
+    accessible-role: button;
+    accessible-label: root.caption;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-gained(reason) => {
+            if (reason == FocusReason.tab-navigation) {
+                root.reveal-focus(root.absolute-position.y, root.height);
+            }
+        }
+        key-pressed(event) => {
+            if (!event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta
+                && (event.text == Key.Tab || event.text == Key.Backtab)
+                && root.navigate-tab(event.text == Key.Backtab || event.modifiers.shift)) {
+                return EventResult.accept;
+            }
+            if (event.text == Key.Escape && root.dismiss-preview()) {
+                return EventResult.accept;
+            }
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
+
+    Rectangle {
+        border-width: keys.has-focus ? 1px : 0px;
+        border-color: Theme.accent;
+        border-radius: Theme.r;
+    }
+
+    caption-text := Text {
+        x: 12px;
+        width: Math.max(0px, parent.width - 24px);
+        height: parent.height;
+        text: root.caption;
+        color: Theme.fg;
+        font-size: Theme.fs;
+        font-weight: Theme.weight-title;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+export component CaptionField inherits LineEdit {
+    min-width: 0px;
+    callback reveal-focus(y: length, h: length);
+
+    changed has-focus => {
+        if (self.has-focus) {
+            root.reveal-focus(root.absolute-position.y, root.height);
+        }
+    }
+}
+
+export component CaptionAssistForm inherits VerticalLayout {
+    in property <bool> after-cut;
+    in property <int> cut-focus-request;
+    callback focus-cut() -> bool;
+    callback reveal-focus(y: length, h: length);
+
+    changed cut-focus-request => {
+        if (root.after-cut && CaptionAssist.editable) { estimate.take-focus(); }
+    }
+
+    spacing: 6px;
+    visible: CaptionAssist.clip-id != "";
+
+    estimate := CaptionAction {
+        reveal-focus(y, h) => { root.reveal-focus(y, h); }
+        navigate-tab(backward) => { return backward && root.after-cut && root.focus-cut(); }
+        caption: I18n.t("captions.assistEstimate");
+        enabled: CaptionAssist.editable;
+        clicked => { CaptionAssist.estimate(CaptionAssist.clip-id); }
+    }
+    CaptionAction {
+        reveal-focus(y, h) => { root.reveal-focus(y, h); }
+        caption: CaptionAssist.highlight-on ? I18n.t("captions.assistDisable") : I18n.t("captions.assistEnable");
+        enabled: CaptionAssist.editable && CaptionAssist.tokens.length > 0;
+        clicked => { CaptionAssist.toggle(CaptionAssist.clip-id); }
+    }
+
+    if CaptionAssist.tokens.length > 0: VerticalLayout {
+        spacing: 6px;
+        FocusScope {
+            height: Theme.h;
+            horizontal-stretch: 1;
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            property <int> cut-focus-request: root.cut-focus-request;
+            changed cut-focus-request => {
+                if (root.after-cut && !CaptionAssist.editable) {
+                    root.reveal-focus(tokens.absolute-position.y, tokens.height);
+                    tokens.take-focus();
+                }
+            }
+            key-pressed(event) => {
+                if (root.after-cut && !CaptionAssist.editable
+                    && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta
+                    && (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift))
+                    && root.focus-cut()) {
+                    return EventResult.accept;
+                }
+                return EventResult.reject;
+            }
+            tokens := Select {
+                options: CaptionAssist.labels;
+                current <=> CaptionAssist.token-index;
+            }
+        }
+        start-time := CaptionField {
+            reveal-focus(y, h) => { root.reveal-focus(y, h); }
+            property <string> saved: CaptionAssist.tokens[CaptionAssist.token-index].start;
+            property <string> active-clip: CaptionAssist.clip-id;
+            property <int> active-token: CaptionAssist.token-index;
+            changed active-clip => { self.text = self.saved; }
+            changed active-token => { self.text = self.saved; }
+            changed saved => { self.text = self.saved; }
+            init => { self.text = self.saved; }
+            placeholder-text: I18n.t("captions.assistStart");
+            enabled: CaptionAssist.editable;
+        }
+        end-time := CaptionField {
+            reveal-focus(y, h) => { root.reveal-focus(y, h); }
+            property <string> saved: CaptionAssist.tokens[CaptionAssist.token-index].end;
+            property <string> active-clip: CaptionAssist.clip-id;
+            property <int> active-token: CaptionAssist.token-index;
+            changed active-clip => { self.text = self.saved; }
+            changed active-token => { self.text = self.saved; }
+            changed saved => { self.text = self.saved; }
+            init => { self.text = self.saved; }
+            placeholder-text: I18n.t("captions.assistEnd");
+            enabled: CaptionAssist.editable;
+        }
+        CaptionAction {
+            reveal-focus(y, h) => { root.reveal-focus(y, h); }
+            caption: I18n.t("captions.assistSave");
+            enabled: CaptionAssist.editable && CaptionAssist.token-index >= 0;
+            clicked => { CaptionAssist.retime(CaptionAssist.clip-id, CaptionAssist.token-index, start-time.text, end-time.text); }
+        }
+    }
+
+    if CaptionAssist.feedback != "": Text {
+        text: CaptionAssist.feedback;
+        color: Theme.fg;
+        wrap: word-wrap;
+    }
+
+    if CaptionAssist.advice != "": Text {
+        text: I18n.t("captions.assistLayout") + "\n" + CaptionAssist.advice;
+        color: Theme.fg;
+        wrap: word-wrap;
+    }
+}

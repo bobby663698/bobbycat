@@ -25,6 +25,8 @@ use slint::{ComponentHandle, SharedString};
 /// The file lent to the monitor and the speakers.
 pub struct Source {
     pub media_id: String,
+    pub(crate) return_to_ai: bool,
+    preparing_titles: bool,
     pub name: String,
     pub kind: MediaKind,
     /// The bin's row for the file, for its card to show the playing line;
@@ -39,6 +41,23 @@ pub struct Source {
     pub playing: bool,
     /// Follows the speakers' clock while it plays.
     timer: slint::Timer,
+}
+
+fn scratch_kind(timeline: &concat_project::model::Timeline) -> MediaKind {
+    use concat_project::model::ClipKind;
+
+    let has_picture = timeline.clips.iter().any(|clip| {
+        (clip.kind.is_visual() || matches!(clip.kind, ClipKind::Text | ClipKind::Shape))
+            && timeline
+                .tracks
+                .iter()
+                .any(|track| track.id == clip.track_id && track.visible)
+    });
+    if has_picture {
+        MediaKind::Video
+    } else {
+        MediaKind::Audio
+    }
 }
 
 /// The project as it is, with its active timeline holding only `media_id`
@@ -109,6 +128,8 @@ impl Studio {
             .set_clips(project_dir, crate::studio::audio_specs(&clips));
         self.host.playback.seek(0.0);
         self.source = Some(Source {
+            return_to_ai: false,
+            preparing_titles: false,
             media_id: media_id.to_owned(),
             name: media.name.clone(),
             kind: media.kind,
@@ -189,6 +210,8 @@ impl Studio {
             .set_clips(project_dir, crate::studio::audio_specs(&clips));
         self.host.playback.seek(0.0);
         self.source = Some(Source {
+            return_to_ai: false,
+            preparing_titles: false,
             media_id,
             name: name.to_owned(),
             kind: MediaKind::Audio,
@@ -229,11 +252,16 @@ impl Studio {
             .iter()
             .map(|clip| clip.start + clip.duration)
             .fold(0.0, f64::max);
-        let clips = Arc::new(concat_export::flatten::flatten_timeline_in(
-            &scratch,
-            None,
-            Some(&project_dir),
-        ));
+        let (width, height) = self.output_size();
+        let kind = scratch_kind(scratch.active());
+        let mut clips =
+            concat_export::flatten::flatten_timeline_in(scratch, None, Some(&project_dir));
+        // Flattening omits titles and shapes. Keep the usual cached pieces
+        // and paint any missing ones before starting the preview clock.
+        let (titles, complete) = self.host.titles.ready(scratch, width, height);
+        let unpainted = (!complete).then(|| clips.clone());
+        clips.extend(titles.into_iter().map(|title| title.clip));
+        let clips = Arc::new(clips);
         self.pause();
         if let Some(old) = self.source.take() {
             old.timer.stop();
@@ -243,18 +271,51 @@ impl Studio {
             .set_clips(project_dir, crate::studio::audio_specs(&clips));
         self.host.playback.seek(0.0);
         self.source = Some(Source {
+            return_to_ai: false,
+            preparing_titles: !complete,
             media_id: String::new(),
             name,
-            kind: MediaKind::Audio,
+            kind,
             row: -1,
             card: String::new(),
-            clips,
+            clips: Arc::clone(&clips),
             duration,
             time: 0.0,
             playing: false,
             timer: slint::Timer::default(),
         });
-        self.source_toggle();
+        if let Some(mut media) = unpainted {
+            let project = scratch.clone();
+            let titles = Arc::clone(&self.host.titles);
+            crate::host::spawn_long_in_project(
+                move || {
+                    media.extend(
+                        titles
+                            .clips(&project, width, height)
+                            .into_iter()
+                            .map(|title| title.clip),
+                    );
+                    Arc::new(media)
+                },
+                move |studio, _, _, painted| {
+                    // An older painting cannot replace a newer preview or
+                    // restart a source the user already closed.
+                    let Some(source) = studio
+                        .source
+                        .as_mut()
+                        .filter(|source| Arc::ptr_eq(&source.clips, &clips))
+                    else {
+                        return;
+                    };
+                    source.clips = painted;
+                    source.preparing_titles = false;
+                    studio.source_toggle();
+                    studio.request_preview();
+                },
+            );
+        } else {
+            self.source_toggle();
+        }
         self.request_preview();
         true
     }
@@ -270,6 +331,9 @@ impl Studio {
         self.sync_audio();
         self.host.playback.seek(f64::from(self.playhead));
         self.request_preview();
+        if source.return_to_ai {
+            self.ai.return_from_preview();
+        }
     }
 
     /// Play or pause the source, from where it stands; from its start
@@ -278,6 +342,9 @@ impl Studio {
         let Some(source) = self.source.as_mut() else {
             return;
         };
+        if source.preparing_titles {
+            return;
+        }
         if source.playing {
             source.playing = false;
             source.timer.stop();

@@ -23,6 +23,8 @@
 
 pub mod ass;
 pub mod capcut;
+/// Editable subtitle token timing and frame styling.
+pub mod caption_timing;
 pub mod commands;
 #[cfg(test)]
 mod consolidate_tests;
@@ -37,6 +39,9 @@ pub mod runs;
 pub mod speed;
 #[cfg(test)]
 mod speed_curve_tests;
+/// Non-destructive caption break and safe-area suggestions.
+pub mod caption_layout;
+pub mod bilingual;
 pub mod srt;
 pub mod unread;
 

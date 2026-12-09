@@ -86,6 +86,9 @@ pub struct ClipMove {
     pub track_id: String,
 }
 
+/// Project extension key for explicit subtitle style following.
+pub const CAPTION_STYLE_OVERRIDE_KEY: &str = "bobbycatCaptionStyleOverride";
+
 /// A partial update to one clip. Every field optional; `transition_in` and
 /// `text` are double-optional so "clear it" and "leave it alone" stay
 /// distinct on the wire (absent = untouched, null = cleared).
@@ -93,6 +96,9 @@ pub struct ClipMove {
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipPatch {
+    /// Keep this text clip's own subtitle style, or explicitly follow the batch preset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_style_override: Option<bool>,
     /// New display name, taken verbatim. A later `text` patch overwrites it
     /// with the title's first line.
     pub name: Option<String>,
@@ -419,6 +425,14 @@ pub enum Command {
         /// SetClipTransform. Lower thirds are made of this.
         #[serde(default)]
         offset_y: Option<f64>,
+    },
+    /// Links two subtitle clips and confirms the translation against the current original.
+    #[serde(skip)]
+    ConfirmSubtitlePair {
+        /// Original subtitle clip on one track of the active timeline.
+        source_id: String,
+        /// Translation clip on a different track of the active timeline.
+        translation_id: String,
     },
     /// Places a shape: a clip with no media behind it that draws one
     /// figure over the picture, minting a "c" id. Lands the way a title
@@ -856,6 +870,16 @@ pub enum Command {
         /// Open intervals in timeline seconds, strictly inside the clip.
         spans: Vec<(f64, f64)>,
     },
+    /// Cuts the main video at the times of explicitly selected caption clips.
+    #[serde(skip)]
+    RemoveCaptionSentences {
+        /// One constant-speed clip on the linked main video track.
+        source_clip_id: String,
+        /// The text lane explicitly selected as the caption lane.
+        caption_track_id: String,
+        /// The caption clips the user explicitly chose to remove.
+        caption_ids: Vec<String>,
+    },
     /// Deletes clips from the active timeline. Unknown ids are ignored.
     RemoveClips {
         /// The clips to delete.
@@ -1169,9 +1193,17 @@ pub struct Outcome {
 /// those sentences names a host can match on.
 #[derive(Clone, PartialEq, Eq, Debug, thiserror::Error)]
 pub enum CommandError {
+    /// An association requires two unpaired subtitles on separate tracks.
+    #[error("Select two subtitle clips on separate tracks that are not linked to other subtitles.")]
+    InvalidSubtitlePair,
     /// A requested pause cannot be split safely on this clip.
     #[error("Cannot remove these pauses. Check the selected clip and proposed spans.")]
     InvalidPauseSpans,
+    /// The selection cannot be cut by the sentence-removal command.
+    #[error(
+        "Select subtitles on one track, within one linked constant-speed main video clip, with room to split between them."
+    )]
+    InvalidCaptionRemoval,
     /// Removing a pause would remove a linked subtitle entirely.
     #[error("A pause covers an entire subtitle. Deselect that pause to preserve the subtitle.")]
     PauseWouldRemoveSubtitle,
@@ -1511,6 +1543,9 @@ pub fn apply(
         return Err(CommandError::NotANumber);
     }
     match command {
+        Command::ConfirmSubtitlePair { source_id, translation_id } => {
+            crate::bilingual::confirm(project.active_mut(), source_id, translation_id)
+        }
         Command::Batch { commands } => {
             // All or nothing: apply to a staged copy and commit only a fully
             // successful run, so one bad command cannot leave a half-applied
@@ -1560,6 +1595,17 @@ pub fn apply(
         Command::RemovePauses { clip_id, spans } => {
             remove_pauses::remove_pauses(project, mint, clip_id, spans)
         }
+        Command::RemoveCaptionSentences {
+            source_clip_id,
+            caption_track_id,
+            caption_ids,
+        } => remove_pauses::remove_caption_sentences(
+            project,
+            mint,
+            source_clip_id,
+            &caption_track_id,
+            caption_ids,
+        ),
         command @ (Command::UpdateClip { .. }
         | Command::StyleTextRange { .. }
         | Command::ClearTextStyles { .. }

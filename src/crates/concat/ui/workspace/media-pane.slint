@@ -16,7 +16,7 @@ import { Wave } from "../primitives/wave.slint";
 import { ContextMenu, MenuItemData } from "../primitives/context-menu.slint";
 import { SourcePreview } from "source-preview.slint";
 import { Sounds, SoundList, VoiceList } from "audio-page.slint";
-import { CaptionsForm, CaptionsSheetData } from "../dialogs/captions.slint";
+import { CaptionWorkbenchForm, CaptionsForm, CaptionsSheetData } from "../dialogs/captions.slint";
 
 export { SourcePreview }
 
@@ -2810,8 +2810,11 @@ export component MediaPane inherits Rectangle {
                 // The looks. Each card is a title in that look, placed at
                 // the playhead on a click or dragged onto a lane; a preset
                 // that brings a font installs it on the way.
-                if root.tab == 1 && root.text-category == 2: HorizontalLayout {
+                if root.tab == 1 && root.text-category == 2: VerticalLayout {
                     padding-top: 4px;
+                    CaptionWorkbenchForm {
+                        reveal-focus(y, h) => { pages.reveal(y, h); }
+                    }
                     CaptionsForm {
                         horizontal-stretch: 1;
                         data: root.captions;

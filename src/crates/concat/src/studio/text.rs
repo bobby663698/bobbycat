@@ -350,15 +350,24 @@ impl Studio {
     /// that would drop the echo it lives on - a command from elsewhere, an
     /// undo, a gesture on the lanes or the stage.
     pub fn flush_commit(&mut self) {
+        self.flush_text_commit(true);
+    }
+
+    /// Lands an explicit save as its own undo step.
+    pub fn flush_commit_as_command(&mut self) {
+        self.flush_text_commit(false);
+    }
+
+    fn flush_text_commit(&mut self, coalesce: bool) {
         if !self.commit_pending {
             return;
         }
         self.commit_pending = false;
         self.commit_timer.stop();
-        self.commit_now();
+        self.commit_now(coalesce);
     }
 
-    pub(super) fn commit_now(&mut self) {
+    fn commit_now(&mut self, coalesce: bool) {
         // The clips the echo was written for, whatever is selected now; see
         // `commit_targets`. The selection is the fallback for a commit asked
         // for with nothing written, which has nothing to land anyway.
@@ -384,12 +393,21 @@ impl Studio {
         if commands.is_empty() {
             return;
         }
+        let gesture = coalesce.then(|| commit_key(&commands));
+        let command = match commands.len() {
+            1 => commands.remove(0),
+            _ => Command::Batch { commands },
+        };
+        let Some(gesture) = gesture else {
+            self.apply(command);
+            return;
+        };
         // One undo step per gesture, not per pointer move: a commit that
         // changes the same things on the same clips as the last, within a
         // moment of it, folds into the last one's step. The editor does the
         // folding; this decides when a pause is long enough to be a new
         // gesture on the same knob.
-        let key = format!("{}:{}", ids.join("+"), commit_key(&commands));
+        let key = format!("{}:{}", ids.join("+"), gesture);
         let now = std::time::Instant::now();
         let continues = self
             .last_commit
@@ -398,10 +416,6 @@ impl Studio {
         if !continues && let Some(session) = self.session.as_mut() {
             session.end_gesture();
         }
-        let command = match commands.len() {
-            1 => commands.remove(0),
-            _ => Command::Batch { commands },
-        };
         self.apply_within(&key, command);
         self.last_commit = Some((key, now));
     }

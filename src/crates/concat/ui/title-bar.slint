@@ -160,6 +160,7 @@ export component TitleBar inherits Rectangle {
     /// A view was picked from the add-panel list.
     callback add-pane(kind: PaneKind);
     callback ai-opened();
+    in property <int> ai-entry-focus-request: 0;
     callback export-clicked();
 
     height: 32px;
@@ -300,6 +301,20 @@ export component TitleBar inherits Rectangle {
                 accessible-label: self.label;
                 accessible-action-default => { root.ai-opened(); }
                 clicked => { root.ai-opened(); }
+                border-color: ai-entry-key.has-focus ? Theme.fg : Theme.line;
+
+                ai-entry-key := FocusScope {
+                    focus-on-click: false;
+                    property <int> focus-request: root.ai-entry-focus-request;
+                    changed focus-request => { if (self.focus-request > 0) { self.focus(); } }
+                    key-pressed(event) => {
+                        if (event.text == Key.Return || event.text == " ") {
+                            root.ai-opened();
+                            return accept;
+                        }
+                        return reject;
+                    }
+                }
             }
         }
 

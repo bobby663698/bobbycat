@@ -204,6 +204,11 @@ impl Studio {
     /// The timeline and the readouts that follow it: what runs on every
     /// event of a scrub, a drag, a trim or a knob.
     pub fn publish_lanes(&self, app: &App, models: &Models) {
+        self.captions.publish_workbench(
+            self,
+            app.global::<crate::ui::CaptionWorkbench>(),
+            app.global::<crate::ui::CaptionAssist>(),
+        );
         let editor = app.global::<Editor>();
         let project = self.project();
         sync(

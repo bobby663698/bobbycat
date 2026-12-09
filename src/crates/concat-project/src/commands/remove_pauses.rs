@@ -3,6 +3,93 @@
 use super::{Command, CommandError, IdMint, Outcome, apply};
 use crate::model::{ClipKind, Project};
 
+pub(super) fn remove_caption_sentences(
+    project: &mut Project,
+    mint: &mut IdMint,
+    source_clip_id: String,
+    caption_track_id: &str,
+    caption_ids: Vec<String>,
+) -> Result<Outcome, CommandError> {
+    use crate::model::Clip;
+
+    let has_keys = |clip: &Clip| {
+        !clip.keys.is_empty()
+            || clip
+                .filters
+                .iter()
+                .chain(&clip.video_effects)
+                .any(|effect| !effect.keys.is_empty())
+            || clip.masks.iter().any(|mask| !mask.keys.is_empty())
+    };
+    let invalid = || CommandError::InvalidCaptionRemoval;
+    let timeline = project.active();
+    let source = timeline.clip(&source_clip_id).ok_or_else(invalid)?;
+    if !timeline.linkage
+        || source.kind != ClipKind::Video
+        || timeline.background_lane() != Some(source.track_id.as_str())
+        || source.track_id == caption_track_id
+        || timeline.track(caption_track_id).is_none()
+        || source.speed_curve.is_some()
+        || !source.speed.is_finite()
+        || source.speed <= 0.0
+        || has_keys(source)
+        || caption_ids.is_empty()
+    {
+        return Err(invalid());
+    }
+    let mut selected = std::collections::HashSet::new();
+    let mut spans = Vec::with_capacity(caption_ids.len());
+    for id in &caption_ids {
+        let caption = timeline.clip(id).ok_or_else(invalid)?;
+        if !selected.insert(id.as_str())
+            || caption.kind != ClipKind::Text
+            || caption.text.is_none()
+            || caption.track_id != caption_track_id
+            || has_keys(caption)
+        {
+            return Err(invalid());
+        }
+        spans.push((caption.start, caption.start + caption.duration));
+    }
+    let overlaps = |clip: &Clip| {
+        spans
+            .iter()
+            .any(|&(start, end)| clip.start < end && start < clip.start + clip.duration)
+    };
+    if timeline
+        .clips
+        .iter()
+        .any(|clip| clip.id != source_clip_id && clip.track_id == source.track_id && overlaps(clip))
+    {
+        return Err(invalid());
+    }
+    if timeline.clips.iter().any(|clip| {
+        clip.kind == ClipKind::Text
+            && !selected.contains(clip.id.as_str())
+            && has_keys(clip)
+            && overlaps(clip)
+    }) {
+        return Err(CommandError::PauseWouldTrimKeyframedSubtitle);
+    }
+
+    apply(
+        project,
+        mint,
+        Command::Batch {
+            commands: vec![
+                Command::RemoveClips {
+                    clip_ids: caption_ids,
+                    ripple: false,
+                },
+                Command::RemovePauses {
+                    clip_id: source_clip_id,
+                    spans,
+                },
+            ],
+        },
+    )
+}
+
 pub(super) fn remove_pauses(
     project: &mut Project,
     mint: &mut IdMint,

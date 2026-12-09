@@ -2529,6 +2529,10 @@ pub struct TextStyle {
     /// The words themselves, newlines included. The clip's display name is
     /// snapshotted from the first non-empty line.
     pub content: String,
+    /// Optional clip-relative timing for word and character highlighting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "wire::maybe")]
+    pub highlight: Option<crate::caption_timing::CaptionHighlight>,
     /// CSS-style family name, quotes included where the name needs them,
     /// e.g. `"Hanken Grotesk"`. May name a [`CustomFont`] the user added.
     pub font_family: String,
@@ -2644,6 +2648,7 @@ impl Default for TextStyle {
     fn default() -> Self {
         Self {
             content: "Your text".to_owned(),
+            highlight: None,
             // The face BobbyCat ships (`concat_text::BUNDLED_FAMILY`), so a
             // title made without one - by the API, a template, the agent -
             // is drawn in it everywhere rather than in a fallback.
