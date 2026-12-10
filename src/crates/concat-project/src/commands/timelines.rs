@@ -6,6 +6,8 @@
 //! One arm per command, exactly as [`super::apply`] routes them here;
 //! everything these arms share lives in the parent module.
 
+use std::collections::HashMap;
+
 use super::*;
 
 /// Applies one of this module's commands. Any other is a routing error.
@@ -53,9 +55,73 @@ pub(super) fn apply(
                 clips: Vec::new(),
                 linkage,
                 scene,
+                variant_of: None,
+                minimum_duration: None,
                 bookmarks: Vec::new(),
                 extra: Default::default(),
             }));
+            project.active_timeline_id = id.clone();
+            Ok(Outcome {
+                created_id: Some(id),
+                applied: true,
+            })
+        }
+
+        Command::DeriveTimeline {
+            timeline_id,
+            width,
+            height,
+            name,
+        } => {
+            let Some(source) = project.timelines.iter().find(|item| item.id == timeline_id) else {
+                return Ok(Outcome::default());
+            };
+            let video = VideoSettings {
+                width,
+                height,
+                ..source.video
+            };
+            let name = name.trim();
+            if !video.is_sane() || name.is_empty() {
+                return Ok(Outcome::default());
+            }
+
+            let mut copy = (**source).clone();
+            let id = mint.next("tl");
+            copy.id = id.clone();
+            copy.name = name.to_owned();
+            copy.video = video;
+            copy.variant_of = Some(source.variant_of.clone().unwrap_or_else(|| source.id.clone()));
+
+            let tracks: HashMap<_, _> = copy
+                .tracks
+                .iter_mut()
+                .map(|track| {
+                    let new_id = mint.next("t");
+                    (std::mem::replace(&mut track.id, new_id.clone()), new_id)
+                })
+                .collect();
+            let clips: HashMap<_, _> = copy
+                .clips
+                .iter()
+                .map(|clip| (clip.id.clone(), mint.next("c")))
+                .collect();
+            for clip in &mut copy.clips {
+                let clip = Arc::make_mut(clip);
+                clip.id = clips[&clip.id].clone();
+                clip.track_id = tracks[&clip.track_id].clone();
+                clip.detached_from = clip
+                    .detached_from
+                    .as_ref()
+                    .and_then(|parent| clips.get(parent))
+                    .cloned();
+            }
+            for bookmark in &mut copy.bookmarks {
+                bookmark.id = mint.next("bm");
+            }
+            crate::bilingual::remap_pairs(&mut copy, &clips);
+
+            project.timelines.push(Arc::new(copy));
             project.active_timeline_id = id.clone();
             Ok(Outcome {
                 created_id: Some(id),

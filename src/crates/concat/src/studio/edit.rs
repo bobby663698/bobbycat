@@ -249,9 +249,7 @@ impl Studio {
 
     /// Seconds the project runs to, for Fit and for the scroll floor.
     pub fn duration(&self) -> f32 {
-        self.timeline().clips.iter().fold(0.0_f64, |longest, clip| {
-            longest.max(clip.start + clip.duration)
-        }) as f32
+        self.timeline().duration() as f32
     }
 
     /// The edit point next to the playhead - the nearest clip start or end

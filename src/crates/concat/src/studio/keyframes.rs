@@ -2644,6 +2644,13 @@ impl Studio {
             (session.can_undo(), session.can_redo())
         });
         let has_selection_media = !self.media.selected.is_empty();
+        let derive_label = |ratio| {
+            format!(
+                "{} · {} · {ratio}",
+                t("paneSwitcher.timeline"),
+                t("studio.duplicate"),
+            )
+        };
 
         match self.open_menu {
             0 => vec![
@@ -2844,6 +2851,52 @@ impl Studio {
                     checkable: true,
                     checked: self.timeline().linkage,
                 },
+                rule(),
+                row(
+                    "save-short",
+                    t("short.saveSelected"),
+                    Glyph::Export,
+                    "",
+                    selected > 0 && self.session.is_some(),
+                ),
+                rule(),
+                row(
+                    "save-bookmarked-short",
+                    t("short.saveBookmarked"),
+                    Glyph::Export,
+                    "",
+                    self.session.is_some() && self.short_bookmarks().is_some(),
+                ),
+                rule(),
+                row(
+                    "track-reframe",
+                    t("tracking.reframe"),
+                    Glyph::Frame,
+                    "",
+                    selected == 1 && self.output_size().0 < self.output_size().1,
+                ),
+                rule(),
+                row(
+                    "derive-wide",
+                    derive_label("16:9"),
+                    Glyph::Frame,
+                    "",
+                    self.session.is_some(),
+                ),
+                row(
+                    "derive-portrait",
+                    derive_label("9:16"),
+                    Glyph::Frame,
+                    "",
+                    self.session.is_some(),
+                ),
+                row(
+                    "derive-square",
+                    derive_label("1:1"),
+                    Glyph::Frame,
+                    "",
+                    self.session.is_some(),
+                ),
             ],
             2 => vec![
                 row(

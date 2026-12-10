@@ -25,6 +25,17 @@ import { Fmt } from "../util.slint";
 
 export enum ExportPhase { idle, running, done, failed }
 
+export enum ExportQueueAction { add, start, retry, retry-to, remove, replace, skip }
+
+export struct ExportQueueRow {
+    path: string,
+    summary: string,
+    status: string,
+    detail: string,
+    retry: bool,
+    removable: bool,
+}
+
 export struct ExportData {
     open: bool,
     /// the file name, without folder or extension
@@ -96,8 +107,14 @@ export struct ExportData {
     /// Localized notes from the completed export.
     notes: [string],
     done-size: string,
-    /// nothing on the timeline to export
+    /// Whether the chosen scope has any exportable content.
     empty: bool,
+    queue-rows: [ExportQueueRow],
+    queue-message: string,
+    queue-working: bool,
+    queue-pending: bool,
+    queue-conflict: int,
+    queue-conflict-path: string,
 }
 
 // One tile of the summary block.
@@ -445,6 +462,77 @@ component OutputSection inherits DialogSection {
     }
 }
 
+component ExportQueueSection inherits DialogSection {
+    in property <[ExportQueueRow]> rows;
+    callback action(action: ExportQueueAction, index: int);
+
+    title: I18n.t("export.queueTitle");
+    first: true;
+
+    VerticalLayout {
+        spacing: 8px;
+
+        for row[index] in root.rows: Rectangle {
+            border-radius: Theme.r;
+            background: Theme.field;
+
+            VerticalLayout {
+                padding: 10px;
+                spacing: 4px;
+
+                Text {
+                    text: row.status;
+                    color: Theme.fg;
+                    font-size: Theme.fs;
+                    font-weight: Theme.weight-title;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: row.summary;
+                    color: Theme.fg;
+                    font-size: Theme.fs-sm;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: row.path;
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs-sm;
+                    wrap: char-wrap;
+                }
+                if row.detail != "": Text {
+                    text: row.detail;
+                    color: Theme.fg;
+                    font-size: Theme.fs-sm;
+                    wrap: word-wrap;
+                }
+
+                if row.retry: HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        label: I18n.t("export.queueRetryTo");
+                        clicked => { root.action(ExportQueueAction.retry-to, index); }
+                    }
+                }
+
+                if row.removable: HorizontalLayout {
+                    alignment: start;
+                    spacing: 6px;
+
+                    if row.retry: Button {
+                        label: I18n.t("export.queueRetry");
+                        clicked => { root.action(ExportQueueAction.retry, index); }
+                    }
+                    Button {
+                        label: I18n.t("common.remove");
+                        ghost: true;
+                        clicked => { root.action(ExportQueueAction.remove, index); }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // What is under the groups: the failure, the progress, the result, and
 // the button that starts it all.
 component ExportFooter inherits VerticalLayout {
@@ -459,6 +547,7 @@ component ExportFooter inherits VerticalLayout {
     callback cancel();
     callback reveal();
     callback again();
+    callback queue-action(action: ExportQueueAction, index: int);
 
     property <bool> running: root.data.phase == ExportPhase.running;
 
@@ -494,7 +583,7 @@ component ExportFooter inherits VerticalLayout {
         }
     }
 
-    if root.running: HorizontalLayout {
+    if root.running && !root.data.queue-working: HorizontalLayout {
         spacing: 8px;
 
         Text {
@@ -522,7 +611,7 @@ component ExportFooter inherits VerticalLayout {
         }
     }
 
-    if root.running: Progress { value: root.data.progress; live: true; }
+    if root.running && !root.data.queue-working: Progress { value: root.data.progress; live: true; }
 
     if root.running: HorizontalLayout {
         alignment: start;
@@ -568,7 +657,55 @@ component ExportFooter inherits VerticalLayout {
         }
     }
 
-    if root.data.phase == ExportPhase.idle || root.data.phase == ExportPhase.failed:
+    if !root.phone && root.data.queue-message != "": Text {
+        text: root.data.queue-message;
+        color: Theme.danger;
+        font-size: Theme.fs;
+        wrap: char-wrap;
+    }
+
+    if !root.phone && root.data.queue-conflict-path != "": VerticalLayout {
+        spacing: 6px;
+
+        Text {
+            text: I18n.t1("export.replaceFileMessage", root.data.queue-conflict-path);
+            color: Theme.fg;
+            font-size: Theme.fs;
+            wrap: char-wrap;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 6px;
+
+            Button {
+                label: I18n.t("export.queueSkip");
+                clicked => { root.queue-action(ExportQueueAction.skip, root.data.queue-conflict); }
+            }
+            Button {
+                label: I18n.t("export.replace");
+                danger: true;
+                clicked => { root.queue-action(ExportQueueAction.replace, root.data.queue-conflict); }
+            }
+        }
+    }
+
+    if !root.phone && !root.running && !root.data.queue-working:
+    HorizontalLayout {
+        alignment: end;
+        spacing: 6px;
+
+        if root.data.phase != ExportPhase.done: Button {
+            label: I18n.t("export.queueAdd");
+            enabled: !root.data.empty && root.data.name != "";
+            clicked => { root.queue-action(ExportQueueAction.add, -1); }
+        }
+        if root.data.queue-pending: Button {
+            label: I18n.t("export.queueStart");
+            clicked => { root.queue-action(ExportQueueAction.start, -1); }
+        }
+    }
+
+    if !root.data.queue-working && (root.data.phase == ExportPhase.idle || root.data.phase == ExportPhase.failed):
     HorizontalLayout {
         alignment: root.narrow ? stretch : end;
         Button {
@@ -631,6 +768,7 @@ export component ExportDialog inherits Rectangle {
     callback cancel();
     callback reveal();
     callback again();
+    callback queue-action(action: ExportQueueAction, index: int);
 
     property <bool> running: root.data.phase == ExportPhase.running;
     /// How many columns the width holds. Three groups a column wide need
@@ -747,6 +885,11 @@ export component ExportDialog inherits Rectangle {
                 Measure {
                     padding-top: 8px;
                     padding-bottom: 16px;
+
+                    if !root.phone && root.data.queue-rows.length > 0: ExportQueueSection {
+                        rows: root.data.queue-rows;
+                        action(action, index) => { root.queue-action(action, index); }
+                    }
 
                     if root.data.phase == ExportPhase.done && root.data.notes.length > 0: VerticalLayout {
                         padding: 12px;
@@ -888,6 +1031,7 @@ export component ExportDialog inherits Rectangle {
                     cancel => { root.cancel(); }
                     reveal => { root.reveal(); }
                     again => { root.again(); }
+                    queue-action(action, index) => { root.queue-action(action, index); }
                 }
             }
         }

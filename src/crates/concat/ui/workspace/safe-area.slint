@@ -1,0 +1,246 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah and BobbyCat contributors
+
+import { Button, CheckBox } from "std-widgets.slint";
+import { Glyph } from "../icons.slint";
+import { I18n } from "../i18n.slint";
+import { IconButton } from "../primitives/panel.slint";
+import { Theme } from "../theme/theme.slint";
+import { Fmt } from "../util.slint";
+
+export struct SafeAreaRect {
+    left: float,
+    top: float,
+    right: float,
+    bottom: float,
+}
+
+export struct SafeAreaGuides {
+    title: SafeAreaRect,
+    caption: SafeAreaRect,
+    control-right: SafeAreaRect,
+    control-bottom: SafeAreaRect,
+}
+
+export struct SafeAreaWarning {
+    id: string,
+    name: string,
+    seconds: float,
+    title: bool,
+    caption: bool,
+    outside: bool,
+    blocked: bool,
+    locked: bool,
+}
+
+export global SafeAreaReview {
+    in-out property <bool> shown: false;
+    in-out property <bool> check-titles: true;
+    in-out property <bool> check-captions: true;
+    in-out property <bool> reserve-controls: true;
+    in-out property <string> report-scope;
+    in property <SafeAreaGuides> guides;
+    in property <[SafeAreaWarning]> warnings;
+    in property <bool> checked;
+    in property <bool> incomplete;
+    callback settings-changed();
+    callback scan();
+    callback jump(id: string, seconds: float);
+}
+
+global SafeAreaWords {
+    public pure function reason(warning: SafeAreaWarning) -> string {
+        return (warning.title ? I18n.t("safeArea.titleRule") : "")
+            + (warning.title && warning.caption ? " · " : "")
+            + (warning.caption ? I18n.t("safeArea.captionRule") : "")
+            + (warning.outside && !warning.title && !warning.caption
+                ? I18n.t("safeArea.outside") : "")
+            + (warning.blocked && (warning.outside || warning.title || warning.caption) ? " · " : "")
+            + (warning.blocked ? I18n.t("safeArea.blocked") : "");
+    }
+}
+
+export component SafeAreaToggle inherits IconButton {
+    glyph: Glyph.frame;
+    label: I18n.t("safeArea.review");
+    checked: SafeAreaReview.shown;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.clicked(); }
+    clicked => { SafeAreaReview.shown = !SafeAreaReview.shown; }
+}
+
+component GuideBox inherits Rectangle {
+    in property <SafeAreaRect> bounds;
+    in property <color> line;
+    in property <color> fill: transparent;
+
+    Rectangle {
+        x: parent.width * root.bounds.left;
+        y: parent.height * root.bounds.top;
+        width: parent.width * Math.max(0, root.bounds.right - root.bounds.left);
+        height: parent.height * Math.max(0, root.bounds.bottom - root.bounds.top);
+        visible: self.width > 0px && self.height > 0px;
+        background: root.fill;
+        border-color: root.line;
+        border-width: 1px;
+    }
+}
+
+/// Mount over the rendered frame with the same width and height as the stage.
+export component SafeAreaOverlay inherits Rectangle {
+    visible: SafeAreaReview.shown;
+    clip: true;
+
+    if SafeAreaReview.reserve-controls: GuideBox {
+        width: root.width;
+        height: root.height;
+        bounds: SafeAreaReview.guides.control-right;
+        line: Theme.warn;
+        fill: Theme.warn.with-alpha(0.18);
+    }
+    if SafeAreaReview.reserve-controls: GuideBox {
+        width: root.width;
+        height: root.height;
+        bounds: SafeAreaReview.guides.control-bottom;
+        line: Theme.warn;
+        fill: Theme.warn.with-alpha(0.18);
+    }
+    if SafeAreaReview.check-titles: GuideBox {
+        width: root.width;
+        height: root.height;
+        bounds: SafeAreaReview.guides.title;
+        line: Theme.on-scrim;
+    }
+    if SafeAreaReview.check-captions: GuideBox {
+        width: root.width;
+        height: root.height;
+        bounds: SafeAreaReview.guides.caption;
+        line: Theme.accent;
+    }
+}
+
+export component SafeAreaControls inherits VerticalLayout {
+    in property <float> frame-rate: 30;
+    property <int> warning-index: 0;
+    property <int> warning-count: SafeAreaReview.warnings.length;
+    property <string> report-scope: SafeAreaReview.report-scope;
+
+    changed warning-count => { root.warning-index = 0; }
+    changed report-scope => { root.warning-index = 0; }
+
+    spacing: 4px;
+    padding: 6px;
+
+    HorizontalLayout {
+        spacing: 4px;
+
+        CheckBox {
+            text: I18n.t("safeArea.titles");
+            accessible-label: I18n.t("safeArea.titleRule");
+            checked <=> SafeAreaReview.check-titles;
+            toggled => { SafeAreaReview.settings-changed(); }
+        }
+        CheckBox {
+            text: I18n.t("captions.captions");
+            accessible-label: I18n.t("safeArea.captionRule");
+            checked <=> SafeAreaReview.check-captions;
+            toggled => { SafeAreaReview.settings-changed(); }
+        }
+        CheckBox {
+            text: I18n.t("safeArea.controls");
+            accessible-label: I18n.t("safeArea.blocked");
+            checked <=> SafeAreaReview.reserve-controls;
+            toggled => { SafeAreaReview.settings-changed(); }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 4px;
+
+        Button {
+            text: I18n.t("safeArea.scan");
+            enabled: SafeAreaReview.check-titles || SafeAreaReview.check-captions
+                || SafeAreaReview.reserve-controls;
+            clicked => { SafeAreaReview.scan(); }
+        }
+
+        if root.warning-count == 0: Text {
+            text: !SafeAreaReview.checked
+                ? I18n.t("safeArea.notChecked")
+                : SafeAreaReview.incomplete
+                    ? I18n.t("safeArea.incomplete")
+                    : I18n.t("safeArea.clear");
+            color: Theme.fg-muted;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+    }
+
+    if root.warning-count > 0: VerticalLayout {
+        spacing: 3px;
+        property <int> index: Math.min(root.warning-index, root.warning-count - 1);
+        property <SafeAreaWarning> warning: SafeAreaReview.warnings[self.index];
+
+        Text {
+            text: Fmt.frames-timecode(parent.warning.seconds, root.frame-rate)
+                + " · " + (parent.warning.name != "" ? parent.warning.name
+                    : I18n.t("safeArea.textClip"));
+            color: Theme.fg;
+            overflow: elide;
+        }
+        Text {
+            text: SafeAreaWords.reason(parent.warning)
+                + (parent.warning.locked
+                    ? " · " + I18n.t("safeArea.locked") : "");
+            color: Theme.warn;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            spacing: 4px;
+            property <SafeAreaWarning> warning: parent.warning;
+
+            if root.warning-count > 1: IconButton {
+                glyph: Glyph.chevron-left;
+                label: I18n.t("safeArea.previousWarning");
+                accessible-role: button;
+                accessible-label: self.label;
+                accessible-action-default => { self.clicked(); }
+                clicked => {
+                    root.warning-index = Math.mod(root.warning-index + root.warning-count - 1,
+                        root.warning-count);
+                }
+            }
+            Text {
+                text: (root.warning-index + 1) + " / " + root.warning-count;
+                color: Theme.fg-muted;
+                vertical-alignment: center;
+                font-family: Theme.font-technical;
+            }
+            if root.warning-count > 1: IconButton {
+                glyph: Glyph.chevron-right;
+                label: I18n.t("safeArea.nextWarning");
+                accessible-role: button;
+                accessible-label: self.label;
+                accessible-action-default => { self.clicked(); }
+                clicked => {
+                    root.warning-index = Math.mod(root.warning-index + 1, root.warning-count);
+                }
+            }
+            Button {
+                text: I18n.t("safeArea.jump");
+                clicked => { SafeAreaReview.jump(parent.warning.id, parent.warning.seconds); }
+            }
+        }
+    }
+
+    if SafeAreaReview.incomplete: Text {
+        text: I18n.t("safeArea.partial");
+        color: Theme.warn;
+        wrap: word-wrap;
+    }
+}

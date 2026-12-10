@@ -83,6 +83,7 @@ mod source;
 mod speed_ramp;
 mod start_watch;
 mod stickers;
+mod short_project;
 mod studio;
 mod sysinfo;
 /// Native Wayland file drops, which winit does not report; see the module.
@@ -855,6 +856,19 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
 
     let editor = app.global::<Editor>();
 
+    let review = app.global::<crate::ui::SafeAreaReview>();
+    review.on_settings_changed(|| {
+        Shell::with(|shell, app| shell.studio.borrow().publish_safe_area(&app));
+    });
+    review.on_scan(|| {
+        Shell::with(|shell, app| shell.studio.borrow_mut().scan_safe_area(&app));
+    });
+    review.on_jump(|id, seconds| {
+        Shell::with(|shell, app| {
+            shell.studio.borrow_mut().jump_safe_area(&app, id.as_str(), seconds);
+            shell.studio.borrow().publish(&app, &shell.models);
+        });
+    });
     // ── the launch screen ──
     app.on_start_compose(on_window!(|state| {
         state.handle(Msg::Start(StartMsg::Compose));
@@ -2175,6 +2189,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             let Some(chord) = chord else {
                 return;
             };
+            if app.get_tracking().open {
+                handled = true;
+                return;
+            }
             // Escape puts an armed eyedropper down before it means anything
             // else.
             if chord == "escape" && shell.studio.borrow_mut().cancel_colour_pick() {
@@ -2188,7 +2206,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                     .borrow()
                     .source
                     .as_ref()
-                    .is_some_and(|source| source.return_to_ai)
+                    .is_some_and(|source| source.return_to_ai || source.return_to_tracking)
             {
                 handled = true;
                 shell.studio.borrow_mut().close_source();
@@ -2207,6 +2225,18 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             let Some(action) = action else {
                 return;
             };
+            // The tracking audition may play, but editor chords may not alter its source project.
+            if action != "play"
+                && shell
+                    .studio
+                    .borrow()
+                    .source
+                    .as_ref()
+                    .is_some_and(|source| source.return_to_tracking)
+            {
+                handled = true;
+                return;
+            }
             // Save is the one chord that means the same in a field, under a
             // sheet and on the timeline. Every other chord is the editor's,
             // and a key that came out of a text field or past a sheet was
@@ -2336,6 +2366,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             )));
         }
     ));
+    app.on_tracking_preview(on_window!(|state| {
+        state.handle(Msg::Tracking(TrackingMsg::PreviewReframe));
+    }));
     app.on_tracking_confirmed(on_window!(|state| {
         state.handle(Msg::Tracking(TrackingMsg::Follow));
     }));
@@ -2568,6 +2601,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     app.on_export_cancel(on_window!(|state| {
         state.handle(Msg::Export(ExportMsg::Cancel));
+    }));
+    app.on_export_queue_action(on_window!(|state, action: ui::ExportQueueAction, index: i32| {
+        state.handle(Msg::Export(ExportMsg::Queue(action, index)));
     }));
     app.on_export_start(on_window!(|state| {
         state.handle(Msg::Export(ExportMsg::Start));
@@ -2878,12 +2914,31 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                             },
                         ),
                         "export" => state.handle(Msg::Export(ExportMsg::Open)),
+                        "derive-wide" | "derive-portrait" | "derive-square" => {
+                            let (ratio, output) = match action.as_str() {
+                                "derive-wide" => ("16:9", studio::OUTPUTS[0]),
+                                "derive-portrait" => ("9:16", studio::OUTPUTS[2]),
+                                _ => ("1:1", studio::OUTPUTS[3]),
+                            };
+                            let source = state.timeline();
+                            let timeline_id = source.id.clone();
+                            let name = format!("{} · {ratio}", source.name);
+                            state.apply(concat_project::Command::DeriveTimeline {
+                                timeline_id,
+                                width: output.0 as u32,
+                                height: output.1 as u32,
+                                name,
+                            });
+                        }
+                        "save-short" => state.save_short(false),
+                        "save-bookmarked-short" => state.save_short(true),
                         "template" => state.save_template(),
                         "speech" => state.handle(Msg::Speech(SpeechMsg::Open)),
                         "scripts" => state.handle(Msg::Scripts(panes::scripts::ScriptsMsg::Open)),
                         "scenes" => state.handle(Msg::Scenes(panes::scenes::ScenesMsg::Open)),
                         "plugins" => state.handle(Msg::Plugins(panes::plugins::PluginsMsg::Open)),
                         "track" => state.handle(Msg::Tracking(TrackingMsg::Pick)),
+                        "track-reframe" => state.handle(Msg::Tracking(TrackingMsg::PickReframe)),
                         "ask" => state.handle(Msg::Ai(AiMsg::Open)),
                         "detect-pauses" => {
                             state.handle(Msg::Pause(panes::pauses::PauseMsg::Open));

@@ -3,6 +3,8 @@
 
 //! Links two existing subtitle clips and tracks whether the translation needs review.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::commands::{CommandError, Outcome};
@@ -72,6 +74,29 @@ fn read_pairs(timeline: &Timeline) -> Result<Vec<SubtitlePair>, CommandError> {
         }
         None => Ok(Vec::new()),
     }
+}
+
+pub(crate) fn remap_pairs(timeline: &mut Timeline, clips: &HashMap<String, String>) {
+    if !timeline.extra.contains_key(PAIRS) {
+        return;
+    }
+    let Ok(mut pairs) = read_pairs(timeline) else {
+        return;
+    };
+    pairs.retain_mut(|pair| {
+        let (Some(source), Some(translation)) =
+            (clips.get(&pair.source_id), clips.get(&pair.translation_id))
+        else {
+            return false;
+        };
+        pair.source_id.clone_from(source);
+        pair.translation_id.clone_from(translation);
+        true
+    });
+    timeline.extra.insert(
+        PAIRS.into(),
+        serde_json::to_value(pairs).expect("subtitle links serialize"),
+    );
 }
 
 fn subtitle_clips<'a>(

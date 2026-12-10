@@ -9,6 +9,7 @@ import { IconButton } from "../primitives/panel.slint";
 import { Tip } from "../primitives/tooltip.slint";
 import { NumberField } from "../primitives/number-field.slint";
 import { Select } from "../primitives/select.slint";
+import { SafeAreaControls, SafeAreaOverlay, SafeAreaReview, SafeAreaToggle } from "safe-area.slint";
 import { Pane, PaneHeader } from "pane.slint";
 import { PaneKind, PaneSwitcher } from "pane-switcher.slint";
 import { ClipKind, StageGuideData, StageItemData } from "../timeline/model.slint";
@@ -854,6 +855,10 @@ export component PreviewPane inherits Rectangle {
                 }
             }
 
+            if root.source-name == "": VerticalLayout {
+                alignment: center;
+                SafeAreaToggle {}
+            }
             VerticalLayout {
                 alignment: center;
                 PaneSwitcher {
@@ -866,6 +871,9 @@ export component PreviewPane inherits Rectangle {
             }
         }
 
+        if !root.bare && root.source-name == "" && SafeAreaReview.shown: SafeAreaControls {
+            frame-rate: root.frame-rate;
+        }
         // ── the viewport ─────────────────────────────────────────────────
         viewport := Rectangle {
             vertical-stretch: 1;
@@ -1074,6 +1082,11 @@ export component PreviewPane inherits Rectangle {
                     height: parent.height;
                     source: root.frame;
                     image-fit: contain;
+                }
+
+                if !root.bare && root.source-name == "": SafeAreaOverlay {
+                    width: parent.width;
+                    height: parent.height;
                 }
             }
 

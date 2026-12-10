@@ -27,6 +27,12 @@ use crate::studio::{AUDIO_BPS, EXPORT_CRF, EXPORT_SHORT_SIDES, RATES, Studio, ho
 use crate::ui::{ExportData, ExportPhase};
 use slint::{ModelRc, SharedString, VecModel};
 
+mod export_queue;
+mod queue_output;
+use crate::ui::ExportQueueAction;
+use export_queue::ExportQueue;
+use queue_output::QueueOutput;
+
 /// Everything that can happen to the export sheet.
 #[derive(Clone, Debug)]
 pub enum ExportMsg {
@@ -56,12 +62,29 @@ pub enum ExportMsg {
     /// Start over a file already there: the confirmation sheet's answer.
     Overwrite,
     Cancel,
+    /// A desktop action on the export queue or one of its rows.
+    Queue(ExportQueueAction, i32),
+    /// The folder picker answered for an existing queue item.
+    QueueFolderChosen {
+        /// The row to retry.
+        index: usize,
+        /// Its destination when the picker was opened.
+        previous: String,
+        /// The chosen folder.
+        folder: std::path::PathBuf,
+        /// The open project's generation when the picker was opened.
+        epoch: u64,
+    },
+    /// A completed queue item, kept separate from a direct render.
+    QueueFinished(usize, Result<ExportReport, String>, ExportFormat),
     /// The render's worker reporting where it is.
     Progress {
         /// Of the whole, `0..=1`.
         fraction: f32,
         /// What it is doing, in the person's language.
         stage: String,
+        /// A row for a queued render; None for a direct render.
+        queue_index: Option<usize>,
     },
     /// The render's worker is done: the file and its notes, or why it failed.
     Finished(Result<ExportReport, String>, ExportFormat),
@@ -101,6 +124,18 @@ impl ExportScope {
     }
 }
 
+/// Everything a render needs from the edit and its form.
+#[derive(Clone)]
+struct ExportPlan {
+    project: concat_project::model::Project,
+    folder: std::path::PathBuf,
+    spec: ExportSpec,
+    format: ExportFormat,
+    rate: (i64, i64),
+    timeline_ids: Vec<String>,
+    multi: bool,
+}
+
 /// The export sheet's state.
 pub struct ExportPane {
     pub open: bool,
@@ -129,6 +164,7 @@ pub struct ExportPane {
     pub written: String,
     /// When the render started, for a real ETA.
     started_at: Option<std::time::Instant>,
+    queue: ExportQueue,
 }
 
 impl Default for ExportPane {
@@ -159,6 +195,7 @@ impl Default for ExportPane {
             notes: Vec::new(),
             written: String::new(),
             started_at: None,
+            queue: ExportQueue::default(),
         }
     }
 }
@@ -172,6 +209,10 @@ impl ExportPane {
         match msg {
             ExportMsg::Open => {
                 self.open = true;
+                self.reset_queue_for_project();
+                if self.phase == ExportPhase::Running {
+                    return;
+                }
                 self.phase = ExportPhase::Idle;
                 self.message.clear();
                 self.notes.clear();
@@ -229,13 +270,34 @@ impl ExportPane {
             }
             ExportMsg::Start => self.start(studio),
             ExportMsg::Overwrite => self.begin(studio, true),
+            ExportMsg::Queue(action, index) => self.queue_action(action, index, studio),
+            ExportMsg::QueueFolderChosen {
+                index,
+                previous,
+                folder,
+                epoch,
+            } => {
+                if epoch == crate::host::project_epoch() {
+                    self.retry_queue_in_folder(index, &previous, &folder, studio);
+                }
+            }
+            ExportMsg::QueueFinished(index, result, format) => {
+                self.finish_queue_item(index, result, format, studio)
+            }
+            ExportMsg::Cancel if self.queue_active().is_some() => {
+                self.cancel_queue(studio);
+            }
             ExportMsg::Cancel => {
                 studio.host.exporter.cancel();
                 self.phase = ExportPhase::Idle;
                 self.progress = 0.0;
             }
-            ExportMsg::Progress { fraction, stage } => {
-                if self.phase == ExportPhase::Running {
+            ExportMsg::Progress {
+                fraction,
+                stage,
+                queue_index,
+            } => {
+                if self.phase == ExportPhase::Running && self.queue_active() == queue_index {
                     // Gone back: the export started again from its first
                     // frame on the slower encoder, and the time left is
                     // reckoned from there.
@@ -246,11 +308,9 @@ impl ExportPane {
                     self.stage = stage;
                 }
             }
+            ExportMsg::Finished(..) if self.queue_active().is_some() => {}
             ExportMsg::Finished(Ok(ExportReport { path, notes }), format) => {
-                if studio.prefs.last_export_format.as_ref() != Some(&format) {
-                    studio.prefs.last_export_format = Some(format);
-                    studio.prefs.save(&studio.host.dirs);
-                }
+                Self::remember_format(format, studio);
                 self.phase = ExportPhase::Done;
                 self.progress = 1.0;
                 self.written = path.clone();
@@ -283,6 +343,13 @@ impl ExportPane {
                 self.message = error.clone();
                 studio.notify(&tf("export.exportFailed", &[&error]), true);
             }
+        }
+    }
+
+    fn remember_format(format: ExportFormat, studio: &mut Studio) {
+        if studio.prefs.last_export_format.as_ref() != Some(&format) {
+            studio.prefs.last_export_format = Some(format);
+            studio.prefs.save(&studio.host.dirs);
         }
     }
 
@@ -534,126 +601,120 @@ impl ExportPane {
     /// a single scene keeps only the timelines grouped in the active one.
     fn export_timeline_ids<'a>(&self, studio: &'a Studio) -> Vec<&'a str> {
         let project = studio.project();
-        let order = concat_export::flatten::timeline_order(project);
         match self.scope {
-            ExportScope::Timeline => {
-                let active = project.active_timeline_id.as_str();
-                order
-                    .into_iter()
-                    .find(|id| *id == active)
-                    .into_iter()
-                    .collect()
+            ExportScope::Timeline => vec![project.active().id.as_str()],
+            ExportScope::Scene => concat_export::flatten::composition_timeline_order(
+                project,
+                Some(project.active().scene.as_str()),
+            ),
+            ExportScope::AllScenes => {
+                concat_export::flatten::composition_timeline_order(project, None)
             }
-            ExportScope::Scene => {
-                let scene = project.active().scene.as_str();
-                order
-                    .into_iter()
-                    .filter(|id| {
-                        project
-                            .timelines
-                            .iter()
-                            .find(|timeline| timeline.id == **id)
-                            .is_some_and(|timeline| timeline.scene == scene)
-                    })
-                    .collect()
-            }
-            ExportScope::AllScenes => order,
         }
     }
 
-    /// Starts the render on a worker, once the name is a file's and no
-    /// file is already there; its reports come back as messages.
     fn start(&mut self, studio: &mut Studio) {
         self.begin(studio, false);
     }
 
-    /// [`ExportPane::start`], with `overwrite` saying the person has
-    /// answered the sheet that asked about the file already there.
     fn begin(&mut self, studio: &mut Studio, overwrite: bool) {
-        if studio.session.is_none() {
+        if self.phase == ExportPhase::Running
+            || self.queue_is_processing()
+            || studio.session.is_none()
+        {
             return;
         }
-        if !self.has_content(studio) {
-            self.phase = ExportPhase::Failed;
-            self.message = t("export.nothingTimelineExport");
-            return;
-        }
-        // The name is a file's, or the sheet says what is wrong with it: an
-        // empty one wrote a hidden `.mp4`, and a slash made folders (audit
-        // 2026-10-09, finding 7).
-        let Some(name) = file_name(&self.name) else {
-            self.phase = ExportPhase::Failed;
-            self.message = t("export.nameNeedsToBeAFileName");
-            return;
-        };
-        let output = format!(
-            "{}/{name}.{}",
-            self.folder.trim_end_matches('/'),
-            self.codec(studio).container()
-        );
-        // A file already there is replaced once the person has said so:
-        // the confirmation sheet asks, and its answer comes back as
-        // `Overwrite`. Nothing is written until then; the engine renders
-        // beside the file and renames over it at the end.
-        if !overwrite && std::path::Path::new(&output).exists() {
-            studio.confirm = Some(crate::studio::Confirm::ReplaceExport { path: output });
-            return;
-        }
-        let job = match studio.host.exporter.begin() {
-            Ok(job) => job,
+        let plan = match self.plan(studio) {
+            Ok(plan) => plan,
             Err(error) => {
                 self.phase = ExportPhase::Failed;
                 self.message = error;
                 return;
             }
         };
-        let Some(session) = studio.session.as_ref() else {
+        let output = &plan.spec.output;
+        if !overwrite && std::path::Path::new(output).exists() {
+            studio.confirm = Some(crate::studio::Confirm::ReplaceExport {
+                path: output.clone(),
+            });
             return;
+        }
+        if let Err(error) = self.render_plan(studio, plan, None) {
+            self.phase = ExportPhase::Failed;
+            self.message = error;
+        }
+    }
+
+    fn plan(&self, studio: &Studio) -> Result<ExportPlan, String> {
+        let Some(session) = studio.session.as_ref() else {
+            return Err(t("export.nothingTimelineExport"));
         };
+        if !self.has_content(studio) {
+            return Err(t("export.nothingTimelineExport"));
+        }
+        let Some(name) = file_name(&self.name) else {
+            return Err(t("export.nameNeedsToBeAFileName"));
+        };
+        let codec = self.codec(studio);
+        let output = format!(
+            "{}/{name}.{}",
+            self.folder.trim_end_matches('/'),
+            codec.container()
+        );
         let spec = ExportSpec {
-            output: output.clone(),
-            // Unused at an average bitrate; the quality the encoder falls
-            // back on were it ever not given one.
+            output,
             crf: EXPORT_CRF,
             preset: "veryfast".into(),
-            codec: self.codec(studio),
+            codec,
             ten_bit: self.deep(studio),
             rate_mode: concat_media::RateMode::Average,
             bitrate_kbps: self.target_kbps(studio),
-            // Video range, what every player and every platform expects.
             color_range: ColorRange::Limited,
             hdr: self.hdr(studio),
         };
-        // What the export's thread needs, taken here and nothing more: a
-        // copy of the edit, its folder, the frame and the rate, and the
-        // handles on the painter and the monitor. Everything that takes
-        // time is done on that thread - the titles painted, which waits
-        // on the fonts a preview worker holds for the whole of its batch;
-        // the edit flattened; the preview's decoders closed; the GPU
-        // chosen - and the window goes on answering: hundreds of captions
-        // are seconds of painting on a phone, and Android closes an app
-        // whose window does not answer a touch for five.
-        let project = session.project().clone();
-        let project_dir = std::path::PathBuf::from(session.path());
         let (width, height) = self.size(studio);
         let format = ExportFormat {
-            codec: spec.codec.name().into(),
+            codec: codec.name().into(),
             width,
             height,
-            bitrate_kbps: spec.codec.rate_controlled().then_some(spec.bitrate_kbps),
+            bitrate_kbps: codec.rate_controlled().then_some(spec.bitrate_kbps),
         };
-        let (num, den) = self.rate(studio);
+        Ok(ExportPlan {
+            project: session.project().clone(),
+            folder: std::path::PathBuf::from(session.path()),
+            spec,
+            format,
+            rate: self.rate(studio),
+            timeline_ids: self
+                .export_timeline_ids(studio)
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+            multi: self.scope != ExportScope::Timeline,
+        })
+    }
+
+    // Every render uses the same worker, whether requested directly or queued.
+    fn render_plan(
+        &mut self,
+        studio: &mut Studio,
+        plan: ExportPlan,
+        queue: Option<(usize, bool)>,
+    ) -> Result<(), String> {
+        let job = studio.host.exporter.begin()?;
+        let ExportPlan {
+            project,
+            folder: project_dir,
+            mut spec,
+            format,
+            rate: (num, den),
+            timeline_ids: export_ids,
+            multi,
+        } = plan;
+        let queue_index = queue.map(|(index, _)| index);
+        let (width, height) = (format.width, format.height);
         let titles = std::sync::Arc::clone(&studio.host.titles);
         let monitor = studio.host.monitor.clone();
-        // Owned ids for the worker: which timelines this export plays and in
-        // what order. The active timeline alone keeps the old one-timeline
-        // export; a scene or the whole project flattens a run of them.
-        let export_ids: Vec<String> = self
-            .export_timeline_ids(studio)
-            .iter()
-            .map(|id| (*id).to_owned())
-            .collect();
-        let multi = self.scope != ExportScope::Timeline;
 
         studio.pause();
         self.phase = ExportPhase::Running;
@@ -669,56 +730,49 @@ impl ExportPane {
                 let job = job;
                 let cancel = job.cancel_flag();
                 let stopped = || cancel.load(std::sync::atomic::Ordering::Relaxed);
-                // At the export's own frame, not the project's: a 4K export
-                // of an HD edit was its captions painted at HD and scaled
-                // up, soft. The API's export paints them so too.
-                let Some(titles) = titles.clips_unless(&project, width, height, cancel) else {
-                    return Err("export cancelled".to_owned());
+                let output = queue
+                    .map(|(_, replace)| QueueOutput::new(&spec.output, replace))
+                    .transpose()?;
+                if let Some(output) = &output {
+                    spec.output = output.render_path().to_string_lossy().into_owned();
+                }
+                let finish = |mut report: ExportReport| {
+                    if let Some(output) = output {
+                        report.path = output.publish(cancel)?;
+                    }
+                    Ok(report)
                 };
-                let painted = titles;
+                // Paint at the export frame; for a scene, each timeline's titles
+                // are placed at the same offset as its media and audio.
                 let mut request = if multi {
-                    // Flatten the run of timelines back to back, then place
-                    // every painted title at the same point in the run as
-                    // the timeline it belongs to. A title's start is local
-                    // to its own timeline; without this it would sit over
-                    // the first scene no matter where it was authored.
                     let ids: Vec<&str> = export_ids.iter().map(String::as_str).collect();
-                    let clips =
+                    let mut clips =
                         concat_export::flatten::flatten_scenes(&project, Some(&project_dir), &ids);
-                    let mut offset_of: std::collections::HashMap<&str, f64> =
-                        std::collections::HashMap::new();
-                    let mut at = 0.0_f64;
-                    for id in &ids {
-                        offset_of.insert(*id, at);
-                        if let Some(timeline) = project.timelines.iter().find(|t| t.id == **id) {
-                            at += timeline.duration();
-                        }
+                    let mut view = project.clone();
+                    let mut offset = 0.0;
+                    for id in export_ids {
+                        view.active_timeline_id = id;
+                        let painted = titles
+                            .clips_unless(&view, width, height, cancel)
+                            .ok_or_else(|| "export cancelled".to_owned())?;
+                        clips.extend(painted.into_iter().map(|title| {
+                            let mut clip = title.clip;
+                            clip.start += offset;
+                            clip
+                        }));
+                        offset += view.active().duration();
                     }
-                    // Find the timeline a painted title was authored on by
-                    // its source clip's id.
-                    let timeline_of = |clip_id: &str| {
-                        project.timelines.iter().find_map(|timeline| {
-                            timeline
-                                .clips
-                                .iter()
-                                .any(|clip| clip.id == clip_id)
-                                .then_some(timeline.id.as_str())
-                        })
-                    };
-                    let mut all = clips;
-                    for title in painted {
-                        let mut clip = title.clip;
-                        if let Some(id) = timeline_of(&title.clip_id)
-                            && let Some(offset) = offset_of.get(id)
-                        {
-                            clip.start += *offset;
-                        }
-                        all.push(clip);
-                    }
-                    export::request_from_clips(&project, &spec, all)
+                    export::request_from_clips(&project, &spec, clips)
                 } else {
-                    let titles = painted.into_iter().map(|title| title.clip).collect();
-                    export::request_for(&project, &project_dir, &spec, titles)
+                    let painted = titles
+                        .clips_unless(&project, width, height, cancel)
+                        .ok_or_else(|| "export cancelled".to_owned())?;
+                    export::request_for(
+                        &project,
+                        &project_dir,
+                        &spec,
+                        painted.into_iter().map(|title| title.clip).collect(),
+                    )
                 };
                 request.width = width;
                 request.height = height;
@@ -775,7 +829,11 @@ impl ExportPane {
                             other => other.to_owned(),
                         };
                         on_ui(move |studio, _, _| {
-                            studio.handle(Msg::Export(ExportMsg::Progress { fraction, stage }));
+                            studio.handle(Msg::Export(ExportMsg::Progress {
+                                fraction,
+                                stage,
+                                queue_index,
+                            }));
                         });
                     };
                     if let Some(result) =
@@ -789,7 +847,8 @@ impl ExportPane {
                                 path,
                                 notes: Vec::new(),
                             })
-                            .map_err(|halt| halt.to_string());
+                            .map_err(|halt| halt.to_string())
+                            .and_then(finish);
                     }
                 }
                 // The export draws on the window's device - a sibling of the
@@ -801,7 +860,7 @@ impl ExportPane {
                 // thread (#324); see `Monitor::off_thread`. None there or
                 // without a GPU, and the render then opens what it can.
                 let compositor = monitor.off_thread();
-                export::run_report_on(&request, compositor, cancel, |progress| {
+                let report = export::run_report_on(&request, compositor, cancel, |progress| {
                     let fraction = if progress.total > 0 {
                         progress.frame as f32 / progress.total as f32
                     } else {
@@ -815,14 +874,24 @@ impl ExportPane {
                         other => other.to_owned(),
                     };
                     on_ui(move |studio, _, _| {
-                        studio.handle(Msg::Export(ExportMsg::Progress { fraction, stage }));
+                        studio.handle(Msg::Export(ExportMsg::Progress {
+                            fraction,
+                            stage,
+                            queue_index,
+                        }));
                     });
-                })
+                })?;
+                finish(report)
             },
             move |studio, _, _, result| {
-                studio.handle(Msg::Export(ExportMsg::Finished(result, format)))
+                let message = match queue_index {
+                    Some(index) => ExportMsg::QueueFinished(index, result, format),
+                    None => ExportMsg::Finished(result, format),
+                };
+                studio.handle(Msg::Export(message));
             },
         );
+        Ok(())
     }
 
     /// The sheet as Slint shows it.
@@ -838,6 +907,7 @@ impl ExportPane {
             .filter(|clip| clip.kind == concat_project::model::ClipKind::Text)
             .count();
         let container = self.codec(studio).container();
+        let (queue_conflict, queue_conflict_path) = self.queue_conflict();
         ExportData {
             open: self.open,
             name: self.name.as_str().into(),
@@ -980,7 +1050,13 @@ impl ExportPane {
                     .collect::<Vec<_>>(),
             )),
             done_size: bytes(self.size_bytes(studio)).into(),
-            empty: clips == 0,
+            empty: !self.has_content(studio),
+            queue_rows: self.queue_rows(),
+            queue_message: self.queue_notice().into(),
+            queue_working: self.queue_is_processing(),
+            queue_pending: self.queue_has_pending(),
+            queue_conflict,
+            queue_conflict_path: queue_conflict_path.into(),
         }
     }
 }

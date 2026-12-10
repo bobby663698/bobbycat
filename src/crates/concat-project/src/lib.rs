@@ -42,6 +42,7 @@ mod speed_curve_tests;
 /// Non-destructive caption break and safe-area suggestions.
 pub mod caption_layout;
 pub mod bilingual;
+pub mod shorts;
 pub mod srt;
 pub mod unread;
 

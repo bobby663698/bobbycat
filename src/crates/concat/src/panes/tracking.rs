@@ -18,10 +18,11 @@
 use std::sync::Arc;
 
 use concat_core::frame::Frame;
+use concat_core::motion::{Cycle, Move};
 use concat_core::roi::{Point, Roi, RoiFractions, Viewport};
 use concat_project::Command;
 use concat_project::commands::ClipPatch;
-use concat_project::model::{Clip, ClipKind, Mask, MaskShape};
+use concat_project::model::{Clip, ClipKind, Framing, KEY_EPSILON, KeyProperty, Mask, MaskShape};
 
 use crate::i18n::{t, tf};
 use crate::studio::Studio;
@@ -32,6 +33,10 @@ use crate::ui::TrackingData;
 pub enum TrackingMsg {
     /// Draw a box: read the clip's frame at the playhead first.
     Pick,
+    /// Track a subject to propose position keys for a portrait canvas.
+    PickReframe,
+    /// Play the proposal on a disposable project.
+    PreviewReframe,
     /// The frame that came back, or why none did.
     Picked(Result<Arc<Frame>, String>),
     /// The pointer on the picture's room: 0 pressed, 1 moved, 2 released.
@@ -86,6 +91,8 @@ pub struct TrackingPane {
     /// What the frame was read for, kept so the follow does not have to
     /// read the selection again: it may have moved on by then.
     target: Option<Target>,
+    reframe_revision: Option<u64>,
+    proposal: Option<Command>,
     /// Where the drag began, in picture pixels, while one is under way.
     start: Option<Point>,
     /// The box as it stands, in picture pixels.
@@ -105,11 +112,14 @@ impl TrackingPane {
     /// pane's own slot on it is a blank while this runs, as every pane's is.
     pub fn update(&mut self, msg: TrackingMsg, studio: &mut Studio) {
         match msg {
-            TrackingMsg::Pick => self.pick(studio),
+            TrackingMsg::Pick => self.pick(studio, false),
+            TrackingMsg::PickReframe => self.pick(studio, true),
+            TrackingMsg::PreviewReframe => self.preview_reframe(studio),
             TrackingMsg::Picked(result) => self.picked(studio, result),
             TrackingMsg::Point(phase, x, y, width, height) => {
                 self.pointed(phase, x, y, width, height);
             }
+            TrackingMsg::Follow if self.proposal.is_some() => self.apply_reframe(studio),
             TrackingMsg::Follow => self.follow(),
             TrackingMsg::Followed(result) => self.followed(studio, result),
             TrackingMsg::Dismiss => self.dismiss(),
@@ -129,19 +139,34 @@ impl TrackingPane {
             show_box: self.roi.is_some(),
             status: self.status.clone().into(),
             busy: self.busy,
+            reframe: self.reframe_revision.is_some(),
+            proposal: self.proposal.is_some(),
             confirmable: !self.busy && self.roi.is_some_and(|roi| roi.is_confirmable()),
         }
     }
 
     /// Reads the clip's still at the playhead, and opens the sheet on it.
-    fn pick(&mut self, studio: &mut Studio) {
+    fn pick(&mut self, studio: &mut Studio, reframe: bool) {
         if self.busy {
             return;
         }
-        let Some(target) = target_of(studio) else {
+        studio.flush_commit();
+        let Some(mut target) = target_of(studio) else {
             studio.notify(&t("tracking.pickAClip"), true);
             return;
         };
+        self.proposal = None;
+        self.reframe_revision = None;
+        if reframe {
+            let Some(clip) = reframe_target(studio, &target.clip_id) else {
+                studio.notify(&t("tracking.reframeUnsupported"), true);
+                return;
+            };
+            let last = (clip.duration - 1.0 / studio.timeline().video.rate()).max(0.0);
+            target.from = clip.source_start;
+            target.to = clip.source_start + last * clip.speed;
+            self.reframe_revision = Some(studio.edit_revision());
+        }
         self.busy = true;
         self.open = true;
         self.status = t("tracking.reading");
@@ -266,6 +291,7 @@ impl TrackingPane {
     fn followed(&mut self, studio: &mut Studio, result: Result<Run, String>) {
         self.busy = false;
         match result {
+            Ok(run) if self.reframe_revision.is_some() => self.propose_reframe(studio, run),
             Ok(run) => self.apply(studio, run),
             Err(error) => {
                 self.status = t("tracking.failed");
@@ -273,6 +299,104 @@ impl TrackingPane {
                 studio.notify(&tf("tracking.failedDetail", &[&error]), true);
             }
         }
+    }
+
+    fn propose_reframe(&mut self, studio: &Studio, run: Run) {
+        let Some(clip) = reframe_target(studio, &run.clip_id)
+            .filter(|_| self.reframe_revision == Some(studio.edit_revision()))
+        else {
+            self.status = t("tracking.reframeUnsupported");
+            return;
+        };
+        if run.lost || run.kept < 0.5 || run.stops.last().is_none_or(|(at, _)| *at != 1.0) {
+            self.status = t("tracking.reframeIncomplete");
+            return;
+        }
+        let canvas = studio.output_size();
+        let Some(media) = studio.project().media_by_id(&clip.media_id) else {
+            return;
+        };
+        let Some(source) = media.width.zip(media.height) else {
+            self.status = t("tracking.reframeUnsupported");
+            return;
+        };
+        let Some(scale) =
+            clip.framing_scale(Framing::Fill, (Some(source.0), Some(source.1)), canvas, 0.0)
+        else {
+            self.status = t("tracking.reframeUnsupported");
+            return;
+        };
+        let (gain_x, gain_y) = reframe_gain(source, canvas, scale);
+        let mut commands = vec![Command::FrameClip {
+            clip_id: clip.id.clone(),
+            framing: Framing::Fill,
+            at: 0.0,
+        }];
+        let stops = run
+            .stops
+            .into_iter()
+            .map(|(at, roi)| (clip_fraction(clip, run.from, run.to, at), roi))
+            .collect();
+        for (at, roi) in reframe_key_stops(stops) {
+            for (property, center, gain) in [
+                (KeyProperty::OffsetX, roi.x, gain_x),
+                (KeyProperty::OffsetY, roi.y, gain_y),
+            ] {
+                commands.push(Command::SetClipKey {
+                    clip_id: clip.id.clone(),
+                    property,
+                    at,
+                    value: reframe_offset(center, gain),
+                    ease: Default::default(),
+                });
+            }
+        }
+        self.proposal = Some(Command::Batch { commands });
+        self.status = t("tracking.reframeReady");
+    }
+
+    fn current_reframe(&self, studio: &Studio) -> Option<(&Command, f64)> {
+        let target = self.target.as_ref()?;
+        let clip = reframe_target(studio, &target.clip_id)?;
+        (self.reframe_revision == Some(studio.edit_revision()))
+            .then_some((self.proposal.as_ref()?, clip.start))
+    }
+
+    fn preview_reframe(&mut self, studio: &mut Studio) {
+        studio.flush_commit();
+        let Some((command, start)) = self.current_reframe(studio) else {
+            self.status = t("tracking.reframeUnsupported");
+            return;
+        };
+        let mut scratch = studio.project().clone();
+        if concat_project::commands::apply(
+            &mut scratch,
+            &mut concat_project::commands::IdMint::default(),
+            command.clone(),
+        )
+        .is_ok()
+            && studio.preview_scratch(&scratch, t("tracking.reframe"))
+        {
+            studio.source_seek(start);
+            if let Some(source) = studio.source.as_mut() {
+                source.return_to_tracking = true;
+            }
+            self.open = false;
+        }
+    }
+
+    pub(crate) fn return_from_preview(&mut self) {
+        self.open = self.proposal.is_some();
+    }
+
+    fn apply_reframe(&mut self, studio: &mut Studio) {
+        studio.flush_commit();
+        let Some((command, _)) = self.current_reframe(studio) else {
+            self.status = t("tracking.reframeUnsupported");
+            return;
+        };
+        studio.apply(command.clone());
+        self.dismiss();
     }
 
     /// Turns the run into a mask on the clip, as one undo step.
@@ -342,6 +466,8 @@ impl TrackingPane {
         self.target = None;
         self.image = slint::Image::default();
         self.status.clear();
+        self.proposal = None;
+        self.reframe_revision = None;
     }
 
     /// The box, in the sheet's own coordinates, for Slint to draw.
@@ -397,13 +523,95 @@ fn describe(roi: Roi) -> String {
     }
 }
 
-/// The clip a box can be drawn on: the first picked one that is a video,
-/// with a file behind it, and the source seconds it plays between.
-///
-/// The still is read at the playhead, held inside the clip: a playhead
-/// past either end of it - which a timeline with the wrong clip selected
-/// easily has - reads the clip's own last frame rather than the file's
-/// first.
+// Fill is relative to the contained picture, not to the native source size.
+fn reframe_gain(source: (u32, u32), canvas: (u32, u32), fill: f64) -> (f64, f64) {
+    let width = f64::from(source.0) / f64::from(canvas.0);
+    let height = f64::from(source.1) / f64::from(canvas.1);
+    let contained_fill = fill / width.max(height);
+    (width * contained_fill, height * contained_fill)
+}
+
+fn reframe_offset(center: f64, gain: f64) -> f64 {
+    // Frame sizing rounds the Fill factor to six decimal places.
+    let limit = if gain <= 1.0 + 1e-6 {
+        0.0
+    } else {
+        (gain - 1.0) / 2.0
+    };
+    (-center * gain).clamp(-limit, limit)
+}
+
+// Leave room at both endpoints for SetClipKey's inclusive replacement window.
+fn reframe_key_stops(stops: Vec<(f64, RoiFractions)>) -> Vec<(f64, RoiFractions)> {
+    let (Some(first), Some(last)) = (stops.first().copied(), stops.last().copied()) else {
+        return Vec::new();
+    };
+    let mut keys = vec![first];
+    if last.0 - first.0 <= KEY_EPSILON {
+        return keys;
+    }
+    let mut previous = first.0;
+    for stop in stops.into_iter().skip(1) {
+        if stop.0 - previous > KEY_EPSILON && last.0 - stop.0 > KEY_EPSILON {
+            previous = stop.0;
+            keys.push(stop);
+        }
+    }
+    keys.push(last);
+    keys
+}
+
+fn motion_repositions(clip: &Clip) -> bool {
+    clip.motion
+        .as_ref()
+        .and_then(|motion| motion.engine())
+        .is_some_and(|motion| {
+            [motion.enter, motion.exit]
+                .into_iter()
+                .flatten()
+                .any(|moving| moving.kind != Move::Fade)
+                || motion
+                    .cycle
+                    .is_some_and(|cycle| !matches!(cycle.kind, Cycle::Flicker | Cycle::Breathe))
+        })
+}
+
+fn reframe_target<'a>(studio: &'a Studio, id: &str) -> Option<&'a Clip> {
+    let clip = studio.clip(id)?;
+    let (width, height) = studio.output_size();
+    (width < height
+        && studio.selection.len() == 1
+        && studio.selection[0] == id
+        && clip.kind == ClipKind::Video
+        && !studio.locked(&clip.track_id)
+        && clip.speed.is_finite()
+        && clip.speed > 0.0
+        && clip.speed_curve.is_none()
+        && clip.rotation == 0.0
+        && !clip.flip_h
+        && !clip.flip_v
+        && clip.crop.is_none()
+        && !motion_repositions(clip)
+        && clip.scale == 1.0
+        && clip.stretch_x == 1.0
+        && clip.stretch_y == 1.0
+        && clip.offset_x == 0.0
+        && clip.offset_y == 0.0
+        && !clip.keys.iter().any(|key| {
+            matches!(
+                key.property,
+                KeyProperty::OffsetX
+                    | KeyProperty::OffsetY
+                    | KeyProperty::Scale
+                    | KeyProperty::Rotation
+                    | KeyProperty::StretchX
+                    | KeyProperty::StretchY
+            )
+        }))
+    .then_some(clip)
+}
+
+/// The first selected video and its source span from the playhead.
 fn target_of(studio: &Studio) -> Option<Target> {
     let project = studio.project();
     for id in &studio.selection {
@@ -439,6 +647,83 @@ fn target_of(studio: &Studio) -> Option<Target> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn portrait_reframe_is_resolution_independent_and_never_reveals_the_canvas() {
+        let canvas = (1080, 1920);
+        for source in [(960, 540), (1920, 1080), (3840, 2160)] {
+            let fill = concat_project::model::framing_scale(
+                Framing::Fill,
+                (f64::from(source.0), f64::from(source.1)),
+                (f64::from(canvas.0), f64::from(canvas.1)),
+                0.0,
+            )
+            .unwrap();
+            let (x, y) = reframe_gain(source, canvas, fill);
+            assert!((x - 3.160494).abs() < 1e-6);
+            assert!((y - 1.0).abs() < 1e-6);
+            assert_eq!(reframe_offset(0.48, y), 0.0);
+            assert!((reframe_offset(0.1, x) + 0.3160494).abs() < 1e-6);
+            let left = reframe_offset(0.49, x);
+            let right = reframe_offset(-0.49, x);
+            assert!((left + 1.080247).abs() < 1e-6);
+            assert!((right - 1.080247).abs() < 1e-6);
+            assert!(left + x / 2.0 >= 0.5 - 1e-6);
+            assert!(right - x / 2.0 <= -0.5 + 1e-6);
+        }
+    }
+
+    #[test]
+    fn minute_long_tracking_keeps_both_ends_and_does_not_merge_through_key_insert() {
+        let mut clip = a_clip(60.0);
+        let stop = |sample| {
+            let at = f64::from(sample) / 600.0;
+            (
+                at,
+                RoiFractions {
+                    x: at,
+                    ..Default::default()
+                },
+            )
+        };
+        let stops: Vec<_> = (0..600).map(stop).collect();
+        let keys = reframe_key_stops(stops);
+        assert_eq!(keys.len(), 300);
+        assert_eq!(keys.first(), Some(&stop(0)));
+        assert_eq!(keys.last(), Some(&stop(599)));
+        for (at, roi) in &keys {
+            clip.set_key(KeyProperty::OffsetX, *at, roi.x, Default::default());
+        }
+        assert_eq!(clip.keys.len(), keys.len());
+        assert_eq!(clip.keys[0].at, 0.0);
+        assert_eq!(clip.keys.last().unwrap().at, stop(599).0);
+    }
+
+    #[test]
+    fn portrait_reframe_rejects_slide_and_scale_motion_but_allows_a_fade() {
+        use concat_project::model::{ClipLoop, ClipMotion, ClipMove};
+
+        let mut clip = a_clip(4.0);
+        clip.motion = Some(ClipMotion {
+            enter: Some(ClipMove {
+                kind: "fade".into(),
+                seconds: 0.5,
+            }),
+            exit: None,
+            cycle: None,
+        });
+        assert!(!motion_repositions(&clip));
+        clip.motion.as_mut().unwrap().enter.as_mut().unwrap().kind = "slide-left".into();
+        assert!(motion_repositions(&clip));
+        let motion = clip.motion.as_mut().unwrap();
+        motion.enter = None;
+        motion.cycle = Some(ClipLoop {
+            kind: "pulse".into(),
+            seconds: 1.0,
+            amount: 1.0,
+        });
+        assert!(motion_repositions(&clip));
+    }
 
     fn a_clip(duration: f64) -> Clip {
         let mut clip = Clip::blank("c", "t", ClipKind::Video, "clip", 0.0, duration);

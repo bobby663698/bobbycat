@@ -3021,7 +3021,7 @@ pub struct Clip {
 /// One property's keys, as `(at, value, ease)` over `0..=1` of an old
 /// length, re-anchored to the window `(a, b)` of that length; see
 /// [`Clip::rewindow_keys`]. `value_at` is the ride over the old length.
-fn rewindow(
+pub(crate) fn rewindow(
     keys: impl Iterator<Item = (f64, f64, KeyEase)>,
     (a, b): (f64, f64),
     value_at: impl Fn(f64) -> f64,
@@ -3608,6 +3608,15 @@ pub struct Timeline {
     /// the strip shows its timelines where ungrouped ones go.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub scene: String,
+    /// The original timeline ID in this aspect variant group, also when the
+    /// original is gone. A timeline that started its own edit has no source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "wire::maybe")]
+    pub variant_of: Option<String>,
+    /// Preserve intentional space after the last clip in a saved short.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "wire::maybe")]
+    pub minimum_duration: Option<f64>,
     /// Named instants on this timeline, kept in time order. Read-only
     /// markers: no edit command moves a clip through them.
     #[serde(
@@ -3632,6 +3641,8 @@ impl Default for Timeline {
             clips: Vec::new(),
             linkage: true,
             scene: String::new(),
+            variant_of: None,
+            minimum_duration: None,
             bookmarks: Vec::new(),
             extra: Map::new(),
         }
@@ -3942,6 +3953,8 @@ impl Project {
                 clips: Vec::new(),
                 linkage: true,
                 scene: String::new(),
+                variant_of: None,
+                minimum_duration: None,
                 bookmarks: Vec::new(),
                 extra: Map::new(),
             })],
@@ -4111,12 +4124,19 @@ impl Timeline {
         (!background.is_none()).then_some(background)
     }
 
-    /// Where the last clip ends. Zero for an empty timeline.
+    /// An explicit minimum duration, used when a saved short ends in a gap.
+    pub fn duration_floor(&self) -> f64 {
+        self.minimum_duration
+            .filter(|end| end.is_finite() && *end > 0.0)
+            .unwrap_or(0.0)
+    }
+
+    /// Where the last clip ends, extended by any intentional trailing space.
     pub fn duration(&self) -> f64 {
         self.clips
             .iter()
             .map(|clip| clip.start + clip.duration)
-            .fold(0.0, f64::max)
+            .fold(self.duration_floor(), f64::max)
     }
 }
 

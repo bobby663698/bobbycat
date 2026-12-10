@@ -69,6 +69,7 @@ mod publish;
 mod speech;
 #[cfg(test)]
 mod speed_curve_tests;
+mod safe_area;
 mod stage;
 mod text;
 mod toast;
@@ -2060,6 +2061,7 @@ fn command_kind(command: &Command) -> &'static str {
             }
         }
         Command::AddTimeline => "New timeline",
+        Command::DeriveTimeline { .. } => "Derive timeline",
         Command::RemoveTimeline { .. } => "Delete timeline",
         Command::SetTimelineVideo { .. } => "Project settings",
         Command::SetTimelineBackground { .. } => "Canvas background",

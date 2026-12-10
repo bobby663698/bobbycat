@@ -37,7 +37,8 @@ import {
     MenuItemData,
     MenuRow,
 } from "primitives/context-menu.slint";
-import { ExportData, ExportDialog, ExportPhase } from "dialogs/export.slint";
+import { SafeAreaGuides, SafeAreaRect, SafeAreaReview, SafeAreaWarning } from "workspace/safe-area.slint";
+import { ExportData, ExportDialog, ExportPhase, ExportQueueAction, ExportQueueRow } from "dialogs/export.slint";
 import {
     ModelData,
     SettingsData,
@@ -183,7 +184,13 @@ export {
     MenuItemData,
     MenuRow,
     ExportData,
+    SafeAreaGuides,
+    SafeAreaRect,
+    SafeAreaReview,
+    SafeAreaWarning,
     ExportPhase,
+    ExportQueueAction,
+    ExportQueueRow,
     ModelData,
     SettingsData,
     ChipOption,
@@ -260,8 +267,11 @@ export component App inherits Window {
     property <bool> sheet-open: root.export.open || root.settings.open
         || root.project-sheet.open || root.captions.open || root.speech.open
         || root.start.composing || root.new-voice.open;
+    property <bool> tracking-preview-open:
+        !root.tracking.open && root.tracking.proposal && SourcePreview.open;
+    property <bool> tracking-workflow-open: root.tracking.open || root.tracking-preview-open;
     changed sheet-open => {
-        if (!root.sheet-open) {
+        if (!root.sheet-open && !root.tracking.open) {
             keys.focus();
         }
     }
@@ -407,6 +417,7 @@ export component App inherits Window {
     callback export-hdr-changed(on: bool);
     callback export-bitrate-changed(mbps: float);
     callback export-start();
+    callback export-queue-action(action: ExportQueueAction, index: int);
     callback export-cancel();
     callback export-reveal();
     callback export-again();
@@ -648,31 +659,32 @@ export component App inherits Window {
         // the key, the menu row's label and the dispatch all follow it.
         KeyBinding {
             keys: @keys(F10);
-            enabled: !root.on-start && !root.macos && !root.phone;
+            enabled: !root.tracking-workflow-open && !root.on-start && !root.macos && !root.phone;
             activated => { root.open-menu-from-keys(0); }
         }
 
         KeyBinding {
             keys: @keys(Alt + F);
-            enabled: !root.on-start && !root.macos && !root.phone;
+            enabled: !root.tracking-workflow-open && !root.on-start && !root.macos && !root.phone;
             activated => { root.open-menu-from-keys(0); }
         }
 
         KeyBinding {
             keys: @keys(Alt + E);
-            enabled: !root.on-start && !root.macos && !root.phone;
+            enabled: !root.tracking-workflow-open && !root.on-start && !root.macos && !root.phone;
             activated => { root.open-menu-from-keys(1); }
         }
 
         KeyBinding {
             keys: @keys(Alt + V);
-            enabled: !root.on-start && !root.macos && !root.phone;
+            enabled: !root.tracking-workflow-open && !root.on-start && !root.macos && !root.phone;
             activated => { root.open-menu-from-keys(2); }
         }
         // Open and leaving work from the launch screen too: it opens
         // projects, and it is a window.
         KeyBinding {
             keys: @keys(Control + O);
+            enabled: !root.tracking-workflow-open;
             activated => { root.app-menu-selected("open"); }
         }
         // ⌘W closes the window on a Mac. Elsewhere Ctrl+W closes the
@@ -680,7 +692,7 @@ export component App inherits Window {
         // the system's, and arrives as the window's close request.
         KeyBinding {
             keys: @keys(Control + W);
-            enabled: root.macos || !root.on-start;
+            enabled: !root.tracking-workflow-open && (root.macos || !root.on-start);
             activated => {
                 root.app-menu-selected(root.macos ? "close-window" : "close-project");
             }
@@ -688,7 +700,7 @@ export component App inherits Window {
 
         KeyBinding {
             keys: @keys(Control + Q);
-            enabled: !root.macos;
+            enabled: !root.tracking-workflow-open && !root.macos;
             activated => { root.app-menu-selected("close-window"); }
         }
         // Everything the keymap owns lands here only when nothing else
@@ -702,6 +714,12 @@ export component App inherits Window {
         // same callback. False lets the key go on up, so Escape still
         // closes a popup and Tab still moves focus.
         key-pressed(event) => {
+            if (root.tracking.open) {
+                if (!root.tracking.busy && (event.text == Key.Escape || event.text == Key.Back)) {
+                    root.tracking-dismiss();
+                }
+                return accept;
+            }
             // Escape closes the sheet on top, as its × does. A sheet busy
             // with a job keeps itself - its × is gone then too - and the
             // key is spent on it, not passed to the editor underneath.
@@ -725,6 +743,7 @@ export component App inherits Window {
                     if (!root.start.busy) { root.start-dismiss(); }
                     return accept;
                 }
+                if (root.tracking-preview-open) { SourcePreview.closed(); return accept; }
                 // The tool cards, under the sheets: the one in front first.
                 // A floating card closes with its job running, which goes
                 // on and is there again when it is opened; a phone's sheet
@@ -1056,6 +1075,7 @@ export component App inherits Window {
         hdr-changed(on) => { root.export-hdr-changed(on); }
         bitrate-changed(mbps) => { root.export-bitrate-changed(mbps); }
         begin => { root.export-start(); }
+        queue-action(action, index) => { root.export-queue-action(action, index); }
         cancel => { root.export-cancel(); }
         reveal => { root.export-reveal(); }
         again => { root.export-again(); }
@@ -1149,6 +1169,7 @@ export component App inherits Window {
     callback tracking-pick();
     callback tracking-pointed(phase: int, x: length, y: length, width: length, height: length);
     callback tracking-confirmed();
+    callback tracking-preview();
     callback tracking-dismiss();
 
     in property <RelinkData> relink;
@@ -1320,7 +1341,9 @@ export component App inherits Window {
         data: root.tracking;
         pointed(phase, x, y, width, height) => { root.tracking-pointed(phase, x, y, width, height); }
         confirmed => { root.tracking-confirmed(); }
+        preview => { root.tracking-preview(); }
         dismiss => { root.tracking-dismiss(); }
+        restore-editor-focus => { keys.focus(); }
     }
 
     RelinkDialog {

@@ -7,6 +7,76 @@ use super::*;
 impl Studio {
     // ── edits from menus and the tray ──
 
+    /// The two bookmarks surrounding the active timeline's playhead.
+    pub(super) fn short_bookmarks(&self) -> Option<(&str, &str)> {
+        let marks = &self.timeline().bookmarks;
+        let at = f64::from(self.playhead);
+        let start = marks
+            .iter()
+            .filter(|mark| mark.at <= at)
+            .max_by(|left, right| left.at.total_cmp(&right.at))?;
+        let end = marks
+            .iter()
+            .filter(|mark| mark.at > at)
+            .min_by(|left, right| left.at.total_cmp(&right.at))?;
+        Some((start.id.as_str(), end.id.as_str()))
+    }
+
+    /// Saves the selected clips or bookmarked section as an editable project.
+    pub(crate) fn save_short(&mut self, bookmarked: bool) {
+        use concat_project::shorts::{Selection, extract};
+        use std::path::PathBuf;
+
+        self.flush_commit();
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
+        let selection = if bookmarked {
+            let Some((start, end)) = self.short_bookmarks() else {
+                return;
+            };
+            Selection::Bookmarks { start, end }
+        } else {
+            Selection::Clips(&self.selection)
+        };
+        let short = match extract(
+            session.project(),
+            &session.project().active_timeline_id,
+            selection,
+        ) {
+            Ok(short) => short,
+            Err(error) => {
+                self.notify(&error.to_string(), true);
+                return;
+            }
+        };
+        let source = PathBuf::from(session.path());
+        let settings = session.settings();
+        let folder = format!(
+            "Short-{}-{}ms",
+            (short.span.start * 1000.0).round() as u64,
+            (short.span.end * 1000.0).round() as u64,
+        );
+        let current = source
+            .parent()
+            .unwrap_or(&source)
+            .to_string_lossy()
+            .into_owned();
+        let title = crate::i18n::t("short.chooseParent");
+        crate::host::after_dialog(
+            move || platform::pick_folder(&title, &current),
+            move |studio, _, _, parent| {
+                let destination = parent.join(folder);
+                match crate::short_project::save(&short, &source, &destination, settings) {
+                    Ok(_) => studio.notify(
+                        &crate::i18n::tf("short.saved", &[&destination.display()]),
+                        false,
+                    ),
+                    Err(error) => studio.notify(&error, true),
+                }
+            },
+        );
+    }
     /// Split at `at`: every selected clip the instant runs through, or every
     /// clip at all when nothing is selected.
     pub fn split_at(&mut self, at: f32, only_selected: bool) {

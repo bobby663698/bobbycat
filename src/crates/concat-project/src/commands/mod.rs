@@ -1027,6 +1027,19 @@ pub enum Command {
     /// Adds a fresh timeline - four new lanes, "Timeline N" after the
     /// highest in use - and makes it active. Mints a "tl" id.
     AddTimeline,
+    /// Copies a timeline into a new active tab with the requested frame size.
+    /// Media stays shared; tracks, clips and bookmarks get new identities.
+    /// An unknown timeline, unsuitable frame size or blank name is a no-op.
+    DeriveTimeline {
+        /// The timeline to copy.
+        timeline_id: String,
+        /// Output width in pixels.
+        width: u32,
+        /// Output height in pixels.
+        height: u32,
+        /// Name of the new timeline.
+        name: String,
+    },
     /// Deletes a timeline, moving the active tab to a neighbour if it was
     /// this one. Errs at the floor of one timeline.
     RemoveTimeline {
@@ -1277,19 +1290,24 @@ impl IdMint {
         }
     }
 
-    /// Adopts every id a restored project uses - media, timelines, tracks,
-    /// clips - so nothing minted afterwards can collide with the file.
+    /// Adopts IDs in a restored project before any new edit mints one.
     pub fn adopt_project(&mut self, project: &Project) {
         for item in &project.media {
             self.adopt(&item.id);
         }
         for timeline in &project.timelines {
             self.adopt(&timeline.id);
+            if let Some(source) = &timeline.variant_of {
+                self.adopt(source);
+            }
             for track in &timeline.tracks {
                 self.adopt(&track.id);
             }
             for clip in &timeline.clips {
                 self.adopt(&clip.id);
+            }
+            for bookmark in &timeline.bookmarks {
+                self.adopt(&bookmark.id);
             }
         }
         // And every id in what the read held unread: a clip minted here
@@ -1636,6 +1654,7 @@ pub fn apply(
         | Command::RemoveTrack { .. }
         | Command::SetTrackFlag { .. }) => tracks::apply(project, mint, command),
         command @ (Command::AddTimeline
+        | Command::DeriveTimeline { .. }
         | Command::SetTimelineVideo { .. }
         | Command::SetTimelineBackground { .. }
         | Command::SetTimelineLinkage { .. }

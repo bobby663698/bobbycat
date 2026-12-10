@@ -26,6 +26,7 @@ use slint::{ComponentHandle, SharedString};
 pub struct Source {
     pub media_id: String,
     pub(crate) return_to_ai: bool,
+    pub(crate) return_to_tracking: bool,
     preparing_titles: bool,
     pub name: String,
     pub kind: MediaKind,
@@ -129,6 +130,7 @@ impl Studio {
         self.host.playback.seek(0.0);
         self.source = Some(Source {
             return_to_ai: false,
+            return_to_tracking: false,
             preparing_titles: false,
             media_id: media_id.to_owned(),
             name: media.name.clone(),
@@ -211,6 +213,7 @@ impl Studio {
         self.host.playback.seek(0.0);
         self.source = Some(Source {
             return_to_ai: false,
+            return_to_tracking: false,
             preparing_titles: false,
             media_id,
             name: name.to_owned(),
@@ -272,6 +275,7 @@ impl Studio {
         self.host.playback.seek(0.0);
         self.source = Some(Source {
             return_to_ai: false,
+            return_to_tracking: false,
             preparing_titles: !complete,
             media_id: String::new(),
             name,
@@ -333,6 +337,9 @@ impl Studio {
         self.request_preview();
         if source.return_to_ai {
             self.ai.return_from_preview();
+        }
+        if source.return_to_tracking {
+            self.track.return_from_preview();
         }
     }
 

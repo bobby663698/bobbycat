@@ -5,6 +5,31 @@ import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
 import { Glyph } from "../icons.slint";
 import { Button, Modal } from "../primitives/modal.slint";
+import { FocusRing } from "../primitives/focus-ring.slint";
+
+component TrackingAction inherits Button {
+    out property <bool> keyboard-focused: key.has-focus;
+    public function take-focus() { key.focus(); }
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    key := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                if (root.enabled) { root.clicked(); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    FocusRing { active: key.has-focus; }
+}
 
 export struct TrackingData {
     open: bool,
@@ -26,6 +51,8 @@ export struct TrackingData {
     /// this sheet can be pressed meanwhile.
     busy: bool,
     confirmable: bool,
+    reframe: bool,
+    proposal: bool,
 }
 
 // Drawing a target box on the clip's own frame, and the run that follows
@@ -46,20 +73,85 @@ export component TrackingDialog inherits Modal {
     callback pointed(phase: int, x: length, y: length, width: length, height: length);
     /// Follow the box through the clip.
     callback confirmed();
+    callback preview();
     callback dismiss();
+    callback restore-editor-focus();
+
+    property <bool> dialog-open: root.open;
+    property <bool> busy: root.data.busy;
+    property <bool> proposal: root.data.proposal;
+    property <bool> can-confirm: root.data.confirmable && !root.busy;
+    property <bool> restore-preview-on-open;
+
+    function focus-entry() {
+        if (root.busy) {
+            footer.focus();
+        } else if (root.proposal && root.restore-preview-on-open) {
+            preview-action.take-focus();
+        } else {
+            cancel.take-focus();
+        }
+    }
+
+    changed dialog-open => {
+        if (root.dialog-open) {
+            root.focus-entry();
+            root.restore-preview-on-open = false;
+        } else {
+            root.restore-preview-on-open = root.proposal;
+            root.restore-editor-focus();
+        }
+    }
+
+    changed busy => {
+        if (root.dialog-open) {
+            if (root.busy) { footer.focus(); }
+            else { cancel.take-focus(); }
+        }
+    }
+
+    changed proposal => {
+        if (!root.proposal) {
+            root.restore-preview-on-open = false;
+            if (root.dialog-open && !root.busy) { cancel.take-focus(); }
+        }
+    }
+
+    changed can-confirm => {
+        if (root.dialog-open && !root.busy && !root.can-confirm) {
+            cancel.take-focus();
+        }
+    }
+
+    function move-focus(backward: bool) {
+        if (root.busy) { return; }
+        if (cancel.keyboard-focused) {
+            if (backward && root.can-confirm) { confirm.take-focus(); }
+            else if (root.proposal) { preview-action.take-focus(); }
+            else if (root.can-confirm) { confirm.take-focus(); }
+        } else if (confirm.keyboard-focused && backward && root.proposal) {
+            preview-action.take-focus();
+        } else if (!confirm.keyboard-focused && !backward && root.can-confirm) {
+            confirm.take-focus();
+        } else {
+            cancel.take-focus();
+        }
+    }
+
+    function close-dialog() {
+        if (!root.busy) {
+            root.dismiss();
+        }
+    }
 
     open: root.data.open;
-    title: I18n.t("tracking.title");
+    title: root.data.reframe ? I18n.t("tracking.reframe") : I18n.t("tracking.title");
     glyph: Glyph.frame;
     surface-width: 760px;
     surface-height: 640px;
     dismissable: !root.data.busy;
 
-    closed => {
-        if (!root.data.busy) {
-            root.dismiss();
-        }
-    }
+    closed => { root.close-dialog(); }
 
     VerticalLayout {
         padding: 16px;
@@ -73,6 +165,9 @@ export component TrackingDialog inherits Modal {
         }
 
         Rectangle {
+            // Fit the frame into the remaining viewport without reserving its natural image height.
+            min-height: 0px;
+            preferred-height: 0px;
             vertical-stretch: 1;
             clip: true;
             border-radius: Theme.r-sm;
@@ -97,7 +192,7 @@ export component TrackingDialog inherits Modal {
 
             surface := TouchArea {
                 mouse-cursor: crosshair;
-                enabled: !root.data.busy;
+                enabled: !root.data.busy && !root.data.proposal;
 
                 pointer-event(event) => {
                     if (event.kind == PointerEventKind.down) {
@@ -124,21 +219,57 @@ export component TrackingDialog inherits Modal {
             wrap: word-wrap;
         }
 
-        HorizontalLayout {
-            alignment: end;
-            spacing: 8px;
-
-            Button {
-                label: I18n.t("tracking.cancel");
-                enabled: !root.data.busy;
-                clicked => { root.dismiss(); }
+        footer := FocusScope {
+            focus-on-tab-navigation: false;
+            focus-on-click: false;
+            min-height: actions.min-height;
+            preferred-height: actions.preferred-height;
+            capture-key-pressed(event) => {
+                if (event.text == Key.Escape || event.text == Key.Back) {
+                    root.close-dialog();
+                    return accept;
+                }
+                if (!event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta) {
+                    if (event.text == Key.Tab || event.text == Key.Backtab) {
+                        root.move-focus(event.text == Key.Backtab || event.modifiers.shift);
+                        return accept;
+                    }
+                    if (event.text == Key.Return || event.text == " ") { return reject; }
+                }
+                return accept;
             }
+            key-pressed(event) => { return accept; }
+            capture-key-released(event) => { return accept; }
 
-            Button {
-                label: I18n.t("tracking.follow");
-                primary: true;
-                enabled: root.data.confirmable && !root.data.busy;
-                clicked => { root.confirmed(); }
+            actions := HorizontalLayout {
+                alignment: end;
+                width: parent.width;
+                height: parent.height;
+
+                cancel := TrackingAction {
+                    label: I18n.t("tracking.cancel");
+                    enabled: !root.busy;
+                    clicked => { root.close-dialog(); }
+                }
+
+                Rectangle { width: 8px; }
+
+                preview-action := TrackingAction {
+                    visible: root.proposal;
+                    width: root.proposal ? self.preferred-width : 0px;
+                    label: I18n.t("tracking.reframePreview");
+                    enabled: root.proposal && !root.busy;
+                    clicked => { root.preview(); }
+                }
+
+                if root.proposal: Rectangle { width: 8px; }
+
+                confirm := TrackingAction {
+                    label: root.proposal ? I18n.t("tracking.reframeApply") : I18n.t("tracking.follow");
+                    primary: true;
+                    enabled: root.can-confirm;
+                    clicked => { root.confirmed(); }
+                }
             }
         }
     }

@@ -13,6 +13,7 @@
 //! separately and rejoin the exporter as plain image clips; see
 //! `ExportRequest`'s caller.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use concat_project::model::{
@@ -38,17 +39,51 @@ pub fn flatten_timeline(project: &Project, timeline_id: Option<&str>) -> Vec<Exp
 /// timeline is ungrouped and the order is simply document order - which is
 /// why an old project exports exactly as it always did.
 pub fn timeline_order(project: &Project) -> Vec<&str> {
-    let mut ordered: Vec<&str> = Vec::with_capacity(project.timelines.len());
+    ordered_timelines(project)
+        .into_iter()
+        .map(|timeline| timeline.id.as_str())
+        .collect()
+}
+
+/// The default play order for a combined export. If a source is in scope,
+/// it replaces its aspect variants. Otherwise the first surviving variant in
+/// that scope plays once. A supplied scene ID limits the scope; an empty ID
+/// selects ungrouped timelines.
+pub fn composition_timeline_order<'a>(project: &'a Project, scene: Option<&str>) -> Vec<&'a str> {
+    let ordered = ordered_timelines(project);
+    let in_scope = |timeline: &&Timeline| scene.is_none_or(|scene| timeline.scene == scene);
+    let ids: HashSet<&str> = ordered
+        .iter()
+        .copied()
+        .filter(in_scope)
+        .map(|timeline| timeline.id.as_str())
+        .collect();
+    let mut fallbacks = HashSet::new();
+    ordered
+        .into_iter()
+        .filter(in_scope)
+        .filter(|timeline| {
+            timeline
+                .variant_of
+                .as_deref()
+                .is_none_or(|source| !ids.contains(source) && fallbacks.insert(source))
+        })
+        .map(|timeline| timeline.id.as_str())
+        .collect()
+}
+
+fn ordered_timelines(project: &Project) -> Vec<&Timeline> {
+    let mut ordered = Vec::with_capacity(project.timelines.len());
     for scene in &project.scenes {
         for timeline in &project.timelines {
             if timeline.scene == scene.id {
-                ordered.push(timeline.id.as_str());
+                ordered.push(timeline.as_ref());
             }
         }
     }
     for timeline in &project.timelines {
         if timeline.scene.is_empty() {
-            ordered.push(timeline.id.as_str());
+            ordered.push(timeline.as_ref());
         }
     }
     ordered
@@ -102,7 +137,7 @@ pub fn flatten_timeline_in(
     // Found once: asked of every clip, it is a walk of every clip.
     let lane = timeline.background_lane();
 
-    timeline
+    let mut clips: Vec<_> = timeline
         .clips
         .iter()
         .filter_map(|clip| {
@@ -292,7 +327,19 @@ pub fn flatten_timeline_in(
                 ..ExportClip::blank(kind, clip.start, clip.duration, index)
             })
         })
-        .collect()
+        .collect();
+
+    let end = timeline.duration_floor();
+    if end > 0.0 {
+        // The exporter counts all clip ends, including invisible layers.
+        // This empty, muted layer only extends that end; it draws and mixes nothing.
+        clips.push(ExportClip {
+            hidden: true,
+            muted: true,
+            ..ExportClip::blank(ClipKind::Layer, 0.0, end, 0)
+        });
+    }
+    clips
 }
 
 /// A background as it is drawn: a blur and a colour as they are, a still
@@ -720,6 +767,119 @@ mod tests {
             })
             .sum();
         assert_eq!(end, sum, "the whole export runs as long as its scenes");
+    }
+
+    #[test]
+    fn composition_plays_one_variant_per_source_and_keeps_fallbacks() {
+        let (mut editor, first, second) = project_with_two_scenes();
+        let scene = editor.project().timelines[0].scene.clone();
+        let derive = |source: &str, width, height, name: &str| Command::DeriveTimeline {
+            timeline_id: source.into(),
+            width,
+            height,
+            name: name.into(),
+        };
+        let tall = editor
+            .apply(derive(&first, 1080, 1920, "Tall"))
+            .unwrap()
+            .created_id
+            .unwrap();
+        let square = editor
+            .apply(derive(&tall, 1080, 1080, "Square"))
+            .unwrap()
+            .created_id
+            .unwrap();
+        assert_eq!(
+            editor.project().active().variant_of.as_deref(),
+            Some(first.as_str())
+        );
+        assert_eq!(
+            composition_timeline_order(editor.project(), None),
+            [first.as_str(), second.as_str()]
+        );
+        let current_scene = composition_timeline_order(editor.project(), Some(&scene));
+        assert_eq!(current_scene, [first.as_str()]);
+        let flat = flatten_scenes(editor.project(), None, &current_scene);
+        assert_eq!(flat.len(), 1);
+        assert_eq!(flat[0].duration, 10.0);
+        assert_eq!(flatten_timeline(editor.project(), Some(&square)).len(), 1);
+        assert_eq!(editor.project().active().id, square);
+
+        editor
+            .apply(Command::RemoveTimeline {
+                timeline_id: first.clone(),
+            })
+            .unwrap();
+        assert_eq!(
+            composition_timeline_order(editor.project(), Some(&scene)),
+            [tall.as_str()]
+        );
+        assert_eq!(
+            composition_timeline_order(editor.project(), None),
+            [tall.as_str(), second.as_str()]
+        );
+        editor
+            .apply(Command::RemoveTimeline { timeline_id: tall })
+            .unwrap();
+        assert_eq!(
+            composition_timeline_order(editor.project(), Some(&scene)),
+            [square.as_str()]
+        );
+        assert_eq!(
+            composition_timeline_order(editor.project(), None),
+            [square.as_str(), second.as_str()]
+        );
+    }
+
+    #[test]
+    fn saved_tail_adds_canvas_and_silence_without_repeating_the_scene_gap() {
+        use std::sync::Arc;
+
+        use concat_core::time::{FrameRate, Rational};
+        use concat_project::model::ColorSpace;
+
+        let (editor, first, second) = project_with_two_scenes();
+        let mut project = editor.project().clone();
+        assert_eq!(project.timelines[0].duration(), 11.0);
+        Arc::make_mut(&mut project.timelines[0]).minimum_duration = Some(15.0);
+        Arc::make_mut(&mut project.timelines[1]).minimum_duration = Some(12.0);
+
+        let flat = flatten_timeline(&project, Some(&first));
+        assert_eq!(flat.len(), 2);
+        assert_eq!(flat[0].start + flat[0].duration, 11.0);
+        assert!(flat[1].kind == ClipKind::Layer && flat[1].hidden && flat[1].muted);
+        assert!(flat[1].path.is_empty() && flat[1].effects.is_empty());
+        assert_eq!(
+            crate::timeline_extent(&flat, FrameRate::THIRTY, 0.0),
+            (Rational::new(15, 1), 450),
+        );
+        let preview = crate::preview_plan(&flat, 64, 36, 30, 1, ColorSpace::Sdr, [0, 0, 0, 255]);
+        assert!(
+            concat_render::plan_frame(&preview.built.timeline, Rational::new(12, 1))
+                .layers
+                .is_empty()
+        );
+
+        let combined = flatten_scenes(&project, None, &[&first, &second]);
+        let picture_starts: Vec<_> = combined
+            .iter()
+            .filter(|clip| clip.kind == ClipKind::Video)
+            .map(|clip| clip.start)
+            .collect();
+        assert_eq!(picture_starts, [1.0, 15.0]);
+        assert_eq!(
+            crate::timeline_extent(&combined, FrameRate::THIRTY, 0.0),
+            (Rational::new(27, 1), 810),
+        );
+
+        let edited = Arc::make_mut(&mut project.timelines[0]);
+        Arc::make_mut(&mut edited.clips[0]).duration = 17.0;
+        assert_eq!(edited.duration(), 18.0);
+        let flat = flatten_timeline(&project, Some(&first));
+        assert_eq!(
+            crate::timeline_extent(&flat, FrameRate::THIRTY, 0.0),
+            (Rational::new(18, 1), 540),
+        );
     }
 
     #[test]
