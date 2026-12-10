@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah and BobbyCat contributors
 
+import { Button } from "std-widgets.slint";
 import { I18n } from "../i18n.slint";
 import { Theme, SegmentedControl, Tip } from "../primitives/primitives.slint";
 import { SectionTabs } from "../primitives/section-tabs.slint";
@@ -220,6 +221,7 @@ export component ConfigPane inherits Rectangle {
     in property <string> jump-section;
 
     callback chain-add(audio: bool, id: string);
+    callback voice-preset(index: int);
     callback chain-toggle(audio: bool, index: int);
     callback chain-move-by(audio: bool, index: int, delta: int);
     callback chain-remove(audio: bool, index: int);
@@ -893,6 +895,13 @@ export component ConfigPane inherits Rectangle {
                 // rather than under everything Basic holds, where a long
                 // chain pushed the library off the bottom of the pane.
                 if root.showing == "AudioEffects": VerticalLayout {
+                    if !root.selected.batch-volume && !root.is-sound-layer: VerticalLayout {
+                        for preset[index] in [I18n.t("voicePreset.0"), I18n.t("voicePreset.1"), I18n.t("voicePreset.2")]: Button {
+                            text: preset;
+                            enabled: root.has-selection && root.selected.has-sound;
+                            clicked => { root.voice-preset(index); }
+                        }
+                    }
                     if !root.selected.batch-volume: PresetStack {
                         noun: I18n.t("common.audioEffect");
                         library-title: I18n.t("configPane.audioEffects");

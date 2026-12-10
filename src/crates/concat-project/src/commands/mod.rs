@@ -21,6 +21,8 @@ use crate::model::{
 
 mod audio;
 mod clips;
+mod design;
+pub use design::DesignClip;
 mod remove_pauses;
 pub use clips::{PlayheadSide, consolidation_clips, delete_to_playhead, why_not_merge};
 mod media;
@@ -105,6 +107,9 @@ pub struct ClipPatch {
     /// New gain; floored at 0, deliberately not capped at 1 - boosting quiet
     /// footage is legitimate.
     pub volume: Option<f64>,
+    /// Replace all volume keys at their exact times. An empty list clears them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_keys: Option<Vec<crate::model::ParamKey>>,
     /// New fade-in length in seconds, floored at 0.
     pub fade_in: Option<f64>,
     /// New fade-out length in seconds, floored at 0.
@@ -351,6 +356,14 @@ pub enum Command {
     Batch {
         /// The commands, applied in order. Nesting is legal.
         commands: Vec<Command>,
+    },
+    /// Adds a reusable design to new lanes at the requested time.
+    #[serde(skip)]
+    InsertDesignClips {
+        /// Portable clips, ordered by their source layers.
+        clips: Vec<DesignClip>,
+        /// Where the design's relative time zero lands.
+        start: f64,
     },
     /// Places a clip of `media_id` on a named track, minting a "c" id.
     /// Duration comes from the media (five seconds for a still or unknown
@@ -1383,6 +1396,11 @@ impl Command {
         }
         match self {
             Command::Batch { commands } => commands.iter().any(Command::has_non_finite),
+            Command::InsertDesignClips { clips, start } => {
+                bad([*start]) || clips.iter().any(|entry| {
+                    bad([entry.clip.start, entry.clip.duration, *start + entry.clip.start])
+                })
+            }
             Command::AddMedia { item }
             | Command::FillSlot { item, .. }
             | Command::ConsolidateClips { item, .. } => bad(item.duration) || bad(item.frame_rate),
@@ -1475,6 +1493,9 @@ impl Command {
             }
             Command::UpdateClip { patch, .. } => {
                 bad(patch.volume)
+                    || patch.volume_keys.iter().flatten().any(|key| {
+                        bad([key.at, key.value]) || bad(key.ease.0)
+                    })
                     || bad(patch.fade_in)
                     || bad(patch.fade_out)
                     || bad(patch.opacity)
@@ -1564,6 +1585,7 @@ pub fn apply(
         Command::ConfirmSubtitlePair { source_id, translation_id } => {
             crate::bilingual::confirm(project.active_mut(), source_id, translation_id)
         }
+        Command::InsertDesignClips { clips, start } => design::insert(project, mint, clips, start),
         Command::Batch { commands } => {
             // All or nothing: apply to a staged copy and commit only a fully
             // successful run, so one bad command cannot leave a half-applied

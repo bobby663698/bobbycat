@@ -1,0 +1,339 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 BobbyCat contributors
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Button, Modal } from "../primitives/modal.slint";
+import { FocusRing } from "../primitives/focus-ring.slint";
+import { Select } from "../primitives/select.slint";
+
+export struct SeriesProjectTemplateRow {
+    id: string,
+    label: string,
+}
+
+export struct SeriesProjectSlotRow {
+    id: string,
+    label: string,
+    detail: string,
+    media-label: string,
+    filled: bool,
+}
+
+export struct SeriesProjectTemplatesData {
+    open: bool,
+    busy: bool,
+    template-index: int,
+    slot-index: int,
+    filled-count: int,
+    name: string,
+    destination-label: string,
+    can-create: bool,
+    status: string,
+    error: bool,
+}
+
+component TemplateAction inherits Button {
+    public function take-focus() { keys.focus(); }
+    out property <bool> keyboard-focused: keys.has-focus;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                if (root.enabled) { root.clicked(); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    FocusRing { active: keys.has-focus; }
+}
+
+component TemplateLabel inherits Text {
+    color: Theme.fg;
+    font-size: Theme.fs-sm;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+enum PickerFocus { none, media, destination }
+
+export component SeriesProjectTemplates inherits Modal {
+    property <PickerFocus> picker-focus;
+    in property <SeriesProjectTemplatesData> data;
+    in property <[SeriesProjectTemplateRow]> templates;
+    in property <[string]> template-labels;
+    in property <[SeriesProjectSlotRow]> slots;
+    in property <[string]> slot-labels;
+
+    callback template-picked(id: string);
+    callback slot-picked(id: string);
+    callback choose-media(template-id: string, slot-id: string);
+    callback name-edited(name: string);
+    callback choose-destination();
+    callback create-project();
+    callback dismiss();
+    callback restore-entry-focus();
+
+    property <bool> has-template: root.data.template-index >= 0
+        && root.data.template-index < root.templates.length;
+    property <bool> has-slot: root.has-template && root.data.slot-index >= 0
+        && root.data.slot-index < root.slots.length;
+    property <bool> can-create: !root.data.busy && root.has-template
+        && root.data.filled-count == root.slots.length && root.data.can-create;
+    property <string> media-label: root.has-slot
+        ? root.slots[root.data.slot-index].media-label : "";
+
+    open: root.data.open;
+    title: I18n.t("series.projects.title");
+    surface-width: 580px;
+    dismissable: !root.data.busy;
+    closed => { if (!root.data.busy) { root.dismiss(); } }
+
+    public function take-focus() {
+        if (root.data.busy) { form.focus(); }
+        else if (root.templates.length > 0) { template.take-focus(); }
+        else { cancel.take-focus(); }
+    }
+
+    public function focus-media() {
+        if (root.has-slot && !root.data.busy) { media.take-focus(); }
+        else { root.take-focus(); }
+    }
+
+    public function focus-destination() {
+        if (root.has-template && !root.data.busy) { folder.take-focus(); }
+        else { root.take-focus(); }
+    }
+
+    changed data => {
+        if (root.data.open != root.was-open) {
+            root.was-open = root.data.open;
+            root.picker-focus = PickerFocus.none;
+            if (root.was-open) { root.take-focus(); }
+            else { root.restore-entry-focus(); }
+        } else if (root.data.open && root.data.busy != root.was-busy) {
+            if (root.data.busy) { form.focus(); }
+            else {
+                if (root.picker-focus == PickerFocus.media) { root.focus-media(); }
+                else if (root.picker-focus == PickerFocus.destination) { root.focus-destination(); }
+                else { root.take-focus(); }
+                root.picker-focus = PickerFocus.none;
+            }
+        }
+        root.was-busy = root.data.busy;
+    }
+    init => {
+        root.was-open = root.data.open;
+        root.was-busy = root.data.busy;
+        if (root.was-open) { root.take-focus(); }
+    }
+    property <bool> was-open;
+    property <bool> was-busy;
+
+    form := FocusScope {
+        min-height: fields.min-height;
+        preferred-height: fields.preferred-height;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        capture-key-pressed(event) => {
+            if (event.text == Key.Escape || event.text == Key.Back) {
+                if (!root.data.busy) { root.dismiss(); }
+                return accept;
+            }
+            if (root.data.busy) { return accept; }
+            return reject;
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Tab || event.text == Key.Backtab) { return reject; }
+            return accept;
+        }
+        capture-key-released(event) => { return accept; }
+
+        fields := VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            padding: 16px;
+            spacing: 8px;
+
+            TemplateLabel { text: I18n.t("mediaPane.templates"); }
+            FocusScope {
+                min-height: 28px;
+                preferred-height: 28px;
+                focus-on-click: false;
+                focus-on-tab-navigation: false;
+                capture-key-pressed(event) => {
+                    if (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift)) {
+                        if (root.can-create) { create.take-focus(); }
+                        else { cancel.take-focus(); }
+                        return accept;
+                    }
+                    return reject;
+                }
+                template := Select {
+                    options: root.template-labels;
+                    current: root.data.template-index;
+                    enabled: !root.data.busy && root.templates.length > 0;
+                    placeholder: I18n.t("series.projects.empty");
+                    accessible-role: combobox;
+                    accessible-label: I18n.t("mediaPane.templates");
+                    accessible-enabled: self.enabled;
+                    accessible-value: root.has-template
+                        ? root.templates[root.data.template-index].label : self.placeholder;
+                    changed(index) => {
+                        if (index >= 0 && index < root.templates.length) {
+                            root.template-picked(root.templates[index].id);
+                        }
+                    }
+                }
+            }
+
+            if root.has-template && root.slots.length > 0: VerticalLayout {
+                spacing: 6px;
+                TemplateLabel {
+                    text: I18n.t2("series.projects.slots", "\{root.data.filled-count}",
+                        "\{root.slots.length}");
+                }
+                slot := Select {
+                    current: root.data.slot-index;
+                    options: root.slot-labels;
+                    enabled: !root.data.busy;
+                    placeholder: I18n.t("series.projects.slot");
+                    accessible-role: combobox;
+                    accessible-label: self.placeholder;
+                    accessible-enabled: self.enabled;
+                    accessible-value: root.has-slot ? root.slots[root.data.slot-index].label : "";
+                    changed(index) => {
+                        if (index >= 0 && index < root.slots.length) {
+                            root.slot-picked(root.slots[index].id);
+                        }
+                    }
+                }
+                TemplateLabel {
+                    text: root.has-slot ? root.slots[root.data.slot-index].detail : "";
+                    color: Theme.fg-muted;
+                }
+            }
+
+            media-row := HorizontalLayout {
+                visible: root.has-template && root.slots.length > 0;
+                min-height: self.visible ? 30px : 0px;
+                max-height: self.min-height;
+                spacing: 8px;
+                TemplateLabel {
+                    horizontal-stretch: 1;
+                    text: root.media-label == "" ? I18n.t("series.projects.missingMedia") : root.media-label;
+                    color: root.media-label == "" ? Theme.fg-muted : Theme.fg;
+                }
+                media := TemplateAction {
+                    label: root.has-slot && root.slots[root.data.slot-index].filled
+                        ? I18n.t("series.projects.replaceMedia") : I18n.t("series.projects.chooseMedia");
+                    enabled: media-row.visible && root.has-slot && !root.data.busy;
+                    clicked => {
+                        if (root.has-slot) {
+                            root.picker-focus = PickerFocus.media;
+                            root.choose-media(root.templates[root.data.template-index].id,
+                                root.slots[root.data.slot-index].id);
+                        }
+                    }
+                }
+            }
+
+            TemplateLabel { text: I18n.t("common.name"); }
+            Rectangle {
+                min-height: 32px;
+                border-radius: Theme.r;
+                background: Theme.field;
+                clip: true;
+                name := TextInput {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    height: parent.height;
+                    text: root.data.name;
+                    single-line: true;
+                    enabled: root.has-template && !root.data.busy;
+                    accessible-label: I18n.t("common.name");
+                    font-family: Theme.font;
+                    font-size: Theme.fs;
+                    color: Theme.fg;
+                    vertical-alignment: center;
+                    edited => { root.name-edited(self.text); }
+                }
+                FocusRing { active: name.has-focus; }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                TemplateLabel {
+                    horizontal-stretch: 1;
+                    text: root.data.destination-label == ""
+                        ? I18n.t("start.whereShouldProjectFolder") : root.data.destination-label;
+                }
+                folder := TemplateAction {
+                    enabled: root.has-template && !root.data.busy;
+                    label: I18n.t("start.chooseAFolder");
+                    clicked => {
+                        root.picker-focus = PickerFocus.destination;
+                        root.choose-destination();
+                    }
+                }
+            }
+
+            Text {
+                min-height: 36px;
+                max-height: 36px;
+                text: root.data.status;
+                accessible-role: text;
+                accessible-label: self.text;
+                color: root.data.error ? Theme.danger : Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+
+            FocusScope {
+                focus-on-click: false;
+                focus-on-tab-navigation: false;
+                min-height: actions.min-height;
+                preferred-height: actions.preferred-height;
+                capture-key-pressed(event) => {
+                    if (event.text == Key.Tab && !event.modifiers.shift
+                        && (create.keyboard-focused || !root.can-create)) {
+                        root.take-focus();
+                        return accept;
+                    }
+                    if ((event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift))
+                        && cancel.keyboard-focused && root.templates.length == 0) {
+                        cancel.take-focus();
+                        return accept;
+                    }
+                    return reject;
+                }
+                actions := HorizontalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    alignment: end;
+                    spacing: 8px;
+                    cancel := TemplateAction {
+                        enabled: !root.data.busy;
+                        label: I18n.t("common.cancel");
+                        clicked => { root.dismiss(); }
+                    }
+                    create := TemplateAction {
+                        primary: true;
+                        enabled: root.can-create;
+                        label: I18n.t("series.projects.create");
+                        clicked => { if (root.can-create) { root.create-project(); } }
+                    }
+                }
+            }
+        }
+    }
+}

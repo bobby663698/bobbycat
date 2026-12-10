@@ -7,8 +7,58 @@ use super::*;
 impl Studio {
     // ── projects ──
 
-    /// Opens a project as the session and leaves the launch screen, or
-    /// says why it could not.
+    pub fn archive_project(&mut self) {
+        self.flush_commit();
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
+        let source = std::path::PathBuf::from(session.path());
+        let document = session.document();
+        let parent_hint = source
+            .parent()
+            .unwrap_or(&source)
+            .to_string_lossy()
+            .into_owned();
+        let name = format!(
+            "{}-archive",
+            concat_host::projects::folder_name(&self.project_name)
+        );
+        crate::host::after_dialog(
+            move || platform::pick_folder(&t("archive.destination"), &parent_hint),
+            move |_, _, _, parent| {
+                let destination = parent.join(name);
+                spawn_long(
+                    move || {
+                        concat_host::project_archive::create(&source, &document, &destination)?;
+                        Ok::<_, String>(destination)
+                    },
+                    |studio, _, _, result| match result {
+                        Ok(path) => {
+                            studio.notify(&tf("archive.created", &[&path.display()]), false)
+                        }
+                        Err(error) => {
+                            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                            crate::host::after_dialog(
+                                move || {
+                                    rfd::MessageDialog::new()
+                                        .set_level(rfd::MessageLevel::Error)
+                                        .set_title(t("archive.save"))
+                                        .set_description(error)
+                                        .show();
+                                    Some(())
+                                },
+                                |_, _, _, ()| {},
+                            );
+                            #[cfg(any(target_os = "android", target_os = "ios"))]
+                            studio.notify(&error, true);
+                        }
+                    },
+                );
+            },
+        );
+    }
+
+    /// Opens a project as the session and leaves the launch screen, or reports the error.
     pub fn open_project(&mut self, info: ProjectInfo) -> Result<(), String> {
         let name = info.name.clone();
         let began = std::time::Instant::now();
@@ -142,6 +192,9 @@ impl Studio {
                         project_dir.display()
                     );
                 }
+                self.close_series_design();
+                self.project_templates = Default::default();
+                self.music_ducking = Default::default();
                 self.session = Some(session);
                 // The relink dialog belongs to the project that opened it;
                 // this project's own check follows below.
@@ -420,6 +473,9 @@ impl Studio {
         if let Some(session) = self.session.as_ref() {
             self.host.open_projects.release(session.path());
         }
+        self.close_series_design();
+        self.project_templates = Default::default();
+        self.music_ducking = Default::default();
         self.session = None;
         // Whatever a worker still brings back for this project is dropped
         // at delivery; the sheets that were waiting on one stop waiting.

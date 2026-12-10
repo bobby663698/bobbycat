@@ -341,6 +341,7 @@ impl Studio {
         if source.return_to_tracking {
             self.track.return_from_preview();
         }
+        self.music_ducking.return_from_preview();
     }
 
     /// Play or pause the source, from where it stands; from its start

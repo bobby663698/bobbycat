@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Button, Modal } from "../primitives/modal.slint";
+import { FocusRing } from "../primitives/focus-ring.slint";
+import { Select } from "../primitives/select.slint";
+
+export enum DuckingAction {
+    open, close, voice, music, detect, parameter, set-range, locate, remove, preview, apply
+}
+
+export struct DuckingRange { start: string, end: string }
+export struct DuckingData {
+    open: bool,
+    busy: bool,
+    clips: [string],
+    voice: int,
+    music: int,
+    can-detect: bool,
+    can-apply: bool,
+    status: string,
+    ranges: [DuckingRange],
+    inputs: [string],
+}
+
+component DuckerButton inherits Button {
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    FocusRing { active: keys.has-focus; }
+}
+
+component DuckerField inherits VerticalLayout {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in-out property <string> text <=> input.text;
+    callback edited(string);
+    callback accepted();
+    spacing: 3px;
+
+    Text {
+        text: root.label;
+        color: Theme.fg-muted;
+        font-size: Theme.fs-sm;
+    }
+    Rectangle {
+        height: 27px;
+        background: Theme.field;
+        border-radius: Theme.r-sm;
+        border-width: 1px;
+        border-color: input.has-focus ? Theme.accent : Theme.line;
+        input := TextInput {
+            x: 6px;
+            width: parent.width - 12px;
+            height: parent.height;
+            font-size: Theme.fs;
+            color: Theme.fg;
+            vertical-alignment: center;
+            single-line: true;
+            read-only: !root.enabled;
+            accessible-label: root.label;
+            edited => { root.edited(self.text); }
+            accepted => { root.accepted(); }
+        }
+    }
+}
+
+export component MusicDuckingDialog inherits Modal {
+    in property <DuckingData> data;
+    callback action(DuckingAction, int, string);
+
+    open: root.data.open;
+    title: root.label("ducking.title", "Auto duck music");
+    surface-width: 560px;
+    surface-height: 456px;
+    dismissable: !root.data.busy;
+    closed => { root.action(DuckingAction.close, -1, ""); }
+
+    pure function label(key: string, english: string) -> string {
+        return I18n.t(key) == key ? english : I18n.t(key);
+    }
+    property <bool> dialog-open: root.data.open;
+    changed dialog-open => {
+        if (root.dialog-open && !root.data.busy) { voice.take-focus(); }
+    }
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 7px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout {
+                spacing: 3px;
+                Text { text: root.label("ducking.voice", "Narration"); color: Theme.fg-muted; font-size: Theme.fs-sm; }
+                voice := Select {
+                    current: root.data.voice;
+                    options: root.data.clips;
+                    placeholder: root.label("ducking.voice", "Narration");
+                    enabled: !root.data.busy;
+                    changed(index) => { root.action(DuckingAction.voice, index, ""); }
+                }
+            }
+            VerticalLayout {
+                spacing: 3px;
+                Text { text: root.label("ducking.music", "Music"); color: Theme.fg-muted; font-size: Theme.fs-sm; }
+                Select {
+                    current: root.data.music;
+                    options: root.data.clips;
+                    placeholder: root.label("ducking.music", "Music");
+                    enabled: !root.data.busy;
+                    changed(index) => { root.action(DuckingAction.music, index, ""); }
+                }
+            }
+            DuckerButton {
+                label: root.label("ducking.detect", "Detect speech");
+                enabled: root.data.can-detect && !root.data.busy;
+                clicked => { root.action(DuckingAction.detect, -1, ""); }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            DuckerField {
+                label: root.label("ducking.reduction", "Reduction (dB)");
+                text: root.data.inputs.length == 4 ? root.data.inputs[0] : "12";
+                enabled: !root.data.busy;
+                edited(value) => { root.action(DuckingAction.parameter, 0, value); }
+            }
+            DuckerField {
+                label: root.label("ducking.attack", "Attack (s)");
+                text: root.data.inputs.length == 4 ? root.data.inputs[1] : "0.20";
+                enabled: !root.data.busy;
+                edited(value) => { root.action(DuckingAction.parameter, 1, value); }
+            }
+            DuckerField {
+                label: root.label("ducking.release", "Release (s)");
+                text: root.data.inputs.length == 4 ? root.data.inputs[2] : "0.50";
+                enabled: !root.data.busy;
+                edited(value) => { root.action(DuckingAction.parameter, 2, value); }
+            }
+            DuckerField {
+                label: root.label("ducking.gap", "Merge gap (s)");
+                text: root.data.inputs.length == 4 ? root.data.inputs[3] : "0.35";
+                enabled: !root.data.busy;
+                edited(value) => { root.action(DuckingAction.parameter, 3, value); }
+            }
+        }
+
+        Text {
+            text: root.data.status;
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+
+        Flickable {
+            vertical-stretch: 1;
+            min-height: 60px;
+            viewport-width: self.width;
+            viewport-height: ranges.preferred-height;
+            ranges := VerticalLayout {
+                width: parent.width;
+                spacing: 5px;
+                for range[index] in root.data.ranges: HorizontalLayout {
+                    spacing: 5px;
+                    from := DuckerField {
+                        label: root.label("ducking.start", "Start (s)");
+                        text: range.start;
+                        accepted => { root.action(DuckingAction.set-range, index, self.text + "|" + to.text); }
+                    }
+                    to := DuckerField {
+                        label: root.label("ducking.end", "End (s)");
+                        text: range.end;
+                        accepted => { root.action(DuckingAction.set-range, index, from.text + "|" + self.text); }
+                    }
+                    DuckerButton {
+                        label: root.label("ducking.updateRange", "Update");
+                        enabled: from.text != range.start || to.text != range.end;
+                        clicked => { root.action(DuckingAction.set-range, index, from.text + "|" + to.text); }
+                    }
+                    DuckerButton {
+                        label: root.label("ducking.locate", "Locate");
+                        clicked => { root.action(DuckingAction.locate, index, ""); }
+                    }
+                    DuckerButton {
+                        label: root.label("ducking.remove", "Remove");
+                        clicked => { root.action(DuckingAction.remove, index, ""); }
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            DuckerButton {
+                label: root.label("ducking.preview", "Listen");
+                enabled: root.data.can-apply && !root.data.busy;
+                clicked => { root.action(DuckingAction.preview, -1, ""); }
+            }
+            DuckerButton {
+                label: root.label("ducking.apply", "Apply");
+                primary: true;
+                enabled: root.data.can-apply && !root.data.busy;
+                clicked => { root.action(DuckingAction.apply, -1, ""); }
+            }
+            DuckerButton {
+                label: I18n.t("ai.close");
+                enabled: !root.data.busy;
+                clicked => { root.action(DuckingAction.close, -1, ""); }
+            }
+        }
+    }
+}

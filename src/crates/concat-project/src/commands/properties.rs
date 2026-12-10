@@ -40,6 +40,18 @@ pub(super) fn apply(
             if let Some(volume) = patch.volume {
                 applied |= assign(&mut clip.volume, volume.max(0.0));
             }
+            if let Some(keys) = patch.volume_keys {
+                let before = clip.keys.clone();
+                clip.clear_keys(KeyProperty::Volume);
+                clip.keys.extend(keys.into_iter().map(|key| crate::model::ClipKey {
+                    property: KeyProperty::Volume,
+                    at: key.at.clamp(0.0, 1.0),
+                    value: key.value.max(0.0),
+                    ease: key.ease,
+                }));
+                clip.sort_keys();
+                applied |= clip.keys != before;
+            }
             if let Some(fade_in) = patch.fade_in {
                 applied |= assign(&mut clip.fade_in, fade_in.max(0.0));
             }

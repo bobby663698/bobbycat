@@ -4,6 +4,8 @@
 
 use super::*;
 
+mod voice_presets;
+
 impl Studio {
     // ── the chains ──
     //
@@ -86,6 +88,19 @@ impl Studio {
         let jump = self.inspector_jump;
         self.apply_catalogue(id, !audio);
         self.inspector_jump = jump;
+    }
+
+    /// Adds the missing links of a voice preset as one undoable chain edit.
+    pub fn chain_apply_voice_preset(&mut self, index: i32) {
+        if !self.edit_targets().first().and_then(|id| self.clip(id)).is_some_and(|clip| {
+            matches!(
+                clip.kind,
+                concat_project::model::ClipKind::Audio | concat_project::model::ClipKind::Video
+            )
+        }) {
+            return;
+        }
+        self.chain_edit(true, &[], |chain, _| voice_presets::append(chain, index));
     }
 
     pub fn chain_toggle(&mut self, audio: bool, index: i32) {

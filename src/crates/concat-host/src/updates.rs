@@ -7,10 +7,11 @@
 //! Every release on GitHub carries a `manifest.json` naming each
 //! platform's package with its URL, its size and its SHA-256 - the release
 //! workflow writes it. That is what a switch reads: the list of releases
-//! comes from a plain file in the repository first - GitHub's API is only
-//! the fallback - the package for this machine from the chosen release's
-//! manifest, and the bytes are checked against the manifest's digest before
-//! they are put anywhere, the road the models take (see [`crate::models`]).
+//! comes from GitHub's API, with a plain file in the repository as the
+//! fallback when that allowance is spent, the package for this machine from
+//! the chosen release's manifest, and the bytes are checked against the
+//! manifest's digest before they are put anywhere, the road the models take
+//! (see [`crate::models`]).
 //!
 //! Only releases from [`FIRST_SWITCHABLE`] on are offered. A release before
 //! it has no page to come back up by, so a person who went there would be
@@ -41,14 +42,13 @@ pub const REPO: &str = "bobby663698/bobbycat";
 pub const FIRST_SWITCHABLE: Version = Version::new(0, 2, 5);
 
 /// GitHub's list of the repository's releases, newest first. A hundred
-/// covers years of releases at this pace. Anonymous calls share one small
-/// allowance, so this is only the fallback.
+/// covers years of releases at this pace.
 const RELEASES_URL: &str =
     "https://api.github.com/repos/bobby663698/bobbycat/releases?per_page=100";
 
 /// The same list, as a plain file beside the release manifests. Reading a
-/// file spends no API allowance, so the check works even after an address
-/// has used up its anonymous calls. Each release rewrites this file.
+/// file spends no API allowance, so it answers after an address has used up
+/// its anonymous calls. Each release rewrites this file.
 const RELEASES_FILE_URL: &str =
     "https://raw.githubusercontent.com/bobby663698/bobbycat/main/assets/updates/releases.json";
 
@@ -179,15 +179,22 @@ fn github_message(value: &serde_json::Value) -> String {
         )
 }
 
-/// Asks for the releases; see [`releases_from_json`]. The plain file in the
-/// repository is tried first: it costs no API allowance. GitHub's API is
-/// the fallback for a tag published before this file was kept up to date.
+/// Asks for the releases; see [`releases_from_json`]. GitHub's API answers
+/// first: it is the one host that reaches this machine, and raw files are
+/// blocked on some networks. The plain file in the repository is the
+/// fallback for an address that has spent its anonymous API allowance.
 pub fn fetch_releases() -> Result<Vec<Release>, String> {
-    match get_text(RELEASES_FILE_URL) {
-        Ok(text) => releases_from_json(&text),
-        Err(file_error) => releases_from_json(&get_text(RELEASES_URL)?).map_err(|api_error| {
-            format!("{file_error}; and the GitHub API fallback: {api_error}")
-        }),
+    let from_api = get_text(RELEASES_URL).and_then(|text| releases_from_json(&text));
+    match from_api {
+        Ok(releases) => Ok(releases),
+        Err(api_error) => {
+            match get_text(RELEASES_FILE_URL).and_then(|text| releases_from_json(&text)) {
+                Ok(releases) => Ok(releases),
+                Err(file_error) => {
+                    Err(format!("{api_error}; and the release file fallback: {file_error}"))
+                }
+            }
+        }
     }
 }
 

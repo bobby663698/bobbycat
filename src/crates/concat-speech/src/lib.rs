@@ -119,3 +119,6 @@ pub(crate) fn fetch_model(
         },
     )
 }
+
+/// Local speech-driven music ducking.
+pub mod ducking;

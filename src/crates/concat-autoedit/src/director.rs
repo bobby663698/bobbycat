@@ -40,7 +40,7 @@ pub enum ParseError {
     #[error("the reply contains no JSON array")]
     NoJson,
     /// The array did not parse.
-    #[error("the reply's JSON does not parse: {0}")]
+    #[error("The model returned an invalid edit plan. Try Generate again. Details: {0}")]
     Json(#[from] serde_json::Error),
     /// A candidate carries no commands, so there is nothing to try.
     #[error("candidate `{0}` proposes no commands")]
@@ -120,6 +120,7 @@ const LEGAL_OPS: &[&str] = &[
     "removeTrack",
     "setTrackFlag",
     "addTimeline",
+    "deriveTimeline",
     "removeTimeline",
     "setTimelineVideo",
     "setTimelineBackground",
@@ -152,6 +153,8 @@ const OP_SHAPES: &[&str] = &[
     r#"{"op":"moveClips","moves":[{"clipId":"c1","start":1.0,"trackId":"t1"}]}"#,
     r#"{"op":"setClipSpeed","clipId":"c1","speed":2.0,"ripple":false}"#,
     r#"{"op":"updateClip","clipId":"c1","patch":{"volume":0.5}}"#,
+    r#"{"op":"setClipKey","clipId":"c1","property":"scale","at":0.0,"value":1.0}"#,
+    r#"{"op":"setClipKey","clipId":"c1","property":"scale","at":0.25,"value":1.08}"#,
 ];
 
 /// The prompt for one call.
@@ -214,6 +217,11 @@ pub fn prompt(brief: &Brief, timeline: &str) -> String {
          substitute fields like `start` or `duration` for a command's own\n\
          shape. A wrong field name makes the whole reply unparseable:\n\
          {shapes}\n\
+         For setClipKey, at is required and is a number from 0 to 1. Compute \
+         it as seconds from the clip start / the clip duration. On an 8-second \
+         clip, 2 seconds from its start is at 0.25. For a zoom from 100% to 108%, \
+         use scale values 1.0 and 1.08 at the two keyframes. Never send seconds \
+         or a time field in place of at.\n\
          Any other `op` is rejected. Use only ids that appear in the timeline\n\
          above. Do not invent media ids. A command that names an id the\n\
          project does not hold is silently ignored, so a wrong id produces a\n\
@@ -316,6 +324,32 @@ mod tests {
         for shape in OP_SHAPES {
             assert!(p.contains(shape), "prompt is missing op shape `{shape}`");
         }
+    }
+
+    #[test]
+    fn zoom_keyframe_prompt_uses_clip_relative_at() {
+        let brief = Brief {
+            goal: "Zoom the first two seconds from 100% to 108%".into(),
+            ..Brief::default()
+        };
+        let instructions = prompt(&brief, r#"{"clips":[{"id":"c1","duration":8}]}"#);
+        let zoom_shape =
+            r#"{"op":"setClipKey","clipId":"c1","property":"scale","at":0.25,"value":1.08}"#;
+        assert!(
+            instructions.contains(zoom_shape),
+            "the worked keyframe shape is missing"
+        );
+        assert!(instructions.contains("seconds from the clip start / the clip duration"));
+
+        let invalid = r#"[{"id":"zoom","title":"Zoom","rationale":"Emphasize the subject","commands":[{"op":"setClipKey","clipId":"c1","property":"scale","time":2.0,"value":1.08}]}]"#;
+        assert!(
+            matches!(parse(invalid), Err(ParseError::Json(error)) if error.to_string().contains("missing field `at`"))
+        );
+        let corrected = invalid.replace(r#""time":2.0"#, r#""at":0.25"#);
+        let plan = parse(&corrected).expect("the corrected keyframe parses");
+        assert!(
+            matches!(plan[0].commands.as_slice(), [Command::SetClipKey { at, .. }] if *at == 0.25)
+        );
     }
 
     /// Every worked shape must be a command the editor really accepts, or

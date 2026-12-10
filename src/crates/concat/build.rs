@@ -110,6 +110,11 @@ fn main() {
     // and without one they show Windows' generic program icon. Needs the
     // Windows SDK's rc.exe, which an MSVC toolchain has.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        // The desktop's generated Slint initialization can exceed the MSVC
+        // default 1 MiB stack, especially in unoptimized builds.
+        if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+            println!("cargo:rustc-link-arg-bin=bobbycat=/STACK:8388608");
+        }
         let icon = "../../../assets/icons/bobbycat.ico";
         println!("cargo:rerun-if-changed={icon}");
         // The file's name and description as Windows shows them in its

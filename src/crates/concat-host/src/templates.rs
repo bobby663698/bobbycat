@@ -26,6 +26,9 @@ use serde_json::Value;
 
 use crate::{media, projects};
 
+pub mod design;
+mod samples;
+
 const MANIFEST: &str = "template.json";
 const ASSETS: &str = "assets";
 const POSTER: &str = "poster.jpg";
@@ -163,12 +166,16 @@ fn bundle_file(assets: &Path, id: &str, source: &str) -> Result<String, String> 
     Ok(format!("{ASSETS}/{name}"))
 }
 
-/// Every template in the library, in name order.
+/// Every template in the library, including the built-in examples, in name order.
 ///
 /// A folder that does not parse is skipped rather than sinking the whole
 /// gallery - the same grace the recents list extends to vanished projects.
 pub fn list(config: &Path) -> Vec<TemplateInfo> {
-    let Ok(entries) = std::fs::read_dir(templates_dir(config)) else {
+    let library = templates_dir(config);
+    if let Err(error) = samples::install(&library) {
+        log::debug!("could not make the built-in templates available: {error}");
+    }
+    let Ok(entries) = std::fs::read_dir(library) else {
         return Vec::new();
     };
     let mut templates: Vec<TemplateInfo> = entries
@@ -459,6 +466,92 @@ mod tests {
     }
 
     #[test]
+    fn built_in_templates_preserve_user_folders_and_fill_both_sample_layouts() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let config = scratch.path().join("config");
+        let library = templates_dir(&config);
+        let occupied = library.join("三段教程（内置）");
+        std::fs::create_dir_all(&occupied).expect("custom template folder");
+        let user_json = serde_json::to_vec(&template_document()).expect("write user template");
+        let user_manifest = occupied.join(MANIFEST);
+        std::fs::write(&user_manifest, &user_json).expect("custom template");
+
+        let first = list(&config);
+        assert_eq!(
+            first
+                .iter()
+                .map(|entry| entry.path.as_str())
+                .collect::<Vec<_>>(),
+            list(&config)
+                .iter()
+                .map(|entry| entry.path.as_str())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(std::fs::read(&user_manifest).unwrap(), user_json);
+        assert_eq!(first.len(), 3);
+
+        let location = scratch.path().join("projects");
+        std::fs::create_dir(&location).expect("destination");
+        for (name, count) in [("三段教程", 3), ("两人访谈", 2)] {
+            let sample = first
+                .iter()
+                .find(|entry| entry.name == name)
+                .expect("sample in gallery");
+            assert_eq!(sample.slots.len(), count);
+            let before_bytes = std::fs::read(Path::new(&sample.path).join(MANIFEST)).unwrap();
+            let before_json = serde_json::from_slice::<Value>(&before_bytes).unwrap();
+            let before = concat_project::from_document(&before_json).unwrap();
+            assert!(
+                before
+                    .media
+                    .iter()
+                    .all(|item| item.path.is_empty() && item.placeholder)
+            );
+            assert!(before.fonts.is_empty());
+            let fills = sample
+                .slots
+                .iter()
+                .enumerate()
+                .map(|(index, slot)| {
+                    fill(
+                        &slot.media_id,
+                        &format!("different-source-{index}.mp4"),
+                        60.0,
+                    )
+                })
+                .collect();
+            let project =
+                instantiate(&sample.path, &location.to_string_lossy(), name, fills).unwrap();
+            let after_json = projects::read_document(&project.path).unwrap().unwrap();
+            let after = concat_project::from_document(&after_json).unwrap();
+            assert!(
+                after
+                    .media
+                    .iter()
+                    .all(|item| !item.placeholder && item.path.contains("different-source-"))
+            );
+            assert_eq!(before.active().tracks, after.active().tracks);
+            for original in &before.active().clips {
+                let reused = after.active().clip(&original.id).unwrap();
+                assert_eq!(reused.text, original.text);
+                assert_eq!(reused.track_id, original.track_id);
+                assert_eq!(
+                    (reused.start, reused.duration),
+                    (original.start, original.duration)
+                );
+                assert_eq!(
+                    (reused.offset_x, reused.offset_y),
+                    (original.offset_x, original.offset_y)
+                );
+            }
+        }
+
+        // Removing the colliding user template won't mount another sample.
+        std::fs::remove_file(user_manifest).unwrap();
+        std::fs::remove_dir(occupied).unwrap();
+        assert_eq!(list(&config).len(), 2);
+    }
+    #[test]
     fn slots_come_back_in_timeline_order() {
         // c2 is listed first but starts later; the fill order is by time.
         let slots = slots_of(&template_document());
@@ -537,7 +630,10 @@ mod tests {
             "and the file really is in the bundle"
         );
 
-        assert_eq!(list(&config).len(), 1, "the library sees it");
+        assert!(
+            list(&config).iter().any(|entry| entry.path == info.path),
+            "the library still sees the user's saved template"
+        );
 
         // And it instantiates: the asset lands in the project, absolute.
         let location = scratch.join("projects");

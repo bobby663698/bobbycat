@@ -119,12 +119,7 @@ pub fn voice_stems_dir(
     stream: Option<u32>,
     kind: concat_project::model::VoiceKind,
 ) -> PathBuf {
-    // FNV-1a, as concat-vision names its folders.
-    let hash = media_path
-        .bytes()
-        .fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        });
+    let hash = concat_vision::store::media_cache_hash(project, media_path);
     let stream = stream.map_or_else(|| "a".to_owned(), |index| index.to_string());
     project.join("cache").join("voice").join(format!(
         "{hash:016x}-{stream}-{}",

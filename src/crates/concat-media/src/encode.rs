@@ -1703,6 +1703,14 @@ impl Encoder {
         let path = path.as_ref();
         let fps = frame_rate.fps();
         let rate = ffmpeg::Rational::new(fps.numerator() as i32, fps.denominator() as i32);
+        // MPEG-4 Part 2 limits the denominator of its time base to 65535.
+        // A camera's average frame rate can exceed that even at ordinary FPS.
+        let rate = if options.codec == VideoCodec::Mpeg4 {
+            rate.reduce_with_limit(i32::from(u16::MAX))
+                .unwrap_or_else(|nearest| nearest)
+        } else {
+            rate
+        };
         let time_base = rate.invert();
 
         let mut output =
@@ -3197,6 +3205,36 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         assert_eq!(format, Pixel::YUV420P10LE);
         assert_eq!(profile, ffmpeg::sys::AV_PROFILE_HEVC_MAIN_10);
+    }
+
+    #[test]
+    fn the_working_codec_accepts_camera_rates_with_large_terms() {
+        let path = std::env::temp_dir().join(format!(
+            "concat-encode-camera-rate-{}.mp4",
+            std::process::id()
+        ));
+        let rate = FrameRate::checked(104_100, 2_003).expect("valid camera rate");
+        let options = EncodeOptions {
+            codec: VideoCodec::Mpeg4,
+            hardware: false,
+            ..EncodeOptions::default()
+        };
+        let mut encoder = Encoder::create(&path, 320, 180, rate, &options)
+            .expect("working codec accepts a rate close to the source");
+        let frame = Frame::black(320, 180);
+        for _ in 0..8 {
+            encoder.write_frame(&frame).expect("writes");
+        }
+        encoder.finish().expect("finishes");
+        drop(encoder);
+
+        let actual = crate::probe(&path)
+            .expect("reads back")
+            .video
+            .expect("video stream")
+            .frame_rate;
+        let _ = std::fs::remove_file(&path);
+        assert!((actual.fps().as_f64() - rate.fps().as_f64()).abs() < 0.001);
     }
 
     /// MPEG-4 is held to the quantiser its CRF comes to: the encoder takes

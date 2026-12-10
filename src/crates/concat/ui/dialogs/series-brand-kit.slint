@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 BobbyCat contributors
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Glyph } from "../icons.slint";
+import { Button, Modal } from "../primitives/modal.slint";
+import { FocusRing } from "../primitives/focus-ring.slint";
+import { Select } from "../primitives/select.slint";
+
+export struct SeriesBrandKitData {
+    open: bool,
+    kit-ids: [string],
+    kit-names: [string],
+    kit-index: int,
+    // Both models use Intro, Captions, LowerThird, Transition, Color, Outro.
+    available: [bool],
+    selected: [bool],
+    busy: bool,
+    can-preview: bool,
+    can-apply: bool,
+    preview-ticket: int,
+    preview-summary: string,
+    status: string,
+}
+
+component KitAction inherits Button {
+    in property <bool> checkable;
+    in property <bool> checked;
+    callback forward-tab();
+    in property <bool> wraps;
+    in property <bool> wraps-backward;
+
+    public function take-focus() { keys.focus(); }
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-checkable: root.checkable;
+    accessible-checked: root.checked;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            if (root.wraps && event.text == Key.Tab && !event.modifiers.shift) {
+                root.forward-tab();
+                return accept;
+            }
+            if (root.wraps-backward && (event.text == Key.Backtab
+                || (event.text == Key.Tab && event.modifiers.shift))) {
+                root.forward-tab();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    FocusRing { active: keys.has-focus; }
+}
+
+export component SeriesBrandKit inherits Rectangle {
+    in property <SeriesBrandKitData> data;
+    in property <bool> fill;
+    in property <length> inset-top;
+    in property <length> inset-bottom;
+    in property <length> inset-left;
+    in property <length> inset-right;
+    callback kit-picked(id: string);
+    callback part-toggled(kind: int, selected: bool);
+    callback preview-requested(ticket: int);
+    callback apply-requested(ticket: int);
+    callback dismiss();
+    callback restore-editor-focus();
+
+    property <bool> shown: root.data.open;
+    property <bool> busy: root.data.busy;
+    property <bool> has-kit: root.data.kit-index >= 0 && root.data.kit-index < root.data.kit-ids.length;
+    property <bool> picker-enabled: root.data.kit-ids.length > 0 && !root.busy;
+    property <int> next-ticket;
+    property <int> requested-ticket;
+    property <bool> has-preview: root.requested-ticket > 0
+        && root.requested-ticket == root.data.preview-ticket
+        && root.data.preview-summary != "";
+
+    property <[string]> part-labels: [
+        I18n.t("series.partIntro"),
+        I18n.t("series.partCaptions"),
+        I18n.t("series.partLowerThird"),
+        I18n.t("mediaPane.transitions"),
+        I18n.t("series.partColor"),
+        I18n.t("series.partOutro")
+    ];
+
+    changed shown => {
+        root.requested-ticket = 0;
+        if (root.shown) { root.take-focus(); }
+        else { root.restore-editor-focus(); }
+    }
+
+    changed busy => {
+        if (root.shown && root.busy) { keys.focus(); }
+        if (root.shown && !root.busy) {
+            if (apply.enabled) { apply.take-focus(); }
+            else if (preview.enabled) { preview.take-focus(); }
+            else { root.take-focus(); }
+        }
+    }
+
+    public function take-focus() {
+        if (root.busy) { keys.focus(); }
+        else if (root.picker-enabled) { kits.take-focus(); }
+        else { cancel.take-focus(); }
+    }
+
+    Modal {
+        open: root.shown;
+        fill: root.fill;
+        inset-top: root.inset-top;
+        inset-bottom: root.inset-bottom;
+        inset-left: root.inset-left;
+        inset-right: root.inset-right;
+        dismissable: !root.busy;
+        title: I18n.t("series.brandKitTitle");
+        surface-width: 600px;
+        surface-height: 462px;
+        closed => { root.dismiss(); }
+
+        keys := FocusScope {
+            focus-on-tab-navigation: false;
+            focus-on-click: false;
+            min-height: 420px;
+            capture-key-pressed(event) => {
+                if (event.text == Key.Escape || event.text == Key.Back) {
+                    if (!root.busy) { root.dismiss(); }
+                    return accept;
+                }
+                if (root.busy || event.modifiers.control || event.modifiers.alt
+                    || event.modifiers.meta || event.text == Key.Delete) { return accept; }
+                return reject;
+            }
+            key-pressed(event) => {
+                if (event.text == Key.Tab || event.text == Key.Backtab) { return reject; }
+                return accept;
+            }
+            capture-key-released(event) => { return accept; }
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+
+                Text {
+                    text: I18n.t("series.brandKitSelect");
+                    font-size: Theme.fs;
+                    color: Theme.fg;
+                }
+
+                FocusScope {
+                    height: 32px;
+                    focus-on-click: false;
+                    focus-on-tab-navigation: false;
+                    capture-key-pressed(event) => {
+                        if (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift)) {
+                            cancel.take-focus();
+                            return accept;
+                        }
+                        return reject;
+                    }
+
+                    kits := Select {
+                        width: parent.width;
+                        height: parent.height;
+                        options: root.data.kit-names;
+                        placeholder: I18n.t("series.brandKitEmpty");
+                        enabled: root.picker-enabled;
+                        current: root.has-kit ? root.data.kit-index : -1;
+                        accessible-role: combobox;
+                        accessible-label: I18n.t("series.brandKitSelect");
+                        accessible-enabled: root.picker-enabled;
+                        changed(index) => {
+                            if (index >= 0 && index < root.data.kit-ids.length) {
+                                root.requested-ticket = 0;
+                                root.kit-picked(root.data.kit-ids[index]);
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    text: I18n.t("series.brandKitParts");
+                    font-size: Theme.fs;
+                    color: Theme.fg;
+                }
+
+                GridLayout {
+                    spacing: 6px;
+
+                    for part-label[index] in root.part-labels: KitAction {
+                        row: index < 3 ? 0 : 1;
+                        col: index < 3 ? index : index - 3;
+                        min-width: 0px;
+                        height: 30px;
+                        label: part-label;
+                        enabled: root.has-kit && !root.busy && index < root.data.available.length
+                            && root.data.available[index];
+                        checkable: true;
+                        checked: index < root.data.selected.length && root.data.selected[index];
+                        glyph: self.checked ? Glyph.check : Glyph.none;
+                        clicked => {
+                            root.requested-ticket = 0;
+                            root.part-toggled(index, !self.checked);
+                        }
+                    }
+                }
+
+                Text {
+                    text: I18n.t("series.brandKitChanges");
+                    color: Theme.fg;
+                    font-size: Theme.fs;
+                }
+
+                preview-box := Rectangle {
+                    min-height: 72px;
+                    vertical-stretch: 1;
+                    background: Theme.field;
+                    border-radius: Theme.r;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    clip: true;
+
+                    scroll-keys := FocusScope {
+                        enabled: root.has-preview && scroll.content-height > scroll.height;
+                        focus-on-click: false;
+                        key-pressed(event) => {
+                            if (event.text == Key.UpArrow || event.text == Key.DownArrow
+                                || event.text == Key.PageUp || event.text == Key.PageDown) {
+                                scroll.content-y = Math.max(scroll.height - scroll.content-height,
+                                    Math.min(0px, scroll.content-y
+                                        + (event.text == Key.UpArrow ? 24px
+                                            : event.text == Key.DownArrow ? -24px
+                                            : event.text == Key.PageUp ? scroll.height : -scroll.height)));
+                                return accept;
+                            }
+                            return reject;
+                        }
+                    }
+
+                    scroll := Flickable {
+                        content-height: Math.max(self.height, changes.preferred-height + 16px);
+                        interactive: self.content-height > self.height;
+
+                        changes := Text {
+                            x: 8px;
+                            y: 8px;
+                            width: preview-box.width - 16px;
+                            height: self.preferred-height;
+                            text: root.has-preview ? root.data.preview-summary
+                                : I18n.t("series.brandKitPreviewEmpty");
+                            font-size: Theme.fs;
+                            color: root.has-preview ? Theme.fg : Theme.fg-muted;
+                            wrap: word-wrap;
+                            changed text => { scroll.content-y = 0px; }
+                        }
+                    }
+
+                    FocusRing { active: scroll-keys.has-focus; }
+                }
+
+                Text {
+                    height: 32px;
+                    text: root.data.status;
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+
+                    preview := KitAction {
+                        label: I18n.t("common.preview");
+                        enabled: root.has-kit && !root.busy && root.data.can-preview;
+                        clicked => {
+                            root.next-ticket += 1;
+                            root.requested-ticket = root.next-ticket;
+                            root.preview-requested(root.requested-ticket);
+                        }
+                    }
+
+                    apply := KitAction {
+                        label: I18n.t("series.brandKitApply");
+                        primary: true;
+                        enabled: root.has-kit && !root.busy && root.has-preview && root.data.can-apply;
+                        clicked => {
+                            let ticket = root.requested-ticket;
+                            root.requested-ticket = 0;
+                            root.apply-requested(ticket);
+                            if (root.shown) {
+                                if (preview.enabled) { preview.take-focus(); }
+                                else { root.take-focus(); }
+                            }
+                        }
+                    }
+
+                    cancel := KitAction {
+                        label: I18n.t("common.cancel");
+                        enabled: !root.busy;
+                        wraps: true;
+                        wraps-backward: !root.picker-enabled;
+                        forward-tab => { root.take-focus(); }
+                        clicked => { root.dismiss(); }
+                    }
+                }
+            }
+        }
+    }
+}

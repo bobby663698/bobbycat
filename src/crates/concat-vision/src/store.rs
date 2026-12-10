@@ -42,7 +42,7 @@ const CACHED: usize = 300;
 pub fn mask_dir(project: &Path, media_path: &str, subject: Subject) -> PathBuf {
     project.join("cache").join("masks").join(format!(
         "{:016x}-{}",
-        fnv1a(media_path.as_bytes()),
+        media_cache_hash(project, media_path),
         subject.key()
     ))
 }
@@ -64,6 +64,30 @@ pub fn region_dir(dir: &Path, stroke: &Stroke) -> PathBuf {
 /// The file for the mask at `millis` of source.
 pub fn mask_file(dir: &Path, millis: u64) -> PathBuf {
     dir.join(format!("{millis:09}.png"))
+}
+
+/// The project directory for media copied into a portable archive.
+pub const ARCHIVE_ASSETS_DIR: &str = "archive-assets";
+
+/// Keeps analysis with an archived file when its project folder moves.
+pub fn media_cache_hash(project: &Path, media_path: &str) -> u64 {
+    let absolute;
+    let root = if project.is_absolute() {
+        project
+    } else if let Ok(path) = std::path::absolute(project) {
+        absolute = path;
+        &absolute
+    } else {
+        project
+    };
+    let bundled_path = Path::new(media_path)
+        .strip_prefix(root)
+        .ok()
+        .filter(|path| path.starts_with(ARCHIVE_ASSETS_DIR));
+    match bundled_path {
+        Some(path) => fnv1a(path.to_string_lossy().replace('\\', "/").as_bytes()),
+        None => fnv1a(media_path.as_bytes()),
+    }
 }
 
 /// FNV-1a 64, for names that outlive the process.

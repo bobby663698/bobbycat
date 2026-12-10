@@ -6095,3 +6095,6 @@ mod tests {
         );
     }
 }
+
+/// Local speech-driven music ducking.
+pub mod ducking;

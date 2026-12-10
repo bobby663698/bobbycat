@@ -1,0 +1,614 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah and BobbyCat contributors
+
+//! Makes a project folder that opens with its own copies of the files it uses.
+
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::io;
+use std::path::{Component, Path, PathBuf};
+
+use concat_project::model::Background;
+use concat_vision::store::ARCHIVE_ASSETS_DIR;
+use serde_json::Value;
+
+use crate::projects;
+
+const PORTABLE: &str = "portableArchive";
+
+struct CopyFile {
+    source: PathBuf,
+    relative: PathBuf,
+}
+
+/// Saves an editable archive of the current snapshot to a new project folder.
+/// The destination's parent must already exist. The source and any existing
+/// destination are left untouched.
+pub fn create(source: &Path, document: &Value, destination: &Path) -> Result<(), String> {
+    let source = std::path::absolute(source)
+        .map_err(|error| format!("could not resolve {}: {error}", source.display()))?;
+    let destination = new_destination(&source, destination)?;
+    let (mut document, files) = plan(&source, document)?;
+    document[PORTABLE] = Value::Bool(true);
+    write_archive(&destination, &document, files)
+}
+
+fn write_archive(destination: &Path, document: &Value, files: Vec<CopyFile>) -> Result<(), String> {
+    // Reserve the destination atomically. The manifest (which makes it a
+    // project) is written last, after all of its referenced files are present.
+    fs::create_dir(destination)
+        .map_err(|error| format!("could not create {}: {error}", destination.display()))?;
+    let result = copy_files(destination, files)
+        .and_then(|()| projects::save(&destination.to_string_lossy(), document));
+    match result {
+        Ok(()) => Ok(()),
+        Err(error) => match fs::remove_dir_all(destination) {
+            Ok(()) => Err(error),
+            Err(cleanup) => Err(format!(
+                "{error}\ncould not remove the unfinished folder {}: {cleanup}",
+                destination.display()
+            )),
+        },
+    }
+}
+
+fn new_destination(source: &Path, destination: &Path) -> Result<PathBuf, String> {
+    let source = fs::canonicalize(source)
+        .map_err(|error| format!("could not resolve {}: {error}", source.display()))?;
+    let name = destination
+        .file_name()
+        .ok_or_else(|| format!("choose a new folder name for {}", destination.display()))?;
+    let parent = destination
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let parent = fs::canonicalize(parent)
+        .map_err(|error| format!("could not resolve {}: {error}", parent.display()))?;
+    if parent.ancestors().any(|ancestor| {
+        ancestor == source
+            || (cfg!(windows)
+                && ancestor
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case(&source.to_string_lossy()))
+    }) {
+        return Err("choose an archive folder outside the source project".to_owned());
+    }
+
+    // Canonicalize the parent, not the new child, so the only path that can
+    // be removed on failure is the fresh directory reserved in create().
+    let destination = parent.join(name);
+    match fs::symlink_metadata(&destination) {
+        Ok(_) => Err(format!("{} already exists", destination.display())),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(destination),
+        Err(error) => Err(format!(
+            "could not check {}: {error}",
+            destination.display()
+        )),
+    }
+}
+
+fn plan(source: &Path, document: &Value) -> Result<(Value, Vec<CopyFile>), String> {
+    let mut archived = document.clone();
+    resolve_paths(source, &mut archived)?;
+    let project = concat_project::from_document(&archived)
+        .ok_or_else(|| "the open project is not a document this build can archive".to_owned())?;
+    if !project.unread_summary().is_empty() {
+        return Err("the project contains unreadable parts; open it with a compatible BobbyCat before archiving"
+            .to_owned());
+    }
+
+    let mut used = HashSet::new();
+    // A background or the original media can reappear while editing.
+    for timeline in &project.timelines {
+        if let Background::Image { media_id } = &timeline.background {
+            used.insert(media_id.as_str());
+        }
+        for clip in &timeline.clips {
+            if !clip.media_id.is_empty() {
+                used.insert(clip.media_id.as_str());
+            }
+            if let Some(enhanced) = &clip.enhanced {
+                used.insert(enhanced.original.as_str());
+                used.insert(enhanced.copy.as_str());
+            }
+            if let Some(Background::Image { media_id }) = &clip.background {
+                used.insert(media_id.as_str());
+            }
+        }
+    }
+
+    let mut missing: Vec<_> = used
+        .iter()
+        .filter(|id| project.media_by_id(id).is_none())
+        .map(|id| format!("missing media reference {id}"))
+        .collect();
+    missing.sort();
+    if let Some(media) = archived.get_mut("media").and_then(Value::as_array_mut) {
+        media.retain(|item| item["id"].as_str().is_some_and(|id| used.contains(id)));
+    }
+
+    let mut files = Vec::new();
+    let mut paths = HashMap::new();
+    for_each_asset(&mut archived, |field, item| {
+        let Some(path) = item.get("path").and_then(Value::as_str) else {
+            let name = item
+                .get(if field == "media" { "id" } else { "family" })
+                .and_then(Value::as_str)
+                .unwrap_or(field);
+            missing.push(format!("{name}: no file path"));
+            return;
+        };
+        let source_path = Path::new(path);
+        let base = match fs::metadata(source_path) {
+            Ok(metadata) if metadata.is_file() => source_path
+                .file_name()
+                .map(|name| projects::folder_name(&name.to_string_lossy())),
+            Ok(_) => {
+                missing.push(format!(
+                    "{} ({path}): expected a file",
+                    asset_label(field, item)
+                ));
+                return;
+            }
+            Err(error) => {
+                missing.push(format!("{} ({path}): {error}", asset_label(field, item)));
+                return;
+            }
+        };
+        let base = base.unwrap_or_else(|| "file".to_owned());
+        let relative = format!("{ARCHIVE_ASSETS_DIR}/{}-{base}", files.len() + 1);
+        files.push(CopyFile {
+            source: source_path.to_path_buf(),
+            relative: PathBuf::from(&relative),
+        });
+        if field == "media"
+            && let Some(id) = item["id"].as_str()
+        {
+            paths.insert(id.to_owned(), relative.clone());
+            if let Some(item) = item.as_object_mut() {
+                item.remove("missing");
+            }
+        }
+        item["path"] = Value::String(relative);
+    });
+    if !missing.is_empty() {
+        return Err(format!(
+            "Archive files are unavailable:\n{}",
+            missing.join("\n")
+        ));
+    }
+
+    let mut caches = HashSet::new();
+    for clip in project
+        .timelines
+        .iter()
+        .flat_map(|timeline| &timeline.clips)
+    {
+        let media_ids = std::iter::once(clip.media_id.as_str()).chain(
+            clip.enhanced
+                .iter()
+                .flat_map(|entry| [entry.original.as_str(), entry.copy.as_str()]),
+        );
+        for media_id in media_ids {
+            let Some(media) = project.media_by_id(media_id) else {
+                continue;
+            };
+            let Some(relative) = paths.get(media_id) else {
+                continue;
+            };
+            // Compute the destination key using the source root as a stand-in.
+            // The archive-relative media key is identical under any root.
+            let bundled = source.join(relative);
+            let bundled = bundled.to_string_lossy();
+            let mut include = |old: PathBuf, new: PathBuf| -> Result<(), String> {
+                if caches.insert(new.clone()) {
+                    let relative = new
+                        .strip_prefix(source)
+                        .expect("project cache under its root");
+                    collect_cache(&old, relative, &mut files)?;
+                }
+                Ok(())
+            };
+            if let Some(cutout) = &clip.cutout {
+                include(
+                    concat_vision::mask_dir(source, &media.path, cutout.subject),
+                    concat_vision::mask_dir(source, &bundled, cutout.subject),
+                )?;
+            }
+            if clip.stabilize.is_some() {
+                include(
+                    concat_vision::stabilize::motion_dir(source, &media.path),
+                    concat_vision::stabilize::motion_dir(source, &bundled),
+                )?;
+            }
+            if let Some(mix) = &clip.voice {
+                include(
+                    concat_export::voice_stems_dir(
+                        source,
+                        &media.path,
+                        clip.audio_stream,
+                        mix.kind,
+                    ),
+                    concat_export::voice_stems_dir(source, &bundled, clip.audio_stream, mix.kind),
+                )?;
+            }
+        }
+    }
+
+    Ok((archived, files))
+}
+
+/// Analysis may not yet exist for an edit. Copy exactly the assets already
+/// used by the renderer, including the smart brush subdirectories.
+fn collect_cache(source: &Path, relative: &Path, files: &mut Vec<CopyFile>) -> Result<(), String> {
+    let kind = match fs::symlink_metadata(source) {
+        Ok(metadata) => metadata.file_type(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(format!("could not read {}: {error}", source.display())),
+    };
+    if kind.is_file() {
+        files.push(CopyFile {
+            source: source.to_path_buf(),
+            relative: relative.to_path_buf(),
+        });
+    } else if kind.is_dir() {
+        let entries = fs::read_dir(source)
+            .map_err(|error| format!("could not list {}: {error}", source.display()))?;
+        for entry in entries {
+            let entry =
+                entry.map_err(|error| format!("could not list {}: {error}", source.display()))?;
+            collect_cache(&entry.path(), &relative.join(entry.file_name()), files)?;
+        }
+    } else {
+        return Err(format!("unsupported cache entry {}", source.display()));
+    }
+    Ok(())
+}
+
+fn copy_files(destination: &Path, files: Vec<CopyFile>) -> Result<(), String> {
+    for file in files {
+        let target = destination.join(&file.relative);
+        let parent = target.parent().expect("archive file under its root");
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("could not create {}: {error}", parent.display()))?;
+        let copy = || -> io::Result<()> {
+            let mut from = fs::File::open(&file.source)?;
+            let mut into = fs::File::create_new(&target)?;
+            io::copy(&mut from, &mut into)?;
+            Ok(())
+        };
+        copy().map_err(|error| {
+            format!(
+                "could not copy {} to {}: {error}",
+                file.source.display(),
+                target.display()
+            )
+        })?;
+    }
+    Ok(())
+}
+
+fn asset_label<'a>(field: &'a str, item: &'a Value) -> &'a str {
+    item.get("name")
+        .or_else(|| item.get("family"))
+        .or_else(|| item.get("id"))
+        .and_then(Value::as_str)
+        .filter(|label| !label.is_empty())
+        .unwrap_or(field)
+}
+
+fn for_each_asset(document: &mut Value, mut visit: impl FnMut(&str, &mut Value)) {
+    for field in ["media", "fonts"] {
+        if let Some(items) = document.get_mut(field).and_then(Value::as_array_mut) {
+            for item in items.iter_mut().filter(|item| item.is_object()) {
+                visit(field, item);
+            }
+        }
+    }
+}
+
+fn change_paths(document: &mut Value, mut change: impl FnMut(&Path) -> Option<String>) {
+    for_each_asset(document, |_, item| {
+        if let Some(path) = item.get("path").and_then(Value::as_str)
+            && !path.is_empty()
+            && let Some(rewritten) = change(Path::new(path))
+        {
+            item["path"] = Value::String(rewritten);
+        }
+    });
+}
+
+/// Readers and decoders keep using absolute paths inside a session.
+pub(crate) fn resolve_paths(root: &Path, document: &mut Value) -> Result<(), String> {
+    let root = std::path::absolute(root)
+        .map_err(|error| format!("could not resolve {}: {error}", root.display()))?;
+    change_paths(document, |path| {
+        path.components()
+            .all(|part| {
+                matches!(
+                    part,
+                    Component::Normal(_) | Component::CurDir | Component::ParentDir
+                )
+            })
+            .then(|| root.join(path).to_string_lossy().into_owned())
+    });
+    Ok(())
+}
+
+/// A save keeps archived files relative but leaves newly linked external
+/// files alone until the user explicitly archives the edited project again.
+pub(crate) fn paths_for_save<'a>(root: &Path, document: &'a Value) -> Cow<'a, Value> {
+    if document.get(PORTABLE) != Some(&Value::Bool(true)) {
+        return Cow::Borrowed(document);
+    }
+    let Ok(root) = std::path::absolute(root) else {
+        return Cow::Borrowed(document);
+    };
+    let mut document = document.clone();
+    change_paths(&mut document, |path| {
+        path.strip_prefix(&root)
+            .ok()
+            .filter(|relative| relative.starts_with(ARCHIVE_ASSETS_DIR))
+            .map(|relative| relative.to_string_lossy().replace('\\', "/"))
+    });
+    Cow::Owned(document)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use concat_project::model::{
+        Clip, ClipKind, CustomFont, Cutout, CutoutMode, Enhanced, MediaItem, MediaKind, Project,
+        Stabilize, Subject, VoiceMix,
+    };
+    use concat_project::{DocumentSettings, to_document};
+    use concat_vision::{Mask, MaskStore, stabilize::Motion};
+    use std::sync::Arc;
+
+    fn settings() -> DocumentSettings {
+        DocumentSettings {
+            name: "访谈".into(),
+            width: 1280,
+            height: 720,
+            rate_num: 30,
+            rate_den: 1,
+            canvas: [0, 0, 0, 255],
+        }
+    }
+
+    fn write(path: &Path, bytes: &[u8]) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
+    }
+
+    fn media(id: &str, path: &str) -> MediaItem {
+        MediaItem {
+            id: id.into(),
+            name: id.into(),
+            path: path.into(),
+            kind: MediaKind::Video,
+            duration: Some(10.0),
+            has_audio: true,
+            ..MediaItem::default()
+        }
+    }
+
+    #[test]
+    fn moving_and_saving_an_archive_keeps_media_and_render_assets() {
+        let scratch = tempfile::tempdir().unwrap();
+        let source = scratch.path().join("原工程");
+        let original = scratch.path().join("源").join("同名.mp4");
+        let enhanced = source.join("处理/同名.mp4");
+        let font = source.join("字体/标题.ttf");
+        write(&original, b"raw");
+        write(&enhanced, b"enhanced");
+        write(&font, b"custom font");
+        let original_path = original.to_string_lossy();
+
+        let mut project = Project::default();
+        project.media.push(media("m1", &original_path));
+        project.media.push(media("m2", "处理/同名.mp4"));
+        project.media.push(media("m3", "unused-offline.mp4"));
+        project.fonts.push(CustomFont {
+            family: "标题".into(),
+            path: "字体/标题.ttf".into(),
+        });
+        let track = project.active().tracks[0].id.clone();
+        let mut clip = Clip::blank("c1", &track, ClipKind::Video, "采访", 0.0, 2.0);
+        clip.media_id = "m1".into();
+        clip.enhanced = Some(Enhanced {
+            original: "m1".into(),
+            copy: "m2".into(),
+            on: false,
+            offset: 0.0,
+        });
+        clip.cutout = Some(Cutout {
+            mode: CutoutMode::Auto,
+            subject: Subject::Person,
+            feather: 0.0,
+            strokes: Vec::new(),
+        });
+        clip.stabilize = Some(Stabilize::default());
+        clip.voice = Some(VoiceMix::KEEP_VOICE);
+        project.active_mut().clips.push(Arc::new(clip));
+
+        let mask_dir = concat_vision::mask_dir(&source, &original_path, Subject::Person);
+        let mask = Mask::filled(4, 4, 255);
+        MaskStore::open(&mask_dir).put(0, &mask).unwrap();
+        let motion_dir = concat_vision::stabilize::motion_dir(&source, &original_path);
+        let motion = Motion {
+            aspect: 1.0,
+            ..Motion::default()
+        };
+        motion.write(&motion_dir).unwrap();
+        let stems =
+            concat_export::voice_stems_dir(&source, &original_path, None, Default::default());
+        write(&stems.join("voice.wav"), b"isolated");
+        write(&stems.join("rest.wav"), b"background");
+
+        let manifest = projects::manifest_path(&source);
+        let document = to_document(&settings(), &project);
+        projects::save(&source.to_string_lossy(), &document).unwrap();
+        let original_manifest = fs::read(&manifest).unwrap();
+        let archive = scratch.path().join("归档");
+        create(&source, &document, &archive).unwrap();
+        assert_eq!(fs::read(&manifest).unwrap(), original_manifest);
+        assert_eq!(fs::read(&original).unwrap(), b"raw");
+
+        let moved = scratch.path().join("新位置");
+        fs::rename(&archive, &moved).unwrap();
+        let mut session = crate::Session::open(&moved.to_string_lossy(), settings()).unwrap();
+        let project = session.project();
+        assert!(project.missing_media().is_empty());
+        assert_eq!(project.media.len(), 2, "the unused bin item was omitted");
+        assert_ne!(project.media[0].path, project.media[1].path);
+        assert_eq!(fs::read(&project.media[0].path).unwrap(), b"raw");
+        assert_eq!(fs::read(&project.media[1].path).unwrap(), b"enhanced");
+        assert_eq!(fs::read(&project.fonts[0].path).unwrap(), b"custom font");
+        assert!(
+            project
+                .media
+                .iter()
+                .all(|item| Path::new(&item.path).starts_with(&moved))
+        );
+
+        let flattened = session.flattened_clips();
+        let rendered = flattened
+            .iter()
+            .find(|clip| clip.path == project.media[0].path)
+            .unwrap();
+        assert_eq!(
+            MaskStore::open(Path::new(&rendered.mask_dir))
+                .mask_at(0.0)
+                .as_deref(),
+            Some(&mask)
+        );
+        assert_eq!(
+            Motion::read(Path::new(&rendered.motion_dir)).as_deref(),
+            Some(&motion)
+        );
+        let voice = rendered.voice.as_ref().unwrap();
+        assert_eq!(fs::read(&voice.voice).unwrap(), b"isolated");
+        assert_eq!(fs::read(&voice.rest).unwrap(), b"background");
+
+        session.save(Some("带走的副本")).unwrap();
+        drop(session);
+        let saved: Value =
+            serde_json::from_slice(&fs::read(projects::manifest_path(&moved)).unwrap()).unwrap();
+        assert_eq!(saved["name"], "带走的副本");
+        for item in saved["media"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(saved["fonts"].as_array().unwrap())
+        {
+            let path = item["path"].as_str().unwrap();
+            assert!(Path::new(path).starts_with(ARCHIVE_ASSETS_DIR));
+        }
+        let moved_again = scratch.path().join("第二个位置");
+        fs::rename(&moved, &moved_again).unwrap();
+        let reopened = crate::Session::open(&moved_again.to_string_lossy(), settings()).unwrap();
+        assert!(reopened.project().missing_media().is_empty());
+        let flattened = reopened.flattened_clips();
+        assert!(flattened.iter().any(|clip| {
+            MaskStore::open(Path::new(&clip.mask_dir))
+                .mask_at(0.0)
+                .as_deref()
+                == Some(&mask)
+        }));
+    }
+
+    #[test]
+    fn cache_keys_accept_relative_project_locations_and_keep_external_keys() {
+        use concat_vision::store::media_cache_hash;
+
+        let relative = Path::new("归档");
+        let root = std::path::absolute(relative).unwrap();
+        let archive_media = root.join(ARCHIVE_ASSETS_DIR).join("1-源.mp4");
+        assert_eq!(
+            media_cache_hash(relative, &archive_media.to_string_lossy()),
+            media_cache_hash(&root, &archive_media.to_string_lossy())
+        );
+        assert_eq!(
+            media_cache_hash(relative, &archive_media.to_string_lossy()),
+            media_cache_hash(
+                &root.join("another-root"),
+                &root
+                    .join("another-root")
+                    .join(ARCHIVE_ASSETS_DIR)
+                    .join("1-源.mp4")
+                    .to_string_lossy()
+            )
+        );
+        let external = "outside.mp4";
+        let original = external
+            .bytes()
+            .fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+            });
+        assert_eq!(media_cache_hash(relative, external), original);
+    }
+
+    #[test]
+    fn a_copy_failure_cleans_up_the_new_folder() {
+        let scratch = tempfile::tempdir().unwrap();
+        let kept = scratch.path().join("keep.mp4");
+        let lost = scratch.path().join("gone.mp4");
+        write(&kept, b"source media");
+        let destination = scratch.path().join("unfinished");
+        let files = vec![
+            CopyFile {
+                source: kept.clone(),
+                relative: PathBuf::from("archive-assets/1-keep.mp4"),
+            },
+            CopyFile {
+                source: lost,
+                relative: PathBuf::from("archive-assets/2-gone.mp4"),
+            },
+        ];
+
+        let error = write_archive(&destination, &Value::Null, files).unwrap_err();
+        assert!(error.contains("gone.mp4"));
+        assert!(!destination.exists());
+        assert_eq!(fs::read(kept).unwrap(), b"source media");
+    }
+
+    #[test]
+    fn reports_missing_files_without_touching_source_or_other_folders() {
+        let scratch = tempfile::tempdir().unwrap();
+        let source = scratch.path().join("source");
+        fs::create_dir(&source).unwrap();
+        let mut project = Project::default();
+        project.media.push(media("m1", "missing.mp4"));
+        project.fonts.push(CustomFont {
+            family: "Missing".into(),
+            path: "missing.ttf".into(),
+        });
+        project.active_mut().background = Background::Image {
+            media_id: "m1".into(),
+        };
+        let document = to_document(&settings(), &project);
+        projects::save(&source.to_string_lossy(), &document).unwrap();
+        let manifest = projects::manifest_path(&source);
+        let before = fs::read(&manifest).unwrap();
+
+        let archive = scratch.path().join("new-archive");
+        let error = create(&source, &document, &archive).unwrap_err();
+        assert!(error.contains("missing.mp4") && error.contains("missing.ttf"));
+        assert!(!archive.exists());
+
+        let already_used = scratch.path().join("other");
+        let sentinel = already_used.join("keep.txt");
+        write(&sentinel, b"keep");
+        let error = create(&source, &document, &already_used).unwrap_err();
+        assert!(error.contains("already exists"));
+        assert_eq!(fs::read(&sentinel).unwrap(), b"keep");
+
+        let nested = source.join("nested");
+        let error = create(&source, &document, &nested).unwrap_err();
+        assert!(error.contains("outside the source"));
+        assert!(!nested.exists());
+        assert_eq!(fs::read(&manifest).unwrap(), before);
+    }
+}

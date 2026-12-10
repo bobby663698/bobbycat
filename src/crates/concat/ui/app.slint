@@ -58,7 +58,11 @@ import { NewVoiceData, NewVoiceDialog } from "dialogs/new-voice.slint";
 import { ScriptsSheetData, ScriptsDialog } from "dialogs/scripts.slint";
 import { SceneChipData, ScenesSheetData, ScenesDialog } from "dialogs/scenes.slint";
 import { PluginData, PluginsSheetData, PluginsDialog } from "dialogs/plugins.slint";
+import { DuckingAction, DuckingData, DuckingRange, MusicDuckingDialog } from "workspace/music-ducking.slint";
 import { TrackingData, TrackingDialog } from "dialogs/tracking.slint";
+import { SeriesDesignTemplates, SeriesDesignTemplatesData, SeriesDesignTemplateRow } from "dialogs/series-design-templates.slint";
+import { SeriesProjectTemplates, SeriesProjectTemplatesData, SeriesProjectTemplateRow, SeriesProjectSlotRow } from "dialogs/series-project-templates.slint";
+import { SeriesBrandKit, SeriesBrandKitData } from "dialogs/series-brand-kit.slint";
 import { AiData, AiDialog } from "dialogs/ai.slint";
 import { PauseData, PauseDialog } from "dialogs/pauses.slint";
 import { AvatarData } from "primitives/avatar.slint";
@@ -212,6 +216,8 @@ export {
     PluginData,
     PluginsSheetData,
     TrackingData,
+    SeriesProjectTemplatesData, SeriesProjectTemplateRow, SeriesProjectSlotRow,
+    SeriesDesignTemplatesData, SeriesDesignTemplateRow, SeriesBrandKitData, DuckingAction, DuckingData, DuckingRange,
     AiData,
 }
 export component App inherits Window {
@@ -264,7 +270,7 @@ export component App inherits Window {
             keys.focus();
         }
     }
-    property <bool> sheet-open: root.export.open || root.settings.open
+    property <bool> sheet-open: root.series-project.open || root.series-design.open || root.series-kit.open || root.music-ducking.open || root.export.open || root.settings.open
         || root.project-sheet.open || root.captions.open || root.speech.open
         || root.start.composing || root.new-voice.open;
     property <bool> tracking-preview-open:
@@ -1145,6 +1151,33 @@ export component App inherits Window {
     // The tracking sheet: a frame of the selected clip, and the box drawn
     // on it. Opened from the menu; the frame is read by Rust.
     in property <TrackingData> tracking;
+    in property <DuckingData> music-ducking;
+    callback music-ducking-action(DuckingAction, int, string);
+    in property <SeriesDesignTemplatesData> series-design;
+    in property <[SeriesDesignTemplateRow]> series-entries;
+    in property <[string]> series-names;
+    in property <int> series-index: -1;
+    in property <SeriesBrandKitData> series-kit;
+    in property <SeriesProjectTemplatesData> series-project;
+    in property <[SeriesProjectTemplateRow]> series-project-entries;
+    in property <[SeriesProjectSlotRow]> series-project-slots;
+    in property <[string]> series-project-entry-labels;
+    in property <[string]> series-project-slot-labels;
+    callback template-project-picked(string);
+    callback template-slot-picked(string);
+    callback template-media(string, string);
+    callback template-name(string);
+    callback template-destination();
+    callback template-create();
+    callback template-dismiss();
+    callback series-kind(int);
+    callback series-pick(string);
+    callback series-save(int, string, bool);
+    callback series-apply(string);
+    callback series-part(int, bool);
+    callback series-preview(int);
+    callback series-adopt(int);
+    callback series-dismiss();
 
     // The AI sheet: a sentence in, cuts out, one of them taken. `in-out`
     // because the prompt is typed into the sheet and read back by it.
@@ -1330,6 +1363,65 @@ export component App inherits Window {
         apply-selected => { root.pauses-apply-selected(); }
         listen(index) => { root.pauses-listen(index); }
         dismiss => { root.pauses-dismissed(); }
+    }
+
+    SeriesDesignTemplates {
+        fill: root.sheets-fill;
+        inset-top: root.safe-area-insets.top;
+        inset-bottom: root.safe-area-insets.bottom;
+        inset-left: root.safe-area-insets.left;
+        inset-right: root.safe-area-insets.right;
+        data: root.series-design;
+        entries: root.series-entries;
+        entry-names: root.series-names;
+        selected-index: root.series-index;
+        kind-picked(kind) => { root.series-kind(kind); }
+        template-picked(id) => { root.series-pick(id); }
+        save-template(kind, name, replace) => { root.series-save(kind, name, replace); }
+        apply-template(id) => { root.series-apply(id); }
+        dismiss => { root.series-dismiss(); }
+        restore-entry-focus => { keys.focus(); }
+    }
+
+    SeriesProjectTemplates {
+        fill: root.sheets-fill;
+        inset-top: root.safe-area-insets.top;
+        inset-bottom: root.safe-area-insets.bottom;
+        inset-left: root.safe-area-insets.left;
+        inset-right: root.safe-area-insets.right;
+        data: root.series-project;
+        templates: root.series-project-entries;
+        slots: root.series-project-slots;
+        template-labels: root.series-project-entry-labels;
+        slot-labels: root.series-project-slot-labels;
+        template-picked(id) => { root.template-project-picked(id); }
+        slot-picked(id) => { root.template-slot-picked(id); }
+        choose-media(template, slot) => { root.template-media(template, slot); }
+        name-edited(name) => { root.template-name(name); }
+        choose-destination => { root.template-destination(); }
+        create-project => { root.template-create(); }
+        dismiss => { root.template-dismiss(); }
+        restore-entry-focus => { keys.focus(); }
+    }
+
+    SeriesBrandKit {
+        fill: root.sheets-fill;
+        inset-top: root.safe-area-insets.top;
+        inset-bottom: root.safe-area-insets.bottom;
+        inset-left: root.safe-area-insets.left;
+        inset-right: root.safe-area-insets.right;
+        data: root.series-kit;
+        kit-picked(id) => { root.series-pick(id); }
+        part-toggled(kind, selected) => { root.series-part(kind, selected); }
+        preview-requested(ticket) => { root.series-preview(ticket); }
+        apply-requested(ticket) => { root.series-adopt(ticket); }
+        dismiss => { root.series-dismiss(); }
+        restore-editor-focus => { keys.focus(); }
+    }
+
+    MusicDuckingDialog {
+        data: root.music-ducking;
+        action(a, i, v) => { root.music-ducking-action(a, i, v); }
     }
 
     TrackingDialog {

@@ -1804,6 +1804,9 @@ impl Studio {
 
     /// The menus, the dialogs, the bin and the engine lists.
     pub fn publish_chrome(&self, app: &App, models: &Models) {
+        self.publish_series_design(app);
+        self.publish_project_templates(app);
+        app.set_music_ducking(self.music_ducking.data());
         let editor = app.global::<Editor>();
 
         // The language, when it changed: one property the whole tree
@@ -2696,6 +2699,13 @@ impl Studio {
                     "",
                     true,
                 ),
+                row(
+                    "project-template-use",
+                    t("template.use"),
+                    Glyph::Slot,
+                    "",
+                    self.session.is_some(),
+                ),
                 row("speech", t("studio.textToSpeech"), Glyph::Volume, "", true),
                 row("scripts", t("studio.scripts"), Glyph::Play, "", true),
                 row("scenes", t("studio.scenes"), Glyph::Film, "", true),
@@ -2720,6 +2730,21 @@ impl Studio {
                     self.sole_selection()
                         .and_then(|id| self.clip(&id))
                         .is_some_and(|clip| self.clip_has_sound(clip)),
+                ),
+                row(
+                    "series-design",
+                    t("seriesDesign.title"), Glyph::None, "", self.session.is_some(),
+                ),
+                row(
+                    "series-kit",
+                    t("series.brandKitTitle"), Glyph::None, "", self.session.is_some(),
+                ),
+                row(
+                    "archive-project",
+                    t("archive.save"),
+                    Glyph::Export,
+                    "",
+                    self.session.is_some(),
                 ),
                 row(
                     "clear-cache",
@@ -2853,6 +2878,13 @@ impl Studio {
                 },
                 rule(),
                 row(
+                    "template-slot",
+                    t("template.toggleSlot"),
+                    Glyph::None,
+                    "",
+                    self.selected_template_media().is_some(),
+                ),
+                row(
                     "save-short",
                     t("short.saveSelected"),
                     Glyph::Export,
@@ -2868,6 +2900,14 @@ impl Studio {
                     self.session.is_some() && self.short_bookmarks().is_some(),
                 ),
                 rule(),
+                row(
+                    "design-logo",
+                    t("seriesDesign.replaceLogo"), Glyph::None, "", self.can_replace_design_logo(),
+                ),
+                row(
+                    "ducking",
+                    t("ducking.title"), Glyph::None, "", self.session.is_some(),
+                ),
                 row(
                     "track-reframe",
                     t("tracking.reframe"),

@@ -31,7 +31,7 @@ use super::fit::Similarity;
 pub fn motion_dir(project: &Path, media_path: &str) -> PathBuf {
     project.join("cache").join("stabilize").join(format!(
         "{:016x}-v{ANALYSIS_VERSION}",
-        crate::store::fnv1a(media_path.as_bytes())
+        crate::store::media_cache_hash(project, media_path)
     ))
 }
 

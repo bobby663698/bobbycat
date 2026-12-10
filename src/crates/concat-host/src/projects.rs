@@ -321,7 +321,8 @@ pub fn save_ordered(
         return Ok(Saved::Superseded);
     }
 
-    let encoded = serde_json::to_vec_pretty(document)
+    let portable = crate::project_archive::paths_for_save(&root, document);
+    let encoded = serde_json::to_vec_pretty(portable.as_ref())
         .map_err(|error| format!("could not encode the project: {error}"))?;
     write_manifest(&root, &encoded)?;
     state.written.store(ticket.0, Ordering::Release);
@@ -463,8 +464,9 @@ pub fn read_document(path: &str) -> Result<Option<serde_json::Value>, String> {
     read_document_as_stored(path).map(|read| read.map(|(document, _)| document))
 }
 
-/// [`read_document`], with the bytes the document was read from: what
-/// [`keep_opened_copy`] keeps.
+/// [`read_document`], followed by the original bytes for
+/// [`keep_opened_copy`]. The document's media and font paths resolve from
+/// this folder, while the backup keeps the bytes exactly as read.
 pub fn read_document_as_stored(path: &str) -> Result<Option<(serde_json::Value, Vec<u8>)>, String> {
     let manifest = manifest_path(Path::new(path));
     let bytes = match std::fs::read(&manifest) {
@@ -472,9 +474,10 @@ pub fn read_document_as_stored(path: &str) -> Result<Option<(serde_json::Value, 
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("could not read {}: {error}", manifest.display())),
     };
-    serde_json::from_slice(&bytes)
-        .map(|document| Some((document, bytes)))
-        .map_err(|error| format!("{} is not a BobbyCat project: {error}", manifest.display()))
+    let mut document = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("{} is not a BobbyCat project: {error}", manifest.display()))?;
+    crate::project_archive::resolve_paths(Path::new(path), &mut document)?;
+    Ok(Some((document, bytes)))
 }
 
 /// Where the copy of the document as it was last opened lives: beside the

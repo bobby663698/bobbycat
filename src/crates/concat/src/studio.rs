@@ -67,6 +67,11 @@ mod placing;
 mod project_files;
 mod publish;
 mod speech;
+mod series_design;
+mod project_templates;
+mod design_logo;
+mod music_ducking;
+pub(crate) use music_ducking::MusicDucking;
 #[cfg(test)]
 mod speed_curve_tests;
 mod safe_area;
@@ -1102,6 +1107,9 @@ pub struct Studio {
     /// The tracking sheet: a frame of the selected clip, the box drawn on
     /// it, and the run that follows it.
     pub track: crate::panes::tracking::TrackingPane,
+    pub series_design: series_design::SeriesDesign,
+    pub(crate) project_templates: project_templates::ProjectTemplates,
+    pub(crate) music_ducking: MusicDucking,
     pub ai: crate::panes::ai::AiPane,
     pub pauses: crate::panes::pauses::PausePane,
     /// The notice that part of the project cannot be shown, held back while
@@ -1980,6 +1988,7 @@ fn command_kind(command: &Command) -> &'static str {
         Command::ConfirmSubtitlePair { .. } => "Confirm subtitle pair",
         Command::AddMedia { .. } => "Import media",
         Command::RemoveMedia { .. } => "Remove media",
+        Command::InsertDesignClips { .. } => "Insert design clips",
         Command::SetMediaPlaceholder { .. } => "Set media as a template slot",
         Command::SetMediaMissing { .. } => "Mark media offline",
         Command::FillSlot { .. } => "Fill template slot",
@@ -3218,6 +3227,9 @@ impl Studio {
             settings: crate::panes::settings::SettingsPane::default(),
             relink: crate::panes::relink::RelinkPane::default(),
             track: crate::panes::tracking::TrackingPane::default(),
+            series_design: series_design::SeriesDesign::default(),
+            project_templates: Default::default(),
+            music_ducking: MusicDucking::default(),
             ai: crate::panes::ai::AiPane::default(),
             pauses: crate::panes::pauses::PausePane::default(),
             unread_pending: None,

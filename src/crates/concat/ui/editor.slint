@@ -140,6 +140,8 @@ export global Editor {
     in-out property <string> library-audition;
     callback library-apply-audio(effect-id: string);
     callback library-save-template();
+    callback library-use-template();
+    callback library-series(kit: bool);
     /// Adjustments page: import `.cube` tables as looks of the user's own,
     /// which its LUTs shelf lists.
     callback library-import-lut();
@@ -248,6 +250,7 @@ export global Editor {
     /// change lands on the echo and `clip-commit` makes it a command, the
     /// same as every other inspector control.
     callback chain-add(audio: bool, id: string);
+    callback chain-voice-preset(index: int);
     callback chain-toggle(audio: bool, index: int);
     callback chain-move-by(audio: bool, index: int, delta: int);
     callback chain-remove(audio: bool, index: int);

@@ -1178,6 +1178,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     // Nothing borrowed: the dialog is asked on a turn of its own, and the
     // files it answers with are imported there; see `host::after_dialog`.
+    editor.on_library_use_template(on_window!(|state| { state.use_project_template(); }));
+    editor.on_library_series(on_window!(|state, kit: bool| { state.open_series_design(kit); }));
     editor.on_library_import_lut(Studio::import_lut);
     editor.on_library_reload_packages(on_window!(|state| {
         state.reload_packages(true);
@@ -1626,6 +1628,29 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
 
     // ── the chains ──
+    app.on_music_ducking_action(on_window!(|state, action: crate::ui::DuckingAction, index: i32, value: SharedString| {
+        state.music_ducking_action(action, index, value.as_str());
+    }));
+    app.on_template_project_picked(on_window!(|state, id: SharedString| { state.pick_project_template(id.as_str()); }));
+    app.on_template_slot_picked(on_window!(|state, id: SharedString| { state.pick_project_slot(id.as_str()); }));
+    app.on_template_media(on_window!(|state, template: SharedString, slot: SharedString| {
+        state.choose_project_template_media(template.as_str(), slot.as_str());
+    }));
+    app.on_template_name(on_window!(|state, name: SharedString| { state.project_templates.name = name.to_string(); }));
+    app.on_template_destination(on_window!(|state| { state.choose_project_template_destination(); }));
+    app.on_template_create(on_window!(|state| { state.create_project_from_template(); }));
+    app.on_template_dismiss(on_window!(|state| { state.project_templates = Default::default(); }));
+    app.on_series_kind(on_window!(|state, kind: i32| { state.series_kind(kind); }));
+    app.on_series_pick(on_window!(|state, id: SharedString| { state.series_pick(id.as_str()); }));
+    app.on_series_save(on_window!(|state, kind: i32, name: SharedString, replace: bool| {
+        state.series_save(kind, name.as_str(), replace);
+    }));
+    app.on_series_apply(on_window!(|state, id: SharedString| { state.series_apply(id.as_str()); }));
+    app.on_series_part(on_window!(|state, kind: i32, selected: bool| { state.series_part(kind, selected); }));
+    app.on_series_preview(on_window!(|state, ticket: i32| { state.series_preview(ticket); }));
+    app.on_series_adopt(on_window!(|state, ticket: i32| { state.series_adopt(ticket); }));
+    app.on_series_dismiss(on_window!(|state| { state.close_series_design(); }));
+    editor.on_chain_voice_preset(on_window!(|state, index: i32| { state.chain_apply_voice_preset(index); }));
     editor.on_chain_add(on_window!(|state, audio: bool, id: SharedString| {
         state.chain_add(audio, id.as_str());
     }));
@@ -2930,6 +2955,13 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                                 name,
                             });
                         }
+                        "project-template-use" => state.use_project_template(),
+                        "series-design" => state.open_series_design(false),
+                        "series-kit" => state.open_series_design(true),
+                        "design-logo" => state.replace_design_logo(),
+                        "ducking" => state.music_ducking_action(crate::ui::DuckingAction::Open, -1, ""),
+                        "archive-project" => state.archive_project(),
+                        "template-slot" => state.toggle_project_template_slot(),
                         "save-short" => state.save_short(false),
                         "save-bookmarked-short" => state.save_short(true),
                         "template" => state.save_template(),

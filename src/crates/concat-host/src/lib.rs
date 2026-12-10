@@ -42,6 +42,7 @@ pub mod models;
 pub mod net;
 pub mod playback;
 pub mod preview;
+pub mod project_archive;
 #[cfg(test)]
 mod project_save_tests;
 pub mod projects;

@@ -244,7 +244,27 @@ impl Studio {
         self.notify(&tf("studio.importedLutsFindThem", &[&imported]), false);
     }
 
+    pub(super) fn selected_template_media(&self) -> Option<&concat_project::model::MediaItem> {
+        if self.selection.len() != 1 || self.session.is_none() {
+            return None;
+        }
+        let clip = self.clip(self.selection.first()?)?;
+        self.project().media_by_id(&clip.media_id)
+    }
+
+    pub fn toggle_project_template_slot(&mut self) {
+        let Some(item) = self.selected_template_media() else {
+            return;
+        };
+        let command = Command::SetMediaPlaceholder {
+            media_id: item.id.clone(),
+            placeholder: !item.placeholder,
+        };
+        self.apply(command);
+    }
+
     pub fn save_template(&mut self) {
+        self.flush_commit();
         let Some(session) = self.session.as_ref() else {
             return;
         };
@@ -273,5 +293,8 @@ impl Studio {
             || self.relink.open
             || self.confirm.is_some()
             || self.speech.new_voice.open
+            || self.series_design.open()
+            || self.project_templates.open
+            || self.music_ducking.data().open
     }
 }

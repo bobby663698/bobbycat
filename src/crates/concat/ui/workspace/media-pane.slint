@@ -1965,6 +1965,8 @@ export component MediaPane inherits Rectangle {
     callback apply-audio(effect-id: string);
     /// Templates page: open the save-as-template flow for this project.
     callback save-template();
+    callback use-template();
+    callback series(kit: bool);
     /// Adjustments page: bring in `.cube` tables as looks of the user's own.
     callback import-lut();
     /// Adjustments page: lay an adjustment layer at the playhead, called
@@ -1995,8 +1997,7 @@ export component MediaPane inherits Rectangle {
     /// The Audio page is up, or not: a drop of sound files on the window
     /// goes into the library while it is.
     changed tab => { Sounds.shown(root.tab == 8); }
-    /// The Audio page's shelf: 0 = Mine, 10 = Voices, 11 = Styles. 1 was
-    /// BobbyCat's own sounds, off the page until their list is published (#60).
+    /// The Audio page's shelf: 0 = Mine, 1 = BobbyCat, 10 = Voices, 11 = Styles.
     property <int> audio-category;
     property <bool> sounds-open: true;
     property <bool> voices-open: true;
@@ -2358,6 +2359,13 @@ export component MediaPane inherits Rectangle {
                             count: Sounds.mine.length;
                             current: root.audio-category == 0;
                             clicked => { root.audio-category = 0; }
+                        }
+                        if root.sounds-open: CategoryRow {
+                            height: 24px;
+                            label: I18n.t("sounds.bobbycat");
+                            count: Sounds.concat.length;
+                            current: root.audio-category == 1;
+                            clicked => { root.audio-category = 1; }
                         }
                         CategoryHeading {
                             height: 26px;
@@ -2773,6 +2781,13 @@ export component MediaPane inherits Rectangle {
                     }
                 }
 
+                if root.tab == 8 && root.audio-category == 1: VerticalLayout {
+                    padding: 8px;
+                    SoundList {
+                        items: Sounds.concat;
+                    }
+                }
+
                 // Voices: the user's saved clones and the models' own
                 // speakers, or the styles; a click opens Text to speech
                 // on one.
@@ -3034,9 +3049,28 @@ export component MediaPane inherits Rectangle {
                     }
                 }
 
-                if root.tab == 6: Empty {
-                    glyph: Glyph.slot;
-                    text: I18n.t("mediaPane.noTemplatesYetMark");
+                if root.tab == 6: HorizontalLayout {
+                    padding: 8px;
+                    ImportButton {
+                        label: I18n.t("template.use");
+                        glyph: Glyph.slot;
+                        clicked => { root.use-template(); }
+                    }
+                }
+
+                if root.tab == 6: VerticalLayout {
+                    padding: 8px;
+                    spacing: 4px;
+                    ImportButton {
+                        label: I18n.t("seriesDesign.title");
+                        glyph: Glyph.slot;
+                        clicked => { root.series(false); }
+                    }
+                    ImportButton {
+                        label: I18n.t("series.brandKitTitle");
+                        glyph: Glyph.slot;
+                        clicked => { root.series(true); }
+                    }
                 }
             }
         }
