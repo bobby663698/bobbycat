@@ -1,5 +1,11 @@
 [
   {
+    "tag_name": "v0.2.24",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-11T00:00:00Z"
+  },
+  {
     "tag_name": "v0.2.23",
     "draft": false,
     "prerelease": false,
