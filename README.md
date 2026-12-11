@@ -5,6 +5,8 @@
 <h1 align="center">BobbyCat</h1>
 <h3 align="center">免费、开源、跨平台的视频编辑器</h3>
 
+<p align="center"><b>项目地址</b>：<a href="https://github.com/bobby663698/bobbycat">https://github.com/bobby663698/bobbycat</a></p>
+
 <div align="center">
 
 <p align="center">
