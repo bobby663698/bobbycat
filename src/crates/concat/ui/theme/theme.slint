@@ -37,6 +37,10 @@
 //     effect does rather than anything a theme decides.
 //   - Sizes under about 5px — a 2px scrollbar thumb, a 1px splitter pill.
 //     Those are shape at a scale nobody themes, and stay where they are drawn.
+import "../../../concat-text/fonts/Inter-Regular.ttf";
+import "../../../concat-text/fonts/Inter-SemiBold.ttf";
+import "../../../concat-text/fonts/Inter-Bold.ttf";
+import "../../../concat-text/fonts/Inter-Italic.ttf";
 import { Accent } from "accent.slint";
 import { Dark } from "dark.slint";
 import { Light } from "light.slint";
@@ -57,7 +61,7 @@ export global Theme {
     /// Settings > Appearance picks it (lib.rs, `on_settings_accent_changed`)
     /// the way it picks `dark`, and it retones the window the same way.
     /// Remembered by name rather than by number, so a list that grows or
-    /// reorders keeps everyone's choice; 0 is Lime, the default. One past
+    /// reorders keeps everyone's choice; 0 is the palette default. One past
     /// the last name is the custom colour, `accent-custom`.
     in-out property <int> accent-choice: 0;
     /// A colour picked by hand in place of any on the list. Read only while
@@ -82,7 +86,7 @@ export global Theme {
     /// Grey until picked, so the dot that offers it reads as a blank.
     in-out property <color> playhead-custom: #808080;
     /// Which colour the playhead wears: an index into `accent-names`, each
-    /// worn as the palette that is on has it - the first, Lime, is the
+    /// worn as the palette that is on has it - the first is the
     /// palette's own playhead - or one past them for `playhead-custom`.
     /// Settings > Appearance sets it (lib.rs, `on_settings_playhead_chosen`).
     in-out property <int> playhead-choice: 0;
@@ -106,11 +110,12 @@ export global Theme {
     // technical` is for timecode, the ruler, clip labels, paths, dimensions,
     // counts — anything you read as a *value* rather than as language.
     //
-    // Both are Hanken Grotesk, the one face this build bundles (app.slint).
-    // The split between the roles stays so that the two can differ again
-    // without touching a single element.
-    out property <string> font: "Hanken Grotesk";
-    out property <string> font-technical: "Hanken Grotesk";
+    // Slint uses one installed family per role and falls back for missing glyphs.
+    out property <string> font: "Inter";
+    out property <string> font-technical: "Consolas";
+    out property <[string]> font-western-fallbacks: ["Inter Variable", font, "system-ui", "Segoe UI", "Roboto"];
+    out property <[string]> font-chinese-fallbacks: ["PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC"];
+    out property <[string]> font-mono-fallbacks: ["ui-monospace", font-technical, "Liberation Mono"];
     /// The scale. `fs` is the body size everything inherits; the two either
     /// side of it are the dense readout and the panel title. `xl` is for the
     /// few lines that are content rather than chrome — a project's name in a
@@ -118,9 +123,9 @@ export global Theme {
     out property <length> fs-xs: 10px;
     out property <length> fs-sm: 11px;
     out property <length> fs: 12px;
-    out property <length> fs-lg: 13px;
-    out property <length> fs-xl: 14px;
-    out property <length> fs-input: 15px;
+    out property <length> fs-lg: 14px;
+    out property <length> fs-xl: 15px;
+    out property <length> fs-input: 14px;
     out property <length> fs-display: 34px;
 
     // The weights the design actually calls for, uncompensated.
@@ -135,7 +140,7 @@ export global Theme {
     // touching a colour token, and every face is bundled, so it costs nothing
     // at runtime. Reach for it rather than nudging a surface to compensate.
     out property <int> weight-body: 400;
-    out property <int> weight-title: 500;
+    out property <int> weight-title: 600;
     /// The launch screen's heading, and the wordmark in the title bar. The one
     /// weight above `title`, and the only place the type gets to be loud. Bold
     /// is bundled, so this names it exactly.
@@ -145,22 +150,30 @@ export global Theme {
     //
     // radii
     out property <length> r-xs: 3px;
-    out property <length> r-sm: 5px;
-    out property <length> r: 7px;
+    out property <length> r-sm: 6px;
+    out property <length> r: 8px;
     out property <length> r-lg: 12px;
     /// The dialog sheet, and nothing smaller. A modal is the largest rounded
     /// thing in the window and wants a corner to match.
     out property <length> r-xl: 16px;
+    out property <length> radius-panel: r-xl;
+    out property <length> radius-popup: r-lg;
 
     // metrics
     out property <length> h: 28px;        // standard control height
+    out property <length> space-xs: 4px;
     out property <length> gap: 6px;
-    out property <length> pad: 14px;      // panel horizontal padding
+    out property <length> space-sm: 8px;
+    out property <length> space: 12px;
+    out property <length> pad: 16px;      // panel horizontal padding
+    out property <length> space-lg: 24px;
     out property <length> label-w: 62px;
 
     // ── surfaces ─────────────────────────────────────────────────────────
     out property <color> panel: dark ? Dark.panel : Light.panel;
     out property <color> raised: dark ? Dark.raised : Light.raised;
+    out property <color> bg-overlay: dark ? Dark.popup : Light.popup;
+    out property <color> bg-titlebar: dark ? Dark.titlebar : Light.titlebar;
     out property <color> well: dark ? Dark.well : Light.well;
     out property <color> field: dark ? Dark.field : Light.field;
     out property <color> field-hover: dark ? Dark.field-hover : Light.field-hover;
@@ -202,7 +215,7 @@ export global Theme {
     out property <Accent> custom-tone: {
         accent: accent-custom,
         hover: dark ? accent-custom.brighter(0.15) : accent-custom.darker(0.15),
-        soft: accent-custom.with-alpha(dark ? 0.2 : 0.18),
+        soft: accent-custom.with-alpha(dark ? 0.14 : 0.18),
         on: custom-light > 0.55 ? #16161a : #ffffff,
     };
     out property <Accent> tone: accent-is-custom ? custom-tone
@@ -210,6 +223,7 @@ export global Theme {
     out property <color> accent: tone.accent;
     out property <color> accent-hover: tone.hover;
     out property <color> accent-soft: tone.soft;
+    out property <color> bg-selected: accent.with-alpha(0.16);
     out property <color> on-accent: tone.on;
     out property <color> green: dark ? Dark.green : Light.green;
     out property <color> on-green: dark ? Dark.on-green : Light.on-green;

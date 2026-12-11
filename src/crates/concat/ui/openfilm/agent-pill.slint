@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { I18n } from "../i18n.slint";
+import { Glyph, Icon } from "../icons.slint";
+import { Button } from "../primitives/modal.slint";
+import { Tip } from "../primitives/tooltip.slint";
+import { Theme } from "../theme/theme.slint";
+import { AgentChoice, OpenFilm } from "contract.slint";
+
+export component AgentPill inherits Rectangle {
+    in property <[AgentChoice]> agents: OpenFilm.agents;
+    in property <string> selected-agent-id: OpenFilm.selected-agent-id;
+    in property <string> model-name: OpenFilm.model-name;
+    in property <string> reasoning-level: OpenFilm.reasoning-level;
+    in property <string> speed-label: OpenFilm.agent-speed;
+    in-out property <string> draft;
+    out property <bool> expanded: choices.is-open;
+
+    callback agent-toggled();
+    callback agent-picked(id: string);
+
+    agent-toggled => {
+        OpenFilm.agent-expanded = root.expanded;
+        OpenFilm.agent-toggled();
+    }
+    agent-picked(id) => { OpenFilm.agent-picked(id); }
+    changed expanded => { root.agent-toggled(); }
+
+    property <string> summary: (root.model-name == "" ? I18n.t("openFilm.agentModelUnset") : root.model-name)
+        + " · " + (root.reasoning-level == "" ? I18n.t("openFilm.agentReasoningUnset") : root.reasoning-level);
+
+    function toggle() {
+        if (root.expanded) { choices.close(); } else { choices.show(); }
+    }
+
+    width: Math.min(328px, Math.max(104px, caption.preferred-width + 58px));
+    height: Theme.h;
+    border-radius: Theme.radius-panel;
+    border-width: 1px;
+    border-color: key-target.has-focus ? Theme.accent : Theme.line;
+    background: touch.has-hover || root.expanded ? Theme.field-hover : Theme.field;
+    accessible-role: button;
+    accessible-label: I18n.t("openFilm.agent") + " · " + root.summary;
+    accessible-action-default => { root.toggle(); }
+
+    key-target := FocusScope {
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.toggle();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+
+        VerticalLayout {
+            alignment: center;
+            Icon { glyph: Glyph.sparkle; size: 13px; tint: Theme.accent; }
+        }
+        caption := Text {
+            text: root.summary;
+            color: Theme.fg;
+            font-size: Theme.fs-sm;
+            min-width: 0px;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                glyph: root.expanded ? Glyph.chevron-down : Glyph.chevron-up;
+                size: 10px;
+                tint: Theme.fg-muted;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { key-target.focus(); root.toggle(); }
+    }
+    Tip { text: root.summary; active: touch.has-hover; }
+
+    choices := PopupWindow {
+        x: 0px;
+        y: -self.height - 6px;
+        width: 292px;
+        height: Math.min(308px, popup-list.preferred-height);
+        close-policy: close-on-click-outside;
+
+        Rectangle {
+            background: Theme.bg-overlay;
+            border-radius: Theme.radius-popup;
+            border-color: Theme.line-strong;
+            border-width: 1px;
+
+            viewport := Flickable {
+                width: parent.width;
+                height: parent.height;
+                content-width: self.width;
+                content-height: popup-list.preferred-height;
+
+                popup-list := VerticalLayout {
+                    width: viewport.width;
+                    padding: 10px;
+                    spacing: 5px;
+
+                    if root.model-name == "": Text {
+                        text: I18n.t("openFilm.agentUnconfigured");
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-sm;
+                        wrap: word-wrap;
+                    }
+                    if root.model-name != "": Text {
+                        text: I18n.t1("openFilm.agentModel", root.model-name);
+                        color: Theme.fg;
+                        font-size: Theme.fs-sm;
+                        wrap: word-wrap;
+                    }
+                    if root.reasoning-level != "": Text {
+                        text: I18n.t1("openFilm.agentReasoning", root.reasoning-level);
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-sm;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: I18n.t1("openFilm.agentSpeed",
+                            root.speed-label == "" ? I18n.t("openFilm.agentSpeedDefault") : root.speed-label);
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-sm;
+                        wrap: word-wrap;
+                    }
+                    for agent in root.agents: Button {
+                        label: agent.name;
+                        glyph: agent.id == root.selected-agent-id ? Glyph.check : Glyph.none;
+                        ghost: true;
+                        block: true;
+                        enabled: agent.enabled;
+                        clicked => {
+                            root.agent-picked(agent.id);
+                            choices.close();
+                        }
+                    }
+                    Rectangle {
+                        height: 52px;
+                        background: Theme.well;
+                        border-radius: Theme.r-sm;
+                        border-width: 1px;
+                        border-color: Theme.line;
+
+                        if root.draft == "": Text {
+                            x: 8px;
+                            y: 6px;
+                            text: I18n.t("openFilm.agentDraft");
+                            color: Theme.fg-muted;
+                            font-size: Theme.fs-sm;
+                        }
+
+                        TextInput {
+                            x: 8px;
+                            y: 6px;
+                            width: parent.width - 16px;
+                            height: parent.height - 12px;
+                            text <=> root.draft;
+                            accessible-label: I18n.t("openFilm.agentDraft");
+                            color: Theme.fg;
+                            font-size: Theme.fs-sm;
+                            single-line: false;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

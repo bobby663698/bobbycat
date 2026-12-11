@@ -55,8 +55,10 @@ export global Light {
     // panes are the lit thing, the ground is not, and the step between them is
     // the gutter. `raised` is the only pure white in the window and is spent
     // where something genuinely floats — a menu, a tooltip, a dialog sheet.
-    out property <color> panel: #f7f7f8;
+    out property <color> panel: #f8f8f8;
     out property <color> raised: #ffffff;
+    out property <color> popup: raised;
+    out property <color> titlebar: #eeeeee;
     out property <color> well: #dfdfe4;
     out property <color> field: #f0f0f2;
     out property <color> field-hover: #e8e8ec;
@@ -78,14 +80,14 @@ export global Light {
     // so they hold on panel, well, and ground alike. A shade heavier than a
     // straight inversion: dark hairlines on light surfaces are read at lower
     // contrast than light ones on dark, and 10% black all but disappears.
-    out property <color> line: #0000001f;         // rgb(0 0 0 / 0.12)
-    out property <color> line-strong: #00000038;  // rgb(0 0 0 / 0.22)
+    out property <color> line: #00000016;
+    out property <color> line-strong: #00000029;
 
     // text — the three steps of the dark palette's ramp, matched on contrast
     // against `panel` rather than by inverting the channels.
     out property <color> fg: #16161a;
-    out property <color> fg-muted: #56565e;
-    out property <color> fg-dim: #86868c;
+    out property <color> fg-muted: #525252;
+    out property <color> fg-dim: #666666;
     // Away from a light ground is down, not up; see the dark palette.
     out property <color> fg-hot: #000000;
 
@@ -108,7 +110,7 @@ export global Light {
     //
     // The same order as `dark.slint` and as `accent-names` in theme.slint.
     out property <[Accent]> accents: [
-        { accent: #4d7c0f, hover: #3f680b, soft: #4d7c0f2e, on: #ffffff },   // lime
+        { accent: #006b73, hover: #00565d, soft: #006b732e, on: #ffffff },   // default
         { accent: #1f66d1, hover: #1a55b0, soft: #1f66d12e, on: #ffffff },   // sky
         { accent: #7239e6, hover: #6030c8, soft: #7239e62e, on: #ffffff },   // violet
         { accent: #cf2468, hover: #b01d58, soft: #cf24682e, on: #ffffff },   // rose
@@ -180,7 +182,7 @@ export global Light {
     out property <color> grid: #00000021;
     // Lime, the palette's second accent, as a colour of its own; see the
     // dark palette. Settings > Appearance can put any colour in its place.
-    out property <color> playhead: #4d7c0f;
+    out property <color> playhead: #006b73;
     // Drawn on the audio clip's own light ground, so it is a *darker* wash of
     // the kind's hue — the dark palette's light one would vanish into it.
     out property <color> wave: #16703bb3;          // 0.7 alpha
@@ -239,8 +241,8 @@ export global Light {
     out property <color> on-scrim: #ffffff;
 
     // destructive
-    out property <color> danger: #d70015;
-    out property <color> danger-soft: #d7001524;   // rgb(215 0 21 / 0.14)
+    out property <color> danger: #b92d28;
+    out property <color> danger-soft: #b92d2824;
     /// A progress bar that has failed: the track it runs in, and the hairline
     /// round it. Desaturated rather than `danger-soft` over the usual well,
     /// because a bar is a large area and the alpha version of a saturated red
@@ -252,6 +254,6 @@ export global Light {
     // panel for the gutters to read as gaps rather than as seams, and still a
     // step under the darkest surface inside a pane, so a pane's floor never
     // mistakes itself for the space between panes.
-    out property <color> page: #d2d2d9;
-    out property <color> page-fg-muted: #56565e;
+    out property <color> page: #ededed;
+    out property <color> page-fg-muted: fg-muted;
 }

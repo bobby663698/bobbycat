@@ -1965,7 +1965,7 @@ export component Lanes inherits Rectangle {
         //
         // Last, so it paints over any lane scrolled up behind it, and so its
         // scrub area sits above the band's.
-        Rectangle {
+        ruler-strip := Rectangle {
             x: 0;
             y: 0;
             width: parent.width;
@@ -1982,9 +1982,7 @@ export component Lanes inherits Rectangle {
 
                 x: root.at(self.seconds);
                 y: 0;
-                // Wide enough for the label it carries; the mark itself is the
-                // 1px child pinned at this cell's leading edge.
-                width: 64px;
+                width: 1px;
                 height: root.ruler-height;
                 background: Colors.transparent;
                 // And none before the cut starts; see the grid.
@@ -1999,10 +1997,13 @@ export component Lanes inherits Rectangle {
                 }
 
                 Text {
-                    x: 5px;
+                    // Keep the label inside the grid; the tick line stays at its time.
+                    x: Math.max(2px, Math.min(parent.x - self.width / 2,
+                        ruler-strip.width - self.width - 2px)) - parent.x;
                     y: 0;
-                    width: parent.width - 7px;
+                    width: self.preferred-width;
                     height: parent.height - 7px;
+                    visible: self.width + 4px <= ruler-strip.width;
                     text: Fmt.frames-timecode(parent.seconds, root.frame-rate);
                     color: Theme.fg-dim;
                     font-size: Theme.fs-xs;

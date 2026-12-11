@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { I18n } from "../i18n.slint";
+import { Glyph } from "../icons.slint";
+import { Button } from "../primitives/modal.slint";
+import { Theme } from "../theme/theme.slint";
+import { AiCandidate, OpenFilm } from "contract.slint";
+
+export component ReferencePicker inherits VerticalLayout {
+    in property <string> path: OpenFilm.reference-path;
+    in property <[AiCandidate]> candidates: OpenFilm.candidates;
+    in property <int> state: OpenFilm.reference-state;
+    in property <string> failure-reason: OpenFilm.reference-failure-reason;
+
+    callback reference-pick();
+    callback reference-analyze(path: string);
+    callback candidate-preview(index: int);
+    callback candidate-adopt(index: int);
+
+    reference-pick => { OpenFilm.reference-pick(); }
+    reference-analyze(path) => { OpenFilm.reference-analyze(path); }
+    candidate-preview(index) => { OpenFilm.candidate-preview(index); }
+    candidate-adopt(index) => { OpenFilm.candidate-adopt(index); }
+
+    spacing: 6px;
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        Button {
+            glyph: Glyph.folder;
+            label: I18n.t("openFilm.reference");
+            enabled: root.state != 1;
+            clicked => { root.reference-pick(); }
+        }
+        if root.path != "": Button {
+            label: I18n.t("openFilm.analyzeReference");
+            enabled: root.state != 1;
+            clicked => { root.reference-analyze(root.path); }
+        }
+    }
+
+    if root.path != "": Text {
+        text: root.path;
+        color: Theme.fg-muted;
+        font-size: Theme.fs-sm;
+        wrap: char-wrap;
+    }
+    if root.state == 1: Text {
+        text: I18n.t("openFilm.analyzingReference");
+        color: Theme.fg-muted;
+        wrap: word-wrap;
+    }
+    if root.state == 4: Text {
+        text: root.failure-reason;
+        color: Theme.danger;
+        wrap: word-wrap;
+    }
+
+    for candidate[index] in root.candidates: VerticalLayout {
+        padding: Theme.space-sm;
+        spacing: 4px;
+        Text {
+            text: candidate.title;
+            color: Theme.fg;
+            font-weight: Theme.weight-title;
+            wrap: word-wrap;
+        }
+        Text {
+            text: candidate.rationale;
+            color: Theme.fg-muted;
+            wrap: word-wrap;
+        }
+        Text {
+            text: I18n.t1("openFilm.changeCount", "\{candidate.change-count}");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-xs;
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            Button {
+                glyph: Glyph.play;
+                label: I18n.t("common.preview");
+                enabled: root.state == 2 && candidate.change-count > 0;
+                clicked => { root.candidate-preview(index); }
+            }
+            Button {
+                label: I18n.t("openFilm.adopt");
+                primary: true;
+                enabled: root.state == 2 && candidate.change-count > 0;
+                clicked => { root.candidate-adopt(index); }
+            }
+        }
+    }
+}

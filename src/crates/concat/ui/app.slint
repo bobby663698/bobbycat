@@ -69,6 +69,8 @@ import { StorageData, StorageDialog } from "dialogs/storage.slint";
 import { MediaTagsDialog } from "dialogs/media-tags.slint";
 import { ClapAudioData, ClapAudioDialog } from "dialogs/clap-audio.slint";
 import { SeriesBrandKit, SeriesBrandKitData } from "dialogs/series-brand-kit.slint";
+import { AgentPill } from "openfilm/agent-pill.slint";
+import { AiCandidate, AgentChoice, CommunityFilm, OpenFilm, SoundClip } from "openfilm/contract.slint";
 import { AiData, AiDialog } from "dialogs/ai.slint";
 import { PauseData, PauseDialog } from "dialogs/pauses.slint";
 import { AvatarData } from "primitives/avatar.slint";
@@ -134,6 +136,11 @@ import {
 import { SpeedRamp } from "inspector/speed-ramp.slint";
 
 export {
+    OpenFilm,
+    CommunityFilm,
+    SoundClip,
+    AgentChoice,
+    AiCandidate,
     Curves,
     Fmt,
     Focus,
@@ -488,8 +495,6 @@ export component App inherits Window {
     callback model-cancel(id: string);
     callback model-remove(id: string);
     callback model-open-link(id: string);
-    /// Opens the project page in the desktop browser.
-    callback open-project-page();
     callback model-choose-file(id: string);
 
     callback open-settings();
@@ -921,6 +926,18 @@ export component App inherits Window {
                 vertical-stretch: 1;
             }
 
+            if !root.on-start && !root.phone: HorizontalLayout {
+                // The workspace above takes every pixel of stretch, so this
+                // row needs a height of its own: with only padding it was
+                // laid out at nothing and the pill vanished on a maximised
+                // window, where the taskbar eats the last few pixels anyway.
+                height: 40px;
+                padding-left: 12px;
+                padding-bottom: 4px;
+                alignment: LayoutAlignment.start;
+                AgentPill {}
+            }
+
             // The phone's editor reads the same global; only the shell round
             // it differs. Its three verbs that are the window's - export,
             // settings, closing the project - go where the strip's went.
@@ -1160,7 +1177,6 @@ export component App inherits Window {
         system-facts: root.system-facts;
         system-report: root.system-report;
         on-start: root.on-start;
-        open-project-page => { root.open-project-page(); }
 
         // Focus hands itself back to the window's own scope, which is
         // where the keymap listens and what the bindings above live on.

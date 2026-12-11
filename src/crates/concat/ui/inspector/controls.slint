@@ -427,8 +427,8 @@ export component Param inherits VerticalLayout {
 
     callback changed(value: float);
 
-    padding-left: Theme.pad;
-    padding-right: Theme.pad;
+    padding-left: Theme.space-sm;
+    padding-right: Theme.space-sm;
     spacing: 4px;
 
     HorizontalLayout {
@@ -439,6 +439,8 @@ export component Param inherits VerticalLayout {
             color: Theme.fg-muted;
             font-size: Theme.fs;
             vertical-alignment: center;
+            min-width: 0px;
+            overflow: elide;
 
             TouchArea {
                 enabled: root.enabled;

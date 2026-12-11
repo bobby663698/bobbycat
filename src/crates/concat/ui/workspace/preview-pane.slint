@@ -296,6 +296,7 @@ component Grip inherits Rectangle {
 
 /// One selected picture: its outline, its grips and its readout.
 component StageItem inherits Rectangle {
+    in property <length> readout-bottom;
     in property <StageItemData> item;
 
     callback grip-pressed(grip: int, x: float, y: float);
@@ -354,7 +355,10 @@ component StageItem inherits Rectangle {
     // The readout, clear of the box on whichever side is down.
     Rectangle {
         x: root.cx - self.width / 2;
-        y: root.cy + root.below + 8px;
+        property <length> below-box: root.cy + root.below + 8px;
+        // When space runs out, keep the readout above the lower grip.
+        y: self.below-box + self.height + 4px <= root.readout-bottom ? self.below-box
+            : Math.min(self.below-box - self.height - 16px, root.readout-bottom - self.height - 4px);
         width: readout.preferred-width + 12px;
         height: 18px;
         border-radius: Theme.r-sm;
@@ -592,6 +596,7 @@ component Guide inherits Rectangle {
 /// The layer over the stage: the floor that takes a press on a picture or on
 /// nothing, and one StageItem per selected picture above it.
 component StageOverlay inherits Rectangle {
+    in property <length> readout-bottom;
     in property <[StageItemData]> items;
     in property <[StageGuideData]> guides;
     /// The brush stroke in flight, and whether a press paints; see Editor.
@@ -713,6 +718,7 @@ component StageOverlay inherits Rectangle {
             width: parent.width;
             height: parent.height;
             item: entry;
+            readout-bottom: root.readout-bottom;
             grip-pressed(grip, x, y) => { root.grip-pressed(entry.id, grip, x, y); }
             dragged(x, y, snap) => { root.dragged(x, y, snap); }
             released => { root.released(); }
@@ -1103,6 +1109,7 @@ export component PreviewPane inherits Rectangle {
                 y: stage.y;
                 width: stage.width;
                 height: stage.height;
+                readout-bottom: viewport.height - stage.y;
                 items: root.stage-items;
                 guides: root.stage-guides;
                 stroke-path: root.stroke-path;
@@ -1236,8 +1243,17 @@ export component PreviewPane inherits Rectangle {
         }
 
         // ── the transport ────────────────────────────────────────────────
-        if !root.bare: Rectangle {
-            height: 46px;
+        if !root.bare: transport := Rectangle {
+            property <length> inset: 10px;
+            property <length> gap: 12px;
+            property <length> compact-row: 36px;
+            property <bool> stacked: self.width
+                < 2 * (Math.max(timecode.preferred-width, preview-options.preferred-width)
+                    + self.inset + self.gap) + playback.preferred-width;
+            property <bool> split-actions: self.width < playback.preferred-width
+                + preview-options.preferred-width + 2 * self.inset + self.gap;
+            height: !self.stacked ? 46px
+                : self.compact-row * (self.split-actions ? 3 : 2);
             background: Theme.panel;
 
             Rectangle {
@@ -1248,134 +1264,141 @@ export component PreviewPane inherits Rectangle {
                 background: Theme.line;
             }
 
-            HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
-                spacing: 12px;
+            // Leading: where the playhead is, and how far it has to go.
+            timecode := HorizontalLayout {
+                x: transport.inset;
+                y: 0;
+                width: Math.max(0px, Math.min(self.preferred-width, parent.width - 2 * transport.inset));
+                height: transport.stacked ? transport.compact-row : parent.height;
+                spacing: 8px;
+                alignment: start;
 
-                // Leading: where the playhead is, and how far it has to go.
-                HorizontalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 8px;
-                    alignment: start;
-
-                    VerticalLayout {
-                        alignment: center;
-                        NumberField {
-                            width: 116px;
-                            value <=> root.shown-frames;
-                            minimum: 0;
-                            maximum: root.playhead-free ? 1000000000 : root.total-frames;
-                            step: 1;
-                            // Scrubbing a timecode should walk frames at the
-                            // speed a hand expects, not fly a hundred at once.
-                            px-per-step: 3px;
-                            format(v) => {
-                                return Fmt.frames-timecode(v / root.frame-rate,
-                                    root.frame-rate);
-                            }
-                            parse(text) => {
-                                return Fmt.parse-frames(text, root.frame-rate);
-                            }
-                            changed(v) => { root.seek(v / root.frame-rate); }
-                        }
-                    }
-
-                    Text {
-                        text: "/ " + Fmt.frames-timecode(root.duration, root.frame-rate);
-                        color: Theme.fg-dim;
-                        font-family: Theme.font-technical;
-                        font-size: Theme.fs;
-                        vertical-alignment: center;
-                    }
-                }
-
-                // Centre: the transport itself.
-                HorizontalLayout {
-                    horizontal-stretch: 0;
-                    spacing: 2px;
+                VerticalLayout {
                     alignment: center;
-
-                    IconButton {
-                        glyph: Glyph.skip-back;
-                        label: I18n.t("common.goToStart");
-                        enabled: !root.at-start;
-                        clicked => { root.seek(0); }
-                    }
-                    IconButton {
-                        glyph: Glyph.step-back;
-                        label: I18n.t("previewPane.previousFrame");
-                        enabled: !root.at-start;
-                        clicked => { root.step(-1); }
-                    }
-
-                    // The one control you reach for without looking, so it is
-                    // the one control that carries a colour.
-                    IconButton {
-                        glyph: root.playing ? Glyph.pause : Glyph.play;
-                        label: root.playing ? I18n.t("previewPane.pause") : I18n.t("previewPane.play");
-                        icon-size: 16px;
-                        accent: true;
-                        clicked => { root.play-toggled(); }
-                    }
-
-                    IconButton {
-                        glyph: Glyph.step-forward;
-                        label: I18n.t("previewPane.nextFrame");
-                        enabled: !root.at-end;
-                        clicked => { root.step(1); }
-                    }
-                    IconButton {
-                        glyph: Glyph.skip-forward;
-                        label: I18n.t("common.goToEnd");
-                        enabled: !root.at-end;
-                        clicked => { root.seek(root.duration); }
+                    NumberField {
+                        width: 116px;
+                        value <=> root.shown-frames;
+                        minimum: 0;
+                        maximum: root.playhead-free ? 1000000000 : root.total-frames;
+                        step: 1;
+                        // Scrubbing a timecode should walk frames at the
+                        // speed a hand expects, not fly a hundred at once.
+                        px-per-step: 3px;
+                        format(v) => {
+                            return Fmt.frames-timecode(v / root.frame-rate,
+                                root.frame-rate);
+                        }
+                        parse(text) => {
+                            return Fmt.parse-frames(text, root.frame-rate);
+                        }
+                        changed(v) => { root.seek(v / root.frame-rate); }
                     }
                 }
 
-                // Trailing: what the output is and how close we are looking.
-                HorizontalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 6px;
-                    alignment: end;
+                Text {
+                    text: "/ " + Fmt.frames-timecode(root.duration, root.frame-rate);
+                    color: Theme.fg-dim;
+                    font-family: Theme.font-technical;
+                    font-size: Theme.fs;
+                    min-width: 0px;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+            }
 
-                    VerticalLayout {
-                        alignment: center;
-                        RatioPicker {
-                            widths: root.ratios-w;
-                            heights: root.ratios-h;
-                            names: root.ratio-names;
-                            current: root.ratio-index;
-                            changed(index) => { root.ratio-changed(index); }
-                        }
+            // Centre: the transport itself.
+            playback := HorizontalLayout {
+                x: transport.stacked && !transport.split-actions ? transport.inset
+                    : (parent.width - self.width) / 2;
+                y: transport.stacked ? transport.compact-row : 0px;
+                width: self.preferred-width;
+                height: transport.stacked ? transport.compact-row : parent.height;
+                spacing: 2px;
+                alignment: center;
+
+                IconButton {
+                    glyph: Glyph.skip-back;
+                    label: I18n.t("common.goToStart");
+                    enabled: !root.at-start;
+                    clicked => { root.seek(0); }
+                }
+                IconButton {
+                    glyph: Glyph.step-back;
+                    label: I18n.t("previewPane.previousFrame");
+                    enabled: !root.at-start;
+                    clicked => { root.step(-1); }
+                }
+
+                // The one control you reach for without looking, so it is
+                // the one control that carries a colour.
+                IconButton {
+                    glyph: root.playing ? Glyph.pause : Glyph.play;
+                    label: root.playing ? I18n.t("previewPane.pause") : I18n.t("previewPane.play");
+                    icon-size: 16px;
+                    accent: true;
+                    clicked => { root.play-toggled(); }
+                }
+
+                IconButton {
+                    glyph: Glyph.step-forward;
+                    label: I18n.t("previewPane.nextFrame");
+                    enabled: !root.at-end;
+                    clicked => { root.step(1); }
+                }
+                IconButton {
+                    glyph: Glyph.skip-forward;
+                    label: I18n.t("common.goToEnd");
+                    enabled: !root.at-end;
+                    clicked => { root.seek(root.duration); }
+                }
+            }
+
+            // Trailing: what the output is and how close we are looking.
+            preview-options := HorizontalLayout {
+                x: parent.width - transport.inset - self.width;
+                y: !transport.stacked ? 0px
+                    : transport.compact-row * (transport.split-actions ? 2 : 1);
+                width: self.preferred-width;
+                height: transport.stacked ? transport.compact-row : parent.height;
+                spacing: 6px;
+                alignment: end;
+
+                VerticalLayout {
+                    alignment: center;
+                    RatioPicker {
+                        widths: root.ratios-w;
+                        heights: root.ratios-h;
+                        names: root.ratio-names;
+                        current: root.ratio-index;
+                        changed(index) => { root.ratio-changed(index); }
                     }
+                }
 
-                    // What fraction of the frame the engine composites for the
-                    // monitor, and the reason a 4K timeline stays scrubbable
-                    // on a laptop.
-                    VerticalLayout {
-                        alignment: center;
-                        Select {
-                            snug: true;
-                            width: self.natural-width;
-                            current: root.quality-index;
-                            options: [I18n.t("common.full"), I18n.t("previewPane.half"), I18n.t("previewPane.quarter")];
-                            details: ["1:1", "1:2", "1:4"];
-                            changed(index) => { root.quality-changed(index); }
-                        }
+                // What fraction of the frame the engine composites for the
+                // monitor, and the reason a 4K timeline stays scrubbable
+                // on a laptop.
+                VerticalLayout {
+                    alignment: center;
+                    Select {
+                        snug: true;
+                        width: self.natural-width;
+                        current: root.quality-index;
+                        options: [I18n.t("common.full"), I18n.t("previewPane.half"), I18n.t("previewPane.quarter")];
+                        details: ["1:1", "1:2", "1:4"];
+                        changed(index) => { root.quality-changed(index); }
                     }
+                }
 
-                    // The one control the view needs: the way back. The
-                    // zoom itself is the wheel's, and a readout of it was
-                    // width spent on a number nobody steers by.
-                    VerticalLayout {
-                        alignment: center;
-                        IconButton {
-                            glyph: Glyph.fit;
-                            label: I18n.t("previewPane.fitFramePane");
-                            enabled: !viewport.fitted;
-                            clicked => { viewport.fit(); }
-                        }
+                // The one control the view needs: the way back. The
+                // zoom itself is the wheel's, and a readout of it was
+                // width spent on a number nobody steers by.
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        glyph: Glyph.fit;
+                        label: I18n.t("previewPane.fitFramePane");
+                        enabled: !viewport.fitted;
+                        clicked => { viewport.fit(); }
                     }
                 }
             }

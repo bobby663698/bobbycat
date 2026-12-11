@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { Theme } from "../theme/theme.slint";
+import { I18n } from "../i18n.slint";
+import { SoundRow, Sounds } from "../workspace/audio-page.slint";
+import { SoundClip, OpenFilm } from "contract.slint";
+
+export component SoundTab inherits Rectangle {
+    in property <[SoundClip]> clips: OpenFilm.clips;
+    in property <string> previewing-path: OpenFilm.previewing-path;
+    in property <int> state: OpenFilm.sound-state;
+    in property <string> failure-reason: OpenFilm.sound-failure-reason;
+
+    callback sound-preview(path: string);
+    callback sound-add(path: string);
+
+    sound-preview(path) => { OpenFilm.sound-preview(path); }
+    sound-add(path) => { OpenFilm.sound-add(path); }
+
+    background: Theme.panel;
+
+    body-scroll := Flickable {
+        width: parent.width;
+        height: parent.height;
+        content-width: self.width;
+        content-height: body.preferred-height;
+
+        body := VerticalLayout {
+            width: body-scroll.width;
+            padding: 8px;
+            spacing: 4px;
+
+            if root.state == 1 && root.clips.length == 0: Text {
+                text: I18n.t("openFilm.soundLoading");
+                color: Theme.fg-muted;
+                wrap: word-wrap;
+            }
+            if root.state == 4: Text {
+                text: root.failure-reason;
+                color: Theme.danger;
+                wrap: word-wrap;
+            }
+            if root.state == 2 && root.clips.length == 0: Text {
+                text: I18n.t("openFilm.soundEmpty");
+                color: Theme.fg-muted;
+                wrap: word-wrap;
+            }
+
+            for clip in root.clips: SoundRow {
+                property <bool> bundled: clip.path.starts-with("assets/audio/community/kenney-interface-")
+                    && clip.path.ends-with(".ogg");
+                property <string> native-id: self.bundled ? "concat-" + clip.path
+                    .replace-all("assets/audio/community/", "").replace-all(".ogg", "") : "";
+                draggable: self.bundled;
+                duration-label: I18n.t1("openFilm.soundSeconds", "\{Math.round(clip.seconds * 100) / 100}");
+                external-playing: !self.bundled && root.previewing-path == clip.path && clip.path != "";
+                attribution: clip.name + "\n" + clip.author + " · " + clip.license + "\n" + clip.source;
+                item: {
+                    id: self.bundled ? self.native-id : clip.path,
+                    name: clip.name,
+                    duration: clip.seconds,
+                    wave: "",
+                    detail: clip.license,
+                    removable: false,
+                    ready: true,
+                    progress: -1,
+                };
+                preview => {
+                    if (self.bundled) { Sounds.preview(self.native-id); }
+                    else { root.sound-preview(clip.path); }
+                }
+                add => {
+                    if (self.bundled) { Sounds.add(self.native-id); }
+                    else { root.sound-add(clip.path); }
+                }
+            }
+        }
+    }
+}

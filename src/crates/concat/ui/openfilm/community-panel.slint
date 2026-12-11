@@ -1,0 +1,346 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Fmt } from "../util.slint";
+import { Glyph, Icon } from "../icons.slint";
+import { Button, Progress } from "../primitives/modal.slint";
+import { IconButton } from "../primitives/panel.slint";
+import { Tip } from "../primitives/tooltip.slint";
+import { PaneScroll } from "../workspace/pane.slint";
+import { OpenFilmCatalogue } from "catalogue.slint";
+import { CommunityArtwork } from "community-artwork.slint";
+import { CommunityFilm, OpenFilm } from "contract.slint";
+
+component FilmRow inherits Rectangle {
+    in property <CommunityFilm> film;
+    in property <image> poster;
+    in property <bool> has-poster;
+    in property <bool> enabled: true;
+    callback picked();
+
+    height: 68px;
+    border-radius: Theme.r;
+    background: touch.has-hover ? Theme.field-hover : Theme.raised;
+    border-width: keys.has-focus ? 1px : 0px;
+    border-color: Theme.accent;
+
+    accessible-role: button;
+    accessible-label: root.film.title + " · " + root.film.owner;
+    accessible-action-default => { if (root.enabled) { root.picked(); } }
+
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.picked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    HorizontalLayout {
+        padding: 6px;
+        spacing: 8px;
+
+        Rectangle {
+            width: 68px;
+            border-radius: Theme.r-sm;
+            background: Theme.well;
+            clip: true;
+
+            if root.has-poster: Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.poster;
+                image-fit: cover;
+            }
+
+            if !root.has-poster: Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                glyph: Glyph.image;
+                size: 17px;
+                tint: Theme.fg-muted;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 4px;
+
+            Text {
+                text: root.film.title;
+                color: Theme.fg;
+                font-size: Theme.fs;
+                font-weight: Theme.weight-title;
+                overflow: elide;
+            }
+            Text {
+                text: Fmt.short-duration(root.film.duration-sec) + " · " + root.film.license;
+                color: Theme.fg-muted;
+                font-size: Theme.fs-xs;
+                overflow: elide;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+
+    Tip {
+        text: root.film.owner;
+        active: touch.has-hover;
+    }
+}
+
+export component CommunityPanel inherits Rectangle {
+    in property <[CommunityFilm]> films: OpenFilm.films;
+    in property <int> selected-index: OpenFilm.community-selected-index;
+    in property <int> state: OpenFilm.community-state;
+    in property <int> download-percent: OpenFilm.community-download-percent;
+    in property <string> failure-reason: OpenFilm.community-failure-reason;
+
+    callback community-load();
+    callback community-open(owner: string, name: string);
+    callback community-download(owner: string, name: string);
+    callback community-cancel();
+
+    community-load => { OpenFilm.community-load(); }
+    community-open(owner, name) => { OpenFilm.community-open(owner, name); }
+    community-download(owner, name) => { OpenFilm.community-download(owner, name); }
+    community-cancel => { OpenFilm.community-cancel(); }
+
+    property <bool> has-selection: root.selected-index >= 0
+        && root.selected-index < root.films.length;
+    property <string> transfer-owner;
+    property <string> transfer-name;
+    property <bool> saw-download;
+    property <int> progress: Math.clamp(root.download-percent, 0, 100);
+
+    pure function bundled-art(index: int) -> bool {
+        return index >= 0 && index < root.films.length
+            && index < OpenFilmCatalogue.films.length
+            && index < CommunityArtwork.posters.length
+            && root.films[index].poster-url == OpenFilmCatalogue.films[index].poster-url;
+    }
+
+    changed state => {
+        if (root.state == 3 && root.transfer-owner != "") {
+            root.saw-download = true;
+        }
+        if (root.state == 4) {
+            root.saw-download = false;
+        }
+    }
+
+    init => {
+        if (root.state == 0) { root.community-load(); }
+    }
+
+    background: Theme.panel;
+
+    PaneScroll {
+        width: parent.width;
+        height: parent.height;
+        visible: !root.has-selection;
+
+        VerticalLayout {
+            padding: 8px;
+            spacing: 6px;
+
+            HorizontalLayout {
+                spacing: 4px;
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    text: I18n.t1("openFilm.communityCount", "\{root.films.length}");
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs-sm;
+                    overflow: elide;
+                }
+                IconButton {
+                    glyph: Glyph.reset;
+                    label: I18n.t("openFilm.communityRefresh");
+                    enabled: root.state != 1 && root.state != 3;
+                    clicked => { root.community-load(); }
+                }
+            }
+
+            if root.state == 1 || root.state == 4 || root.films.length == 0: Text {
+                text: root.state == 1 ? I18n.t("openFilm.communityLoading")
+                    : root.state == 4 ? I18n.t("openFilm.communityFailed")
+                    : I18n.t("openFilm.communityEmpty");
+                color: root.state == 4 ? Theme.danger : Theme.fg-muted;
+                wrap: word-wrap;
+            }
+            if root.state == 4 && root.failure-reason != "": Text {
+                text: root.failure-reason;
+                color: Theme.fg-muted;
+                wrap: char-wrap;
+            }
+            if root.state == 4: Button {
+                block: true;
+                label: I18n.t("openFilm.communityRetry");
+                clicked => { root.community-load(); }
+            }
+
+            for item[index] in root.films: FilmRow {
+                film: item;
+                has-poster: root.bundled-art(index);
+                poster: self.has-poster ? CommunityArtwork.posters[index] : self.poster-default;
+                property <image> poster-default;
+                enabled: root.state != 3;
+                picked => { OpenFilm.community-selected-index = index; }
+            }
+        }
+    }
+
+    if root.has-selection: PaneScroll {
+        width: parent.width;
+        height: parent.height;
+
+        VerticalLayout {
+            property <CommunityFilm> film: root.films[root.selected-index];
+            property <bool> has-art: root.bundled-art(root.selected-index);
+            property <bool> credited: root.saw-download && root.state == 2
+                && root.download-percent >= 100
+                && root.transfer-owner == film.owner && root.transfer-name == film.name;
+            property <string> source-url: "https://openfilm.dev/v1/community/films/"
+                + film.owner + "/" + film.name;
+            padding: 8px;
+            spacing: 8px;
+
+            Button {
+                block: true;
+                ghost: true;
+                glyph: Glyph.chevron-left;
+                label: I18n.t("openFilm.communityBack");
+                enabled: root.state != 3;
+                clicked => { OpenFilm.community-selected-index = -1; }
+            }
+
+            if has-art: Rectangle {
+                height: 96px;
+                border-radius: Theme.r;
+                background: Theme.well;
+                clip: true;
+
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: CommunityArtwork.posters[root.selected-index];
+                    image-fit: contain;
+                }
+            }
+
+            Text {
+                text: film.title;
+                color: Theme.fg;
+                font-size: Theme.fs-lg;
+                font-weight: Theme.weight-title;
+                wrap: word-wrap;
+            }
+            Text {
+                text: film.owner + " · " + Fmt.short-duration(film.duration-sec) + " · " + film.license;
+                color: Theme.fg-muted;
+                wrap: word-wrap;
+            }
+            if has-art && root.selected-index < CommunityArtwork.descriptions.length
+                && CommunityArtwork.descriptions[root.selected-index] != "": Text {
+                text: CommunityArtwork.descriptions[root.selected-index];
+                color: Theme.fg;
+                wrap: word-wrap;
+            }
+            if has-art && root.selected-index < CommunityArtwork.file-counts.length: Text {
+                text: I18n.t1("openFilm.communityFiles", "\{CommunityArtwork.file-counts[root.selected-index]}");
+                color: Theme.fg-muted;
+                wrap: word-wrap;
+            }
+            Text {
+                text: I18n.t1("openFilm.communitySize", "\{film.bytes}");
+                color: Theme.fg-muted;
+                wrap: word-wrap;
+            }
+
+            Button {
+                block: true;
+                label: I18n.t("common.preview");
+                glyph: Glyph.play;
+                enabled: root.state != 3 && film.preview-url != "";
+                clicked => { root.community-open(film.owner, film.name); }
+            }
+            if root.state != 3: Button {
+                block: true;
+                primary: true;
+                label: I18n.t("openFilm.communityDownload");
+                glyph: Glyph.import;
+                enabled: root.state == 2 || root.state == 4;
+                clicked => {
+                    root.transfer-owner = film.owner;
+                    root.transfer-name = film.name;
+                    root.saw-download = false;
+                    root.community-download(film.owner, film.name);
+                }
+            }
+
+            if root.state == 3: Text {
+                text: I18n.t1("openFilm.communityDownloading", "\{root.progress}");
+                color: Theme.fg;
+                wrap: word-wrap;
+            }
+            if root.state == 3: Progress {
+                value: root.progress / 100.0;
+                live: true;
+            }
+            if root.state == 3: Button {
+                block: true;
+                label: I18n.t("common.cancel");
+                clicked => {
+                    root.saw-download = false;
+                    root.transfer-owner = "";
+                    root.transfer-name = "";
+                    root.community-cancel();
+                }
+            }
+            if root.state == 4: Text {
+                text: root.failure-reason == "" ? I18n.t("openFilm.communityFailed")
+                    : root.failure-reason;
+                color: Theme.danger;
+                wrap: char-wrap;
+            }
+
+            if credited: Rectangle {
+                background: Theme.raised;
+                border-radius: Theme.r;
+
+                VerticalLayout {
+                    padding: 8px;
+                    spacing: 4px;
+
+                    Text {
+                        text: I18n.t("openFilm.communityCredit");
+                        color: Theme.fg;
+                        font-weight: Theme.weight-title;
+                    }
+                    Text {
+                        text: film.title + " · " + film.owner + " · " + film.license;
+                        color: Theme.fg-muted;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: I18n.t("openFilm.communitySource") + " " + source-url;
+                        color: Theme.accent;
+                        font-size: Theme.fs-xs;
+                        wrap: char-wrap;
+                    }
+                }
+            }
+        }
+    }
+}

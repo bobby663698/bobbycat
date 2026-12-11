@@ -7,7 +7,7 @@ import { ResizeBox } from "../primitives/resize-box.slint";
 import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
-import { Button, CopyChip, DialogRow, DialogSection, Modal, Progress } from "../primitives/modal.slint";
+import { Button, CopyChip, DialogSection, Modal, Progress } from "../primitives/modal.slint";
 import { SegmentedControl } from "../primitives/segmented-control.slint";
 import { Select } from "../primitives/select.slint";
 import { StylePicker, TextPresetData } from "../inspector/style-picker.slint";
@@ -716,6 +716,38 @@ export struct CaptionsSheetData {
 /// The sheet's body on its own: the Library's Text page shows it in place
 /// on a desk, and the phone's sheet wraps it in a Modal. One body, so the
 /// two never drift apart.
+// Keep the caption controls at full width when the workspace panes are narrow.
+component CaptionFormRow inherits Rectangle {
+    in property <string> label;
+
+    property <length> label-width: 78px;
+    property <bool> stacked: self.width < root.label-width + 10px + fields.min-width;
+    property <length> control-top: root.stacked ? Theme.fs + 8px : 0px;
+
+    horizontal-stretch: 1;
+    min-height: root.control-top + Math.max(Theme.h, fields.preferred-height);
+
+    Text {
+        x: 0;
+        y: 0;
+        width: root.stacked ? parent.width : root.label-width;
+        height: root.stacked ? root.control-top - 4px : parent.height;
+        text: root.label;
+        color: Theme.fg-muted;
+        font-size: Theme.fs;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    fields := HorizontalLayout {
+        x: root.stacked ? 0px : root.label-width + 10px;
+        y: root.control-top;
+        width: Math.max(0px, parent.width - self.x);
+        height: Math.max(0px, parent.height - self.y);
+        @children
+    }
+}
+
 export component CaptionsForm inherits VerticalLayout {
     in property <CaptionsSheetData> data;
     /// The installed transcriber models, by name.
@@ -764,7 +796,7 @@ export component CaptionsForm inherits VerticalLayout {
             open: root.from-voice;
             switched(on) => { root.voice-toggled(on); }
 
-            DialogRow {
+            CaptionFormRow {
                 label: I18n.t("common.audio");
                 Select {
                     options: root.data.sources;
@@ -775,7 +807,7 @@ export component CaptionsForm inherits VerticalLayout {
                 }
             }
 
-            DialogRow {
+            CaptionFormRow {
                 label: I18n.t("common.model");
                 Select {
                     options: root.models;
@@ -786,7 +818,7 @@ export component CaptionsForm inherits VerticalLayout {
                 }
             }
 
-            DialogRow {
+            CaptionFormRow {
                 label: I18n.t("captions.language");
                 Select {
                     options: root.languages;
@@ -858,7 +890,7 @@ export component CaptionsForm inherits VerticalLayout {
             // The look, from the Text page's presets; where it sits and
             // how big stay the captions' own, since a style's own size
             // and place are a title's, not a subtitle's.
-            DialogRow {
+            CaptionFormRow {
                 label: I18n.t("textPanel.style");
                 StylePicker {
                     current: CaptionStyles.current;
@@ -868,7 +900,7 @@ export component CaptionsForm inherits VerticalLayout {
                 }
             }
 
-            DialogRow {
+            CaptionFormRow {
                 label: I18n.t("captions.placement");
                 SegmentedControl {
                     options: [I18n.t("common.bottom"), I18n.t("captions.centre"), I18n.t("common.top")];
@@ -877,7 +909,7 @@ export component CaptionsForm inherits VerticalLayout {
                 }
             }
 
-            DialogRow {
+            CaptionFormRow {
                 label: I18n.t("common.size");
                 SegmentedControl {
                     options: [I18n.t("common.small"), I18n.t("common.medium"), I18n.t("common.large")];
@@ -999,11 +1031,16 @@ export component CaptionsForm inherits VerticalLayout {
             // look above, timed as the file says; or a lane of titles
             // written out: the selected title's lane, or with none
             // selected the lane with the most titles, the captions'.
-            if !root.data.running: HorizontalLayout {
-                spacing: 8px;
+            if !root.data.running: Rectangle {
+                property <bool> stacked: self.width < 208px;
+                property <length> button-width: stacked ? self.width : (self.width - 8px) / 2;
+                height: stacked ? 2 * Theme.h + 8px : Theme.h;
 
                 Button {
-                    horizontal-stretch: 1;
+                    x: 0;
+                    y: 0;
+                    width: parent.button-width;
+                    height: Theme.h;
                     block: true;
                     ghost: true;
                     glyph: Glyph.import;
@@ -1012,7 +1049,10 @@ export component CaptionsForm inherits VerticalLayout {
                 }
 
                 Button {
-                    horizontal-stretch: 1;
+                    x: parent.stacked ? 0px : parent.button-width + 8px;
+                    y: parent.stacked ? Theme.h + 8px : 0px;
+                    width: parent.button-width;
+                    height: Theme.h;
                     block: true;
                     ghost: true;
                     glyph: Glyph.export;

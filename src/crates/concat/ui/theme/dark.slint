@@ -79,12 +79,14 @@ export global Dark {
     // separating a pane from the ground; without one the value step has to do
     // all of it, and a darker ladder leaves the panes reading as holes in the
     // window rather than as surfaces on it.
-    out property <color> panel: #212123;
-    out property <color> raised: #2b2b2e;
-    out property <color> well: #19191b;
-    out property <color> field: #323235;
-    out property <color> field-hover: #3b3b3e;
-    out property <color> field-active: #46464a;
+    out property <color> panel: #191919;
+    out property <color> raised: #202020;
+    out property <color> popup: #252525;
+    out property <color> titlebar: raised;
+    out property <color> well: #161616;
+    out property <color> field: #ffffff14;
+    out property <color> field-hover: #ffffff0f;
+    out property <color> field-active: #ffffff1f;
 
     // the launch screen's own ladder — a deeper cut of the one above
     //
@@ -108,13 +110,13 @@ export global Dark {
     out property <color> launch-field-active: #313138;
 
     // hairlines — white-alpha, so they hold on panel, well, and ground alike.
-    out property <color> line: #ffffff1a;         // rgb(255 255 255 / 0.1)
-    out property <color> line-strong: #ffffff33;  // rgb(255 255 255 / 0.2)
+    out property <color> line: #f0f0ff13;
+    out property <color> line-strong: #f0f0ff26;
 
     // text
-    out property <color> fg: #f5f5f7;
-    out property <color> fg-muted: #a1a1a6;
-    out property <color> fg-dim: #6e6e73;
+    out property <color> fg: #ededed;
+    out property <color> fg-muted: #a3a3a3;
+    out property <color> fg-dim: #717177;
     // One step past `fg`, away from the ground: pure white here, pure black
     // on the light palette. For the one button whose fill *is* the ink —
     // the launch screen's Create — where hover has to mean more contrast
@@ -126,29 +128,27 @@ export global Dark {
     // The two places that carry the look are the selection highlight and
     // every activated tool, and both are the accent.
     //
-    // Six to choose from, and Settings › Appearance picks one. The first,
-    // lime, is the default. Each is legible against near-black and
+    // Six to choose from, and Settings › Appearance picks one. The first
+    // is the palette default and retains its saved preset ID. Each is legible against near-black and
     // near-white alike, which is what a selection has to be: it lands on
     // whatever happens to be underneath it. What sits *on* them therefore
     // has to be dark ink, and is fixed with it: `on` is a deep shade of the
-    // same hue, `hover` a step brighter, `soft` the colour at 20% for a wash.
+    // same hue, `hover` a step brighter, `soft` the colour at 14% for a wash.
     //
     // The same order as `light.slint` and as `accent-names` in theme.slint,
     // which is where each one's name lives.
     out property <[Accent]> accents: [
-        { accent: #cbf53f, hover: #d9ff63, soft: #cbf53f33, on: #15220a },   // lime
-        { accent: #5fb8ff, hover: #82c9ff, soft: #5fb8ff33, on: #061c33 },   // sky
-        { accent: #b394ff, hover: #c6b0ff, soft: #b394ff33, on: #1d0f3d },   // violet
-        { accent: #ff6fa3, hover: #ff8fb8, soft: #ff6fa333, on: #38091c },   // rose
-        { accent: #ffb340, hover: #ffc46a, soft: #ffb34033, on: #2d1a00 },   // amber
-        { accent: #3fdcc4, hover: #6ae7d4, soft: #3fdcc433, on: #05261f },   // mint
+        { accent: #00bec8, hover: #30d3db, soft: #00bec824, on: #07191b },   // default
+        { accent: #5fb8ff, hover: #82c9ff, soft: #5fb8ff24, on: #061c33 },   // sky
+        { accent: #b394ff, hover: #c6b0ff, soft: #b394ff24, on: #1d0f3d },   // violet
+        { accent: #ff6fa3, hover: #ff8fb8, soft: #ff6fa324, on: #38091c },   // rose
+        { accent: #ffb340, hover: #ffc46a, soft: #ffb34024, on: #2d1a00 },   // amber
+        { accent: #3fdcc4, hover: #6ae7d4, soft: #3fdcc424, on: #05261f },   // mint
     ];
     out property <color> green: #30d158;
     out property <color> on-green: #06210f;
-    /// A warning's amber: the amber accent's own, so the one amber in the
-    /// window is the one amber in the palette, and clear of the meters'
-    /// yellow and of `danger`.
-    out property <color> warn: #ffb340;
+    /// An orange distinct from the meters' yellow and from the error colour.
+    out property <color> warn: #ff8a4c;
 
     // The Rail's dragger — the raised chip you push along a hairline rail, as
     // distinct from the Fader's flat bar. It is a light chip and not the
@@ -178,7 +178,7 @@ export global Dark {
     // the kind and let the white ink on them read.
     out property <color> kind-video: #3373d1;
     out property <color> kind-video-well: #142238;
-    // Green, and a step off the lime accent so a selected sound clip still
+    // Green, and a step off the cyan accent so a selected sound clip still
     // reads as selected; the waveform below is a wash of this hue.
     out property <color> kind-audio: #34c46f;
     out property <color> kind-audio-well: #12301c;
@@ -252,7 +252,7 @@ export global Dark {
     // a read of the accent, so a change of accent leaves the playhead where the
     // eye learnt to find it. Settings > Appearance can put any colour in its
     // place (theme.slint, `playhead-custom`).
-    out property <color> playhead: #cbf53f;
+    out property <color> playhead: #00bec8;
     // Drawn on the audio clip's own dark ground, so it is a light wash of the
     // kind's hue rather than the vivid mark itself.
     out property <color> wave: #a7f0c2b3;      // 0.7 alpha
@@ -314,8 +314,8 @@ export global Dark {
     out property <color> on-scrim: #ffffff;
 
     // destructive
-    out property <color> danger: #ff453a;
-    out property <color> danger-soft: #ff453a24;   // rgb(255 69 58 / 0.14)
+    out property <color> danger: #f2665f;
+    out property <color> danger-soft: #f2665f24;
     /// A progress bar that has failed: the track it runs in, and the hairline
     /// round it. Desaturated rather than `danger-soft` over the usual well,
     /// because a bar is a large area and the alpha version of a saturated red
@@ -325,6 +325,6 @@ export global Dark {
 
     // window ground the panes float on — a shade under the darkest panel so
     // the gutters read as gaps and not as seams
-    out property <color> page: #151517;
-    out property <color> page-fg-muted: #a1a1a6;
+    out property <color> page: #141414;
+    out property <color> page-fg-muted: fg-muted;
 }

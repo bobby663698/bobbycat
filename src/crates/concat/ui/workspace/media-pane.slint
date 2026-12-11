@@ -16,6 +16,8 @@ import { Wave } from "../primitives/wave.slint";
 import { ContextMenu, MenuItemData } from "../primitives/context-menu.slint";
 import { SourcePreview } from "source-preview.slint";
 import { Sounds, SoundList, VoiceList } from "audio-page.slint";
+import { CommunityPanel } from "../openfilm/community-panel.slint";
+import { SoundTab } from "../openfilm/sound-tab.slint";
 import { CaptionWorkbenchForm, CaptionsForm, CaptionsSheetData } from "../dialogs/captions.slint";
 
 export { SourcePreview }
@@ -69,6 +71,7 @@ export struct MediaItemData {
 
 component LibraryTab inherits Rectangle {
     in property <string> label;
+    in property <bool> drag-title: true;
     /// The page's mark, drawn over the label: a chip has the height for two
     /// lines and only ever needed one, so the second is where the mark goes.
     in property <Glyph> glyph;
@@ -105,8 +108,8 @@ component LibraryTab inherits Rectangle {
     VerticalLayout {
         padding-top: 6px;
         padding-bottom: 6px;
-        padding-left: 6px;
-        padding-right: 6px;
+        padding-left: Theme.space-xs;
+        padding-right: Theme.space-xs;
         spacing: 2px;
         alignment: center;
 
@@ -136,6 +139,7 @@ component LibraryTab inherits Rectangle {
         drag-image: Payload.preview("text:default:Title");
         drag-image-offset-x: -8;
         drag-image-offset-y: -4;
+        enabled: root.drag-title;
         allow-copy: true;
 
         touch := TouchArea {
@@ -147,21 +151,16 @@ component LibraryTab inherits Rectangle {
     }
 }
 
-// One end of the page strip: a slim button that moves the chips along by
-// most of a track, fading the chips out under itself so a chip half under
-// it reads as continuing rather than cut.
+// A page-strip navigation button, outside the scroll viewport.
 component StripEnd inherits Rectangle {
     in property <Glyph> glyph;
-    in property <brush> fade;
 
     callback clicked();
 
-    y: 0;
-    width: 22px;
-    background: root.fade;
+    height: 20px;
 
     Rectangle {
-        x: root.glyph == Glyph.chevron-left ? 2px : parent.width - self.width - 2px;
+        x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: 16px;
         height: 16px;
@@ -1880,7 +1879,10 @@ export component MediaPane inherits Rectangle {
     callback query-changed(query: string);
     /// See Editor.media-jump-token: turn to the Media page.
     in property <int> jump-token;
-    changed jump-token => { root.tab = 0; }
+    changed jump-token => {
+        root.library-view = 0;
+        root.tab = 0;
+    }
     /// Captions, on the Text & Captions page; see Editor.captions.
     in property <CaptionsSheetData> captions;
     in property <[string]> caption-models;
@@ -1888,13 +1890,15 @@ export component MediaPane inherits Rectangle {
     /// See Editor.captions-jump-token: turn to Text & Captions > Captions.
     in property <int> captions-jump-token;
     changed captions-jump-token => {
+        root.library-view = 0;
         root.tab = 1;
         root.captions-open = true;
         root.text-category = 2;
     }
     /// The Captions page is up: Rust lists the clips with sound and the
     /// languages only while it is, as it does for the phone's sheet.
-    property <bool> showing-captions: root.tab == 1 && root.text-category == 2;
+    property <bool> showing-captions: root.library-view == 0
+        && root.tab == 1 && root.text-category == 2;
     changed showing-captions => { root.captions-shown(self.showing-captions); }
     init => {
         if (root.showing-captions) { root.captions-shown(true); }
@@ -1999,10 +2003,12 @@ export component MediaPane inherits Rectangle {
     /// That row was used.
     callback pane-removed();
 
+    /// Primary library view: 0 = materials, 1 = community, 2 = sound effects.
+    property <int> library-view;
     property <int> tab;
-    /// The Audio page is up, or not: a drop of sound files on the window
-    /// goes into the library while it is.
-    changed tab => { Sounds.shown(root.tab == 8); }
+    /// Drops of sound files only go into the existing audio library when it is shown.
+    property <bool> showing-audio: root.library-view == 0 && root.tab == 8;
+    changed showing-audio => { Sounds.shown(self.showing-audio); }
     /// The Audio page's shelf: 0 = Mine, 1 = BobbyCat, 10 = Voices, 11 = Styles.
     property <int> audio-category;
     property <bool> sounds-open: true;
@@ -2060,11 +2066,60 @@ export component MediaPane inherits Rectangle {
     }
 
     Pane {
-        // The page strip. Its bottom edge is the pane's full-width divider,
+        Rectangle {
+            height: 52px;
+
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.line;
+            }
+
+            HorizontalLayout {
+                padding: 4px;
+                spacing: 4px;
+
+                LibraryTab {
+                    glyph: Glyph.folder;
+                    label: I18n.t("openFilm.materials");
+                    drag-title: false;
+                    current: root.library-view == 0;
+                    clicked => { root.library-view = 0; }
+                }
+                LibraryTab {
+                    glyph: Glyph.chat;
+                    label: I18n.t("openFilm.community");
+                    drag-title: false;
+                    current: root.library-view == 1;
+                    clicked => { root.library-view = 1; }
+                }
+                LibraryTab {
+                    glyph: Glyph.waveform;
+                    label: I18n.t("openFilm.sound");
+                    drag-title: false;
+                    current: root.library-view == 2;
+                    clicked => { root.library-view = 2; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    PaneSwitcher {
+                        kind: PaneKind.media;
+                        seat: root.pane-seat;
+                        removable: root.pane-removable;
+                        picked(kind) => { root.pane-picked(kind); }
+                        removed => { root.pane-removed(); }
+                    }
+                }
+            }
+        }
+
+        // The original categories remain together on the Materials page.
+        // The page strip's bottom edge is the pane's full-width divider,
         // which is why the hairline is a child of this row and not a border on
         // the pill below it.
         Rectangle {
-            height: 52px;
+            height: root.library-view == 0 ? 52px : 0px;
+            visible: root.library-view == 0;
 
             Rectangle {
                 y: parent.height - 1px;
@@ -2077,11 +2132,12 @@ export component MediaPane inherits Rectangle {
                 // carry a mark over their label and their own air around
                 // both, and those need the room within the 52px the strip
                 // shares with the other panes' headers.
+                property <bool> compact: root.width < 260px;
                 padding-top: 4px;
                 padding-bottom: 4px;
-                padding-left: 8px;
-                padding-right: 8px;
-                spacing: 8px;
+                padding-left: self.compact ? 4px : 8px;
+                padding-right: self.compact ? 4px : 8px;
+                spacing: self.compact ? 4px : 8px;
 
                 // The chips sit straight on the header, in its own colour:
                 // no sunken track and no border, so the strip reads as the
@@ -2091,17 +2147,14 @@ export component MediaPane inherits Rectangle {
                     border-radius: Theme.r;
                     clip: true;
 
-                    // The chips share the track's width while they fit, and
-                    // run past its end when they do not: seven pages in a
-                    // narrow seat would otherwise be seven labels elided to
-                    // nothing. What runs past is reached by the two end
-                    // buttons below, not a scrollbar - a bar under a row of
-                    // chips 40px tall is a second row where there is no room
-                    // for one.
+                    // Reserve one gutter when chips overflow the full track.
+                    // Its width stays the same as each arrow comes and goes.
+                    property <length> navigation-width: chips.preferred-width > self.width ? 18px : 0px;
+
                     strip := Flickable {
                         x: 0;
                         y: 0;
-                        width: parent.width;
+                        width: Math.max(0px, parent.width - track.navigation-width);
                         height: parent.height;
                         // A chip is clicked, not flicked: a Flickable that
                         // took the drag would take it off the chips, and
@@ -2188,40 +2241,25 @@ export component MediaPane inherits Rectangle {
                         }
                     }
 
-                    // The end buttons, over the strip, each there only while
-                    // there is something past its end to go to.
-                    if strip.content-x < 0px: StripEnd {
-                        x: 0;
+                    if track.navigation-width > 0px: VerticalLayout {
+                        x: strip.width;
+                        y: 0;
+                        width: track.navigation-width;
                         height: parent.height;
-                        glyph: Glyph.chevron-left;
-                        fade: @linear-gradient(90deg, Theme.panel 60%, transparent);
-                        clicked => {
-                            strip.content-x = Math.min(0px, strip.content-x + strip.width * 0.6);
-                        }
-                    }
-                    if strip.content-x > root.strip-floor: StripEnd {
-                        x: parent.width - self.width;
-                        height: parent.height;
-                        glyph: Glyph.chevron-right;
-                        fade: @linear-gradient(270deg, Theme.panel 60%, transparent);
-                        clicked => {
-                            strip.content-x = Math.max(root.strip-floor, strip.content-x - strip.width * 0.6);
-                        }
-                    }
-                }
+                        alignment: center;
 
-                // Outside the sunken track, not in it: the track holds the
-                // pages of *this* view and this button changes which view the
-                // pane is, which is a different question about a different
-                // thing.
-                VerticalLayout {
-                    alignment: center;
-                    PaneSwitcher {
-                        kind: PaneKind.media;
-                        seat: root.pane-seat;
-                        removable: root.pane-removable;
-                        picked(kind) => { root.pane-picked(kind); }
-                        removed => { root.pane-removed(); }
+                        if strip.content-x < 0px: StripEnd {
+                            glyph: Glyph.chevron-left;
+                            clicked => {
+                                strip.content-x = Math.min(0px, strip.content-x + strip.width * 0.6);
+                            }
+                        }
+                        if strip.content-x > root.strip-floor: StripEnd {
+                            glyph: Glyph.chevron-right;
+                            clicked => {
+                                strip.content-x = Math.max(root.strip-floor, strip.content-x - strip.width * 0.6);
+                            }
+                        }
                     }
                 }
             }
@@ -2232,7 +2270,31 @@ export component MediaPane inherits Rectangle {
         // and the rest is the remainder, and saying that directly is shorter
         // than a layout plus the stretch factors that would express it.
         body := Rectangle {
+            visible: root.library-view == 0;
+            max-height: root.library-view == 0 ? root.height : 0px;
             vertical-stretch: 1;
+
+            // The text forms need the full pane when a sidebar leaves no room.
+            property <bool> stacked-text: root.tab == 1 && self.width < 350px;
+            property <length> category-height: stacked-text ? Theme.h + 8px : 0px;
+
+            if body.stacked-text: Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: body.category-height;
+
+                HorizontalLayout {
+                    padding: 4px;
+
+                    Select {
+                        options: [I18n.t("mediaPane.styles"), I18n.t("mediaPane.languages"),
+                            I18n.t("mediaPane.autoCaptions")];
+                        current: root.text-category;
+                        changed(index) => { root.text-category = index; }
+                    }
+                }
+            }
 
             // The divider is the grab handle, exactly as it is between the
             // track column and the lanes. The sidebar is the only fixed
@@ -2240,7 +2302,7 @@ export component MediaPane inherits Rectangle {
             // one carrying the longest labels — "Transitions", a category
             // name — so it was also the one most likely to be wrong for a
             // given page at a given window width.
-            HairlineSplitter {
+            if !body.stacked-text: HairlineSplitter {
                 x: root.sidebar;
                 y: 0;
                 height: parent.height;
@@ -2258,7 +2320,7 @@ export component MediaPane inherits Rectangle {
             // Scrolled, like the grid beside it: Effects alone lists more
             // shelves than a short pane is tall, and a clipped column hid
             // Audio Effects below the fold with no way down to it.
-            PaneScroll {
+            if !body.stacked-text: PaneScroll {
                 // Pinned: an element with an explicit width but no x is
                 // CENTRED in its parent by Slint's default geometry, and this
                 // column spent two rounds of debugging drifting into the card
@@ -2638,9 +2700,10 @@ export component MediaPane inherits Rectangle {
             }
 
             pages := PaneScroll {
-                x: root.sidebar + 1px;
-                width: Math.max(0px, parent.width - root.sidebar - 1px);
-                height: parent.height;
+                x: body.stacked-text ? 0px : root.sidebar + 1px;
+                y: body.category-height;
+                width: Math.max(0px, parent.width - self.x);
+                height: Math.max(0px, parent.height - self.y);
 
                 if root.tab == 0: HorizontalLayout {
                     padding: 8px;
@@ -3110,6 +3173,13 @@ export component MediaPane inherits Rectangle {
                     }
                 }
             }
+        }
+
+        if root.library-view == 1: CommunityPanel {
+            vertical-stretch: 1;
+        }
+        if root.library-view == 2: SoundTab {
+            vertical-stretch: 1;
         }
     }
 }

@@ -5,6 +5,7 @@ import { I18n } from "../i18n.slint";
 import { Theme, Fmt, Glyph, Icon, Payload } from "../primitives/primitives.slint";
 import { Wave } from "../primitives/wave.slint";
 import { SourcePreview } from "source-preview.slint";
+import { Tip } from "../primitives/tooltip.slint";
 import { Avatar, AvatarData } from "../primitives/avatar.slint";
 
 // The library's Audio page (#60): sounds of the user's own, kept across
@@ -131,14 +132,20 @@ export component SoundRow inherits Rectangle {
     /// A phone's row: taller, for a finger, and not a drag source - a
     /// finger on a row is a scroll, and the sheet lies over the lanes.
     in property <bool> touch-sized;
+    in property <bool> draggable: true;
+    in property <bool> external-playing;
+    in property <string> attribution;
+    in property <string> duration-label;
 
     callback preview();
     callback add();
     callback remove();
 
-    property <bool> playing-row: SourcePreview.card == root.item.id && root.item.id != "";
-    property <bool> playing: root.playing-row && SourcePreview.playing;
-    property <string> payload: root.touch-sized ? ""
+    property <bool> playing-row: root.external-playing || (SourcePreview.card == root.item.id && root.item.id != "");
+    property <bool> playing: root.external-playing || (root.playing-row && SourcePreview.playing);
+    property <string> duration-text: root.duration-label == ""
+        ? Fmt.short-duration(root.item.duration) : root.duration-label;
+    property <string> payload: root.touch-sized || !root.draggable ? ""
         : "sound:\{root.item.id}:\{root.item.name}";
 
     height: root.touch-sized ? 56px : 44px;
@@ -199,8 +206,7 @@ export component SoundRow inherits Rectangle {
                         overflow: elide;
                     }
                     Text {
-                        text: root.item.detail == "" ? Fmt.short-duration(root.item.duration)
-                            : "\{Fmt.short-duration(root.item.duration)} · \{root.item.detail}";
+                        text: root.duration-text + (root.item.detail == "" ? "" : " · " + root.item.detail);
                         color: Theme.fg-dim;
                         font-family: Theme.font-technical;
                         font-size: Theme.fs-xs;
@@ -248,7 +254,7 @@ export component SoundRow inherits Rectangle {
             }
 
             // How far the one playing has got, as a line along its foot.
-            if root.playing-row: Rectangle {
+            if root.playing-row && !root.external-playing: Rectangle {
                 x: 0;
                 y: parent.height - 2px;
                 width: parent.width * Math.clamp(SourcePreview.progress, 0, 1);
@@ -257,6 +263,8 @@ export component SoundRow inherits Rectangle {
             }
         }
     }
+
+    Tip { text: root.attribution; active: card.has-hover; }
 
     /// The cross is shown under the pointer on a desk, where a permanent
     /// one on every row is a list's worth of invitations to lose a sound,

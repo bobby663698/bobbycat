@@ -38,6 +38,7 @@ mod dock;
 mod fonts;
 mod format;
 mod gpu;
+mod openfilm;
 mod grading;
 mod caption_assist;
 mod host;
@@ -407,6 +408,22 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // The base fonts, so the preset cards can be drawn in them.
     fonts::register();
     let app = App::new()?;
+    // The OpenFilm panel's buttons: the community feed, a film's download,
+    // a sound's audition, and which agents this computer has.
+    openfilm::bind(&app);
+    {
+        let g = app.global::<ui::OpenFilm>();
+        let sounds = openfilm::initial_sounds();
+        g.set_clips(slint::ModelRc::new(slint::VecModel::from(sounds)));
+        g.set_sound_state(2);
+        // The pill reads "model · effort" from the moment the window opens,
+        // not only after its first expand: an empty line reads as broken.
+        if let Some(model) = openfilm::active_model() {
+            g.set_model_name(model.into());
+        }
+        g.set_reasoning_level("low".into());
+        g.set_agent_speed("Off".into());
+    }
     app.set_macos(platform::MACOS);
     // A phone wears the phone shell - see ui/phone/ - and its lanes keep
     // the playhead at their middle; the strip and the dock are the desk's.
@@ -2565,13 +2582,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_open_settings(on_window!(|state| {
         state.handle(Msg::Settings(SettingsMsg::Open));
     }));
-
-    // The Version page's address row: the project, in the desktop browser.
-    app.on_open_project_page(|| {
-        if let Err(error) = crate::platform::open_link("https://github.com/bobby663698/bobbycat") {
-            log::warn!("the project page did not open: {error}");
-        }
-    });
     // The theme is one bool on the Theme global, and every colour in the
     // tree is a binding away from it; it is also remembered.
     app.on_settings_theme_changed({

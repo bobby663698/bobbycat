@@ -182,6 +182,8 @@ concat-text.workspace = true
 # Remembered preferences, as a small JSON file in the config directory.
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
+ureq = { version = "2", features = ["json"] }
+sha2 = "0.10"
 # Text presets are TOML files, as the effect manifests are.
 toml = "1.1"
 # Export queue jobs stage beside their destination before publishing.

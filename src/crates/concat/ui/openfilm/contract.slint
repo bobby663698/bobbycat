@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { I18n } from "../i18n.slint";
+import { CommunityFilm, SoundClip, AgentChoice, AiCandidate } from "models.slint";
+import { OpenFilmCatalogue } from "catalogue.slint";
+
+export { CommunityFilm, SoundClip, AgentChoice, AiCandidate }
+
+// The desktop binds this global. Status values: idle, loading, ready,
+// downloading, failed (0–4). The component instances can be repositioned.
+export global OpenFilm {
+    in-out property <[CommunityFilm]> films: OpenFilmCatalogue.films;
+    in-out property <int> community-selected-index: -1;
+    in-out property <int> community-state: 2;
+    in-out property <int> community-download-percent;
+    in-out property <string> community-failure-reason;
+    callback community-load();
+    callback community-open(owner: string, name: string);
+    callback community-download(owner: string, name: string);
+    callback community-cancel();
+
+    in-out property <[SoundClip]> clips: OpenFilmCatalogue.clips;
+    in-out property <string> previewing-path;
+    in-out property <int> sound-state: 2;
+    in-out property <string> sound-failure-reason;
+    callback sound-preview(path: string);
+    callback sound-add(path: string);
+
+    in-out property <[AgentChoice]> agents: [
+        { id: "codex", name: "Codex", enabled: false },
+        { id: "claude-code", name: "Claude Code", enabled: false },
+        { id: "custom", name: I18n.t("openFilm.agentCustom"), enabled: false },
+    ];
+    in-out property <string> selected-agent-id;
+    in-out property <string> model-name;
+    in-out property <string> reasoning-level;
+    in-out property <string> agent-speed;
+    in-out property <bool> agent-expanded;
+    callback agent-toggled();
+    callback agent-picked(id: string);
+
+    in-out property <string> reference-path;
+    in-out property <[AiCandidate]> candidates;
+    in-out property <int> reference-state;
+    in-out property <string> reference-failure-reason;
+    callback reference-pick();
+    callback reference-analyze(path: string);
+    callback candidate-preview(index: int);
+    callback candidate-adopt(index: int);
+}

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah and BobbyCat contributors
 
+import { ReferencePicker } from "../openfilm/reference-picker.slint";
 import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
 import { Glyph } from "../icons.slint";
@@ -70,6 +71,7 @@ component AiKeyboardScroll inherits FocusScope {
     callback navigate(KeyEvent) -> EventResult;
     focus-on-tab-navigation: false;
     focus-on-click: false;
+    min-height: 0px;
     preferred-height: root.content-height;
     vertical-stretch: 1;
     capture-key-pressed(event) => { root.navigate(event) }
@@ -173,7 +175,7 @@ export component AiDialog inherits Modal {
     title: I18n.t("ai.title");
     glyph: Glyph.sparkle;
     surface-width: 620px;
-    surface-height: 560px;
+    surface-height: 600px;
     dismissable: !root.data.busy;
     property <string> setup-base;
     property <string> setup-model;
@@ -245,13 +247,7 @@ export component AiDialog inherits Modal {
             }
             if (goal.has-focus && (event.text == Key.Backtab
                 || (event.text == Key.Tab && event.modifiers.shift))) {
-                root.reveal-item(close-button.absolute-position.y, close-button.height);
                 close-button.take-focus();
-                return accept;
-            }
-            if (close-button.keyboard-focused && event.text == Key.Tab && !event.modifiers.shift) {
-                root.reveal-item(goal.absolute-position.y, goal.height);
-                goal.focus();
                 return accept;
             }
             return reject;
@@ -260,6 +256,8 @@ export component AiDialog inherits Modal {
         content := VerticalLayout {
             padding: 16px;
             spacing: 12px;
+
+            ReferencePicker {}
 
             // A well of its own rather than a bare TextInput: a text box with no
             // edge is invisible on this surface's background, and a person who
@@ -637,11 +635,31 @@ export component AiDialog inherits Modal {
                 }
             }
 
-            Rectangle { vertical-stretch: 1; background: transparent; }
+        }
+    }
 
-            HorizontalLayout {
-                alignment: end;
+    FocusScope {
+        height: 44px;
+        focus-on-tab-navigation: false;
+        focus-on-click: false;
+        capture-key-pressed(event) => {
+            if (event.text == Key.Tab && !event.modifiers.shift) {
+                root.reveal-item(goal.absolute-position.y, goal.height);
+                goal.focus();
+                return accept;
+            }
+            return reject;
+        }
 
+        HorizontalLayout {
+            width: parent.width;
+            height: parent.height;
+            padding-left: 16px;
+            padding-right: 16px;
+            alignment: end;
+
+            VerticalLayout {
+                alignment: center;
                 close-button := AiButton {
                     keep-focusable: true;
                     label: I18n.t("ai.close");

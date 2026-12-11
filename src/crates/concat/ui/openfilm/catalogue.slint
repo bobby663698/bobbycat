@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { CommunityFilm, SoundClip } from "models.slint";
+
+// Public OpenFilm community feed, 2026-12-11. Source and author stay with
+// every catalogue row. WorkBuddy can replace this snapshot over the bridge.
+export global OpenFilmCatalogue {
+    out property <[CommunityFilm]> films: [
+        { owner: "user_3meq9op3", name: "film-mxhb0ak7", title: "船长介绍片", duration-sec: 20, license: "CC-BY-4.0", poster-url: "https://openfilm.dev/v1/community/films/user_3meq9op3/film-mxhb0ak7/poster", preview-url: "https://assets.openfilm.dev/films/user_3meq9op3/film-mxhb0ak7/v1/preview.mp4", bytes: 10865128 },
+        { owner: "riverisbuilding", name: "where-rain-begins", title: "where-rain-begins", duration-sec: 111.1, license: "CC-BY-4.0", poster-url: "https://openfilm.dev/v1/community/films/riverisbuilding/where-rain-begins/poster", preview-url: "https://assets.openfilm.dev/films/riverisbuilding/where-rain-begins/v3/preview.mp4", bytes: 23896936 },
+        { owner: "victor", name: "film-mxgydkvk", title: "健身感悟", duration-sec: 76.2, license: "CC-BY-4.0", poster-url: "https://openfilm.dev/v1/community/films/victor/film-mxgydkvk/poster", preview-url: "https://assets.openfilm.dev/films/victor/film-mxgydkvk/v1/preview.mp4", bytes: 438004919 },
+        { owner: "user_a3x6y33x", name: "2026-12-09", title: "2026-12-09-星系汇聚", duration-sec: 15, license: "CC-BY-4.0", poster-url: "https://openfilm.dev/v1/community/films/user_a3x6y33x/2026-12-09/poster", preview-url: "https://assets.openfilm.dev/films/user_a3x6y33x/2026-12-09/v1/preview.mp4", bytes: 29633314 },
+        { owner: "pic", name: "020", title: "020_无限", duration-sec: 64, license: "CC-BY-4.0", poster-url: "https://openfilm.dev/v1/community/films/pic/020/poster", preview-url: "https://assets.openfilm.dev/films/pic/020/v1/preview.mp4", bytes: 112015702 },
+        { owner: "nenov", name: "or", title: "黑白瓷，中国or日本？", duration-sec: 371.1, license: "CC-BY-4.0", poster-url: "https://openfilm.dev/v1/community/films/nenov/or/poster", preview-url: "https://assets.openfilm.dev/films/nenov/or/v1/preview.mp4", bytes: 366313479 },
+        { owner: "user_jiandan", name: "recipes-probe", title: "recipes-probe", duration-sec: 12, license: "CC-BY-4.0", poster-url: "https://openfilm.dev/v1/community/films/user_jiandan/recipes-probe/poster", preview-url: "https://assets.openfilm.dev/films/user_jiandan/recipes-probe/v1/preview.mp4", bytes: 566652 },
+        { owner: "user_c107c275", name: "film-mxeqw3c5", title: "像素风练习", duration-sec: 27, license: "CC-BY-4.0", poster-url: "https://openfilm.dev/v1/community/films/user_c107c275/film-mxeqw3c5/poster", preview-url: "https://assets.openfilm.dev/films/user_c107c275/film-mxeqw3c5/v1/preview.mp4", bytes: 34718235 },
+        { owner: "msqq", name: "film-mxcur5ks", title: "小镇的黎明", duration-sec: 8, license: "CC-BY-4.0", poster-url: "https://openfilm.dev/v1/community/films/msqq/film-mxcur5ks/poster", preview-url: "https://assets.openfilm.dev/films/msqq/film-mxcur5ks/v1/preview.mp4", bytes: 14373644 },
+        { owner: "pic", name: "017", title: "017_机械的韵律", duration-sec: 82, license: "CC-BY-4.0", poster-url: "https://openfilm.dev/v1/community/films/pic/017/poster", preview-url: "https://assets.openfilm.dev/films/pic/017/v1/preview.mp4", bytes: 208092904 },
+        { owner: "chance", name: "film-mx9z9l1h", title: "黎曼猜想", duration-sec: 154.5, license: "CC-BY-4.0", poster-url: "https://openfilm.dev/v1/community/films/chance/film-mx9z9l1h/poster", preview-url: "https://assets.openfilm.dev/films/chance/film-mx9z9l1h/v1/preview.mp4", bytes: 318053315 },
+        { owner: "user_5e3c8d4a", name: "film-mxa1o7u7", title: "阿里国际站营销广告", duration-sec: 102.4, license: "CC-BY-4.0", poster-url: "https://openfilm.dev/v1/community/films/user_5e3c8d4a/film-mxa1o7u7/poster", preview-url: "https://assets.openfilm.dev/films/user_5e3c8d4a/film-mxa1o7u7/v1/preview.mp4", bytes: 55289466 },
+        { owner: "user_0ba0bmqz", name: "helpy-media-music-video-demo", title: "HELPY Media - Music Video Demo", duration-sec: 96.5, license: "CC-BY-4.0", poster-url: "https://openfilm.dev/v1/community/films/user_0ba0bmqz/helpy-media-music-video-demo/poster", preview-url: "https://assets.openfilm.dev/films/user_0ba0bmqz/helpy-media-music-video-demo/v1/preview.mp4", bytes: 218909867 },
+        { owner: "recreation", name: "openai-the-intelligence-age", title: "复刻 OpenAI《The Intelligence Age》：点阵拉片", duration-sec: 60.1, license: "CC-BY-4.0", poster-url: "https://openfilm.dev/v1/community/films/recreation/openai-the-intelligence-age/poster", preview-url: "https://assets.openfilm.dev/films/recreation/openai-the-intelligence-age/v1/preview.mp4", bytes: 43570750 },
+        { owner: "msqq", name: "film-mx72tfub", title: "几何花园", duration-sec: 10, license: "CC-BY-4.0", poster-url: "https://openfilm.dev/v1/community/films/msqq/film-mx72tfub/poster", preview-url: "https://assets.openfilm.dev/films/msqq/film-mx72tfub/v1/preview.mp4", bytes: 1528452 },
+        { owner: "pic", name: "011", title: "011_为什么你总觉得隔壁那条队伍走得更快？", duration-sec: 87.6, license: "CC-BY-4.0", poster-url: "https://openfilm.dev/v1/community/films/pic/011/poster", preview-url: "https://assets.openfilm.dev/films/pic/011/v1/preview.mp4", bytes: 69383044 },
+        { owner: "openfilm", name: "one-prompt", title: "One Prompt", duration-sec: 90.9, license: "CC-BY-4.0", poster-url: "https://openfilm.dev/v1/community/films/openfilm/one-prompt/poster", preview-url: "https://assets.openfilm.dev/films/openfilm/one-prompt/v1/preview.mp4", bytes: 180113904 },
+        { owner: "openfilm", name: "openfilm-intro", title: "OpenFilm intro", duration-sec: 102.4, license: "CC-BY-4.0", poster-url: "https://openfilm.dev/v1/community/films/openfilm/openfilm-intro/poster", preview-url: "https://assets.openfilm.dev/films/openfilm/openfilm-intro/v1/preview.mp4", bytes: 438420997 },
+    ];
+
+    // The installer already ships these files and their licence.
+    out property <[SoundClip]> clips: [
+        { path: "assets/audio/community/kenney-interface-select-006.ogg", name: "Select 006 · Kenney", seconds: 1.943923, license: "CC0-1.0", source: "https://kenney.nl/assets/interface-sounds", author: "Kenney" },
+        { path: "assets/audio/community/kenney-interface-click-001.ogg", name: "Click 001 · Kenney", seconds: 0.100023, license: "CC0-1.0", source: "https://kenney.nl/assets/interface-sounds", author: "Kenney" },
+        { path: "assets/audio/community/kenney-interface-confirmation-001.ogg", name: "Confirmation 001 · Kenney", seconds: 0.289841, license: "CC0-1.0", source: "https://kenney.nl/assets/interface-sounds", author: "Kenney" },
+        { path: "assets/audio/community/kenney-interface-drop-001.ogg", name: "Drop 001 · Kenney", seconds: 0.109819, license: "CC0-1.0", source: "https://kenney.nl/assets/interface-sounds", author: "Kenney" },
+        { path: "assets/audio/community/kenney-interface-error-001.ogg", name: "Error 001 · Kenney", seconds: 0.164558, license: "CC0-1.0", source: "https://kenney.nl/assets/interface-sounds", author: "Kenney" },
+        { path: "assets/audio/community/kenney-interface-open-001.ogg", name: "Open 001 · Kenney", seconds: 0.147778, license: "CC0-1.0", source: "https://kenney.nl/assets/interface-sounds", author: "Kenney" },
+        { path: "assets/audio/community/kenney-interface-toggle-001.ogg", name: "Toggle 001 · Kenney", seconds: 0.13932, license: "CC0-1.0", source: "https://kenney.nl/assets/interface-sounds", author: "Kenney" },
+    ];
+}
