@@ -114,6 +114,10 @@ impl Filter {
 
     /// Whether a line from `target` at `level` is written.
     pub fn allows(&self, target: &str, level: log::Level) -> bool {
+        // ureq's verbose request prelude can include provider-specific API headers.
+        if within(target, "ureq") && level > log::Level::Warn {
+            return false;
+        }
         for (module, allowed) in &self.rules {
             if within(target, module) {
                 return level <= *allowed;

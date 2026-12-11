@@ -212,6 +212,51 @@ pub(super) fn apply(
             })
         }
 
+        Command::SetMediaOrganization {
+            media_id,
+            favorite,
+            tags,
+        } => {
+            let Some(item) = project.media.iter_mut().find(|item| item.id == media_id) else {
+                return Ok(Outcome::default());
+            };
+            let mut applied = false;
+            if let Some(favorite) = favorite
+                && item.is_favorite() != favorite
+            {
+                if favorite {
+                    item.extra.insert(
+                        MediaItem::FAVORITE_KEY.to_owned(),
+                        serde_json::Value::Bool(true),
+                    );
+                } else {
+                    item.extra.remove(MediaItem::FAVORITE_KEY);
+                }
+                applied = true;
+            }
+            if let Some(tags) = tags {
+                let mut unique = std::collections::HashSet::new();
+                let tags: Vec<_> = tags
+                    .iter()
+                    .map(|tag| tag.trim())
+                    .filter(|tag| !tag.is_empty() && unique.insert(tag.to_lowercase()))
+                    .collect();
+                if item.tags().ne(tags.iter().copied()) {
+                    if tags.is_empty() {
+                        item.extra.remove(MediaItem::TAGS_KEY);
+                    } else {
+                        item.extra
+                            .insert(MediaItem::TAGS_KEY.to_owned(), serde_json::json!(tags));
+                    }
+                    applied = true;
+                }
+            }
+            Ok(Outcome {
+                created_id: None,
+                applied,
+            })
+        }
+
         Command::SetMediaColorRange { media_id, range } => {
             let applied = project
                 .media

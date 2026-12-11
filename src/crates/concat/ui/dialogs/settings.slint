@@ -693,6 +693,8 @@ export component SettingsDialog inherits Sheet {
     callback check-updates();
     callback version-chosen(index: int);
     callback install-version();
+    /// Opens the project page in the desktop browser.
+    callback open-project-page();
     callback install-cancel();
     callback model-activated(id: string);
     callback model-download(id: string);
@@ -1558,6 +1560,13 @@ export component SettingsDialog inherits Sheet {
                             color: Theme.fg;
                             font-size: Theme.fs-lg;
                             font-weight: Theme.weight-title;
+                        }
+
+                        Button {
+                            label: "github.com/bobby663698/bobbycat";
+                            glyph: Glyph.arrow-up-right;
+                            ghost: true;
+                            clicked => { root.open-project-page(); }
                         }
 
                         Text {

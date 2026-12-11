@@ -630,6 +630,12 @@ pub(super) fn apply(
             matched.speed_curve = clip.speed_curve.clone();
             matched.detached_from = clip.detached_from.clone();
             matched.transition_in = clip.transition_in.clone();
+            let group = super::CLIP_GROUP_KEY;
+            if let Some(value) = clip.extra.get(group) {
+                matched.extra.insert(group.into(), value.clone());
+            } else {
+                matched.extra.remove(group);
+            }
             // A title's words and a shape's figure are what it is, and only
             // a clip of the same kind can wear them.
             if matched.text.is_some() != clip.text.is_some() {

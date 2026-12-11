@@ -103,6 +103,8 @@ export component Seat inherits Rectangle {
             selected-count: Editor.media-selected-count;
             importing: Editor.importing;
             filter: Editor.media-filter;
+            query: Editor.media-query;
+            sort: Editor.media-sort;
             jump-token: Editor.media-jump-token;
             captions: Editor.captions-sheet;
             caption-models: Editor.caption-models;
@@ -124,6 +126,7 @@ export component Seat inherits Rectangle {
             import-media => { Editor.import-media(); }
             filter-changed(filter) => { Editor.media-filter-changed(filter); }
             sort-changed(index) => { Editor.media-sort-changed(index); }
+            query-changed(query) => { Editor.media-query-changed(query); }
             floor-pressed => { Editor.blur(); }
             select(id, additive) => {
                 Editor.blur();
@@ -195,6 +198,8 @@ export component Seat inherits Rectangle {
             frame-rate: Editor.frame-rate;
             ratio-index: Editor.ratio-index;
             quality-index: Editor.quality-index;
+            preview-dimensions: Editor.preview-dimensions;
+            proxy-status: Editor.proxy-status;
             // A library file on the monitor has its transport: the readout,
             // the play button and the timecode run through the source.
             playhead: SourcePreview.open ? SourcePreview.time : Editor.playhead;

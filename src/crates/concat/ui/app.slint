@@ -59,9 +59,15 @@ import { ScriptsSheetData, ScriptsDialog } from "dialogs/scripts.slint";
 import { SceneChipData, ScenesSheetData, ScenesDialog } from "dialogs/scenes.slint";
 import { PluginData, PluginsSheetData, PluginsDialog } from "dialogs/plugins.slint";
 import { DuckingAction, DuckingData, DuckingRange, MusicDuckingDialog } from "workspace/music-ducking.slint";
+import { ClipAttributeData, ClipAttributeValues, ClipAttributesDialog } from "dialogs/clip-attributes.slint";
+import { ClipAudioReviewData, ClipAudioReviewDialog } from "dialogs/clip-audio-review.slint";
 import { TrackingData, TrackingDialog } from "dialogs/tracking.slint";
 import { SeriesDesignTemplates, SeriesDesignTemplatesData, SeriesDesignTemplateRow } from "dialogs/series-design-templates.slint";
 import { SeriesProjectTemplates, SeriesProjectTemplatesData, SeriesProjectTemplateRow, SeriesProjectSlotRow } from "dialogs/series-project-templates.slint";
+import { ProjectHistoryData, ProjectHistoryDialog } from "dialogs/project-history.slint";
+import { StorageData, StorageDialog } from "dialogs/storage.slint";
+import { MediaTagsDialog } from "dialogs/media-tags.slint";
+import { ClapAudioData, ClapAudioDialog } from "dialogs/clap-audio.slint";
 import { SeriesBrandKit, SeriesBrandKitData } from "dialogs/series-brand-kit.slint";
 import { AiData, AiDialog } from "dialogs/ai.slint";
 import { PauseData, PauseDialog } from "dialogs/pauses.slint";
@@ -94,6 +100,7 @@ import { TooltipLayer } from "primitives/tooltip.slint";
 import { FontSearch } from "inspector/font-picker.slint";
 import { CaptionStyles, CaptionWorkbench } from "dialogs/captions.slint";
 import { CaptionAssist, CaptionAssistToken } from "dialogs/caption-assist.slint";
+import { Editorial, EditorialData, EditorialDialog, EditorialMulticamAction, EditorialMulticamData, EditorialReviewAction, EditorialReviewRow, EditorialRow, EditorialRuleAction, EditorialRuleData, EditorialSuggestion, EditorialSuggestionAction, EditorialTab } from "dialogs/editorial.slint";
 import { Meters } from "timeline/vu-meter.slint";
 import { MotionPose, MotionTile, MotionTiles } from "inspector/motion-picker.slint";
 import { Workspace } from "workspace/workspace.slint";
@@ -153,6 +160,18 @@ export {
     CaptionWorkbench,
     CaptionAssist,
     CaptionAssistToken,
+    Editorial,
+    EditorialData,
+    EditorialRow,
+    EditorialReviewRow,
+    EditorialReviewAction,
+    EditorialMulticamAction,
+    EditorialMulticamData,
+    EditorialRuleAction,
+    EditorialRuleData,
+    EditorialTab,
+    EditorialSuggestion,
+    EditorialSuggestionAction,
     Meters,
     MotionPose,
     MotionTile,
@@ -271,8 +290,11 @@ export component App inherits Window {
         }
     }
     property <bool> sheet-open: root.series-project.open || root.series-design.open || root.series-kit.open || root.music-ducking.open || root.export.open || root.settings.open
-        || root.project-sheet.open || root.captions.open || root.speech.open
-        || root.start.composing || root.new-voice.open;
+        || root.project-sheet.open || root.project-history.open || root.storage.open || root.clap-audio.open || root.captions.open || root.speech.open || Editor.media-tags-id != ""
+        || root.start.composing || root.new-voice.open || root.clip-attributes.open
+        || root.clip-audio-review.open || Editorial.data.open;
+    out property <bool> keyboard-modal-open: root.clip-attributes.open || root.project-history.open
+        || Editor.media-tags-id != "" || Editorial.data.open || root.ai.open;
     property <bool> tracking-preview-open:
         !root.tracking.open && root.tracking.proposal && SourcePreview.open;
     property <bool> tracking-workflow-open: root.tracking.open || root.tracking-preview-open;
@@ -360,8 +382,9 @@ export component App inherits Window {
     /// A sheet is up. The strip keeps the window's buttons and its drag
     /// then, and nothing that acts on what the sheet covers.
     property <bool> sheet-up: root.start.composing || root.export.open || root.settings.open
-        || root.project-sheet.open || root.new-voice.open || root.relink.open
-        || root.confirm.open || root.pauses.open;
+        || root.project-sheet.open || root.project-history.open || root.storage.open || root.clap-audio.open || root.new-voice.open || root.relink.open || Editor.media-tags-id != ""
+        || root.confirm.open || root.pauses.open || root.clip-attributes.open
+        || root.clip-audio-review.open || Editorial.data.open;
     /// Which floating tool card is in front: "captions" or "speech". The
     /// one opened or grabbed last; Escape closes it first.
     property <string> front-tool: "captions";
@@ -465,6 +488,8 @@ export component App inherits Window {
     callback model-cancel(id: string);
     callback model-remove(id: string);
     callback model-open-link(id: string);
+    /// Opens the project page in the desktop browser.
+    callback open-project-page();
     callback model-choose-file(id: string);
 
     callback open-settings();
@@ -665,32 +690,32 @@ export component App inherits Window {
         // the key, the menu row's label and the dispatch all follow it.
         KeyBinding {
             keys: @keys(F10);
-            enabled: !root.tracking-workflow-open && !root.on-start && !root.macos && !root.phone;
+            enabled: !root.keyboard-modal-open && !root.tracking-workflow-open && !root.on-start && !root.macos && !root.phone;
             activated => { root.open-menu-from-keys(0); }
         }
 
         KeyBinding {
             keys: @keys(Alt + F);
-            enabled: !root.tracking-workflow-open && !root.on-start && !root.macos && !root.phone;
+            enabled: !root.keyboard-modal-open && !root.tracking-workflow-open && !root.on-start && !root.macos && !root.phone;
             activated => { root.open-menu-from-keys(0); }
         }
 
         KeyBinding {
             keys: @keys(Alt + E);
-            enabled: !root.tracking-workflow-open && !root.on-start && !root.macos && !root.phone;
+            enabled: !root.keyboard-modal-open && !root.tracking-workflow-open && !root.on-start && !root.macos && !root.phone;
             activated => { root.open-menu-from-keys(1); }
         }
 
         KeyBinding {
             keys: @keys(Alt + V);
-            enabled: !root.tracking-workflow-open && !root.on-start && !root.macos && !root.phone;
+            enabled: !root.keyboard-modal-open && !root.tracking-workflow-open && !root.on-start && !root.macos && !root.phone;
             activated => { root.open-menu-from-keys(2); }
         }
         // Open and leaving work from the launch screen too: it opens
         // projects, and it is a window.
         KeyBinding {
             keys: @keys(Control + O);
-            enabled: !root.tracking-workflow-open;
+            enabled: !root.keyboard-modal-open && !root.tracking-workflow-open;
             activated => { root.app-menu-selected("open"); }
         }
         // ⌘W closes the window on a Mac. Elsewhere Ctrl+W closes the
@@ -698,7 +723,7 @@ export component App inherits Window {
         // the system's, and arrives as the window's close request.
         KeyBinding {
             keys: @keys(Control + W);
-            enabled: !root.tracking-workflow-open && (root.macos || !root.on-start);
+            enabled: !root.keyboard-modal-open && !root.tracking-workflow-open && (root.macos || !root.on-start);
             activated => {
                 root.app-menu-selected(root.macos ? "close-window" : "close-project");
             }
@@ -706,7 +731,7 @@ export component App inherits Window {
 
         KeyBinding {
             keys: @keys(Control + Q);
-            enabled: !root.tracking-workflow-open && !root.macos;
+            enabled: !root.keyboard-modal-open && !root.tracking-workflow-open && !root.macos;
             activated => { root.app-menu-selected("close-window"); }
         }
         // Everything the keymap owns lands here only when nothing else
@@ -734,11 +759,24 @@ export component App inherits Window {
             // quit the app, a running export with it.
             if (event.text == Key.Escape || event.text == Key.Back) {
                 if (root.confirm.open) { root.confirm-dismissed(); return accept; }
+                if (root.clip-attributes.open) { root.clip-attributes-dismiss(); return accept; }
+                if (root.project-history.open) {
+                    if (!root.project-history.busy) { root.project-history-dismiss(); }
+                    return accept;
+                }
+                if (Editor.media-tags-id != "") { Editor.media-tags-dismiss(); return accept; }
+                if (root.ai.open) {
+                    if (root.ai.model-setup-open) { root.ai-model-setup(false); }
+                    else if (!root.ai.busy) { root.ai-dismissed(); }
+                    return accept;
+                }
+                if (root.clip-audio-review.open) { root.clip-audio-review-dismiss(); return accept; }
                 if (root.relink.open) { root.relink-dismiss(); return accept; }
                 if (root.new-voice.open) {
                     if (!root.new-voice.saving) { root.new-voice-closed(); }
                     return accept;
                 }
+                if (Editorial.data.open) { Editorial.closed(); return accept; }
                 if (root.project-sheet.open) { root.project-closed(); return accept; }
                 if (root.settings.open) { root.settings-closed(); return accept; }
                 if (root.export.open) {
@@ -784,6 +822,10 @@ export component App inherits Window {
                     return accept;
                 }
                 return reject;
+            }
+            if (root.keyboard-modal-open) {
+                if (event.text == Key.Tab || event.text == Key.Backtab) { return reject; }
+                return accept;
             }
             if (Editor.key-chord(event.text, event.modifiers.shift, event.modifiers.alt,
                     event.modifiers.control, event.modifiers.meta, root.on-start)) {
@@ -1054,6 +1096,18 @@ export component App inherits Window {
         dismiss-error => { root.start-dismiss-error(); }
     }
 
+    EditorialDialog {
+        inset-top: root.safe-area-insets.top;
+        inset-bottom: root.safe-area-insets.bottom;
+        inset-left: root.safe-area-insets.left;
+        inset-right: root.safe-area-insets.right;
+        x: 0;
+        y: root.sheets-top;
+        width: root.width;
+        height: root.height - root.sheets-top;
+        fill: root.sheets-fill;
+    }
+
     ExportDialog {
         inset-top: root.safe-area-insets.top;
         inset-bottom: root.safe-area-insets.bottom;
@@ -1106,6 +1160,7 @@ export component App inherits Window {
         system-facts: root.system-facts;
         system-report: root.system-report;
         on-start: root.on-start;
+        open-project-page => { root.open-project-page(); }
 
         // Focus hands itself back to the window's own scope, which is
         // where the keymap listens and what the bindings above live on.
@@ -1153,11 +1208,35 @@ export component App inherits Window {
     in property <TrackingData> tracking;
     in property <DuckingData> music-ducking;
     callback music-ducking-action(DuckingAction, int, string);
+    in property <ClipAttributeData> clip-attributes;
+    callback clip-attributes-confirm(ClipAttributeValues);
+    callback clip-attributes-dismiss();
+    in property <ClipAudioReviewData> clip-audio-review;
+    callback clip-audio-review-dismiss();
+    callback clip-audio-review-rescan();
+    callback clip-audio-review-locate(int);
     in property <SeriesDesignTemplatesData> series-design;
     in property <[SeriesDesignTemplateRow]> series-entries;
     in property <[string]> series-names;
     in property <int> series-index: -1;
     in property <SeriesBrandKitData> series-kit;
+    in property <ProjectHistoryData> project-history;
+    callback project-history-pick(index: int);
+    callback project-history-recover();
+    callback project-history-dismiss();
+    in property <ClapAudioData> clap-audio;
+    callback clap-audio-choose();
+    callback clap-audio-select(index: int);
+    callback clap-audio-param(row: int, value: string);
+    callback clap-audio-run(original: bool, adopt: bool);
+    callback clap-audio-bypass(bypassed: bool);
+    callback clap-audio-stop();
+    callback clap-audio-dismiss();
+    in property <StorageData> storage;
+    callback storage-folder(export: bool);
+    callback storage-refresh();
+    callback storage-clear();
+    callback storage-dismiss();
     in property <SeriesProjectTemplatesData> series-project;
     in property <[SeriesProjectTemplateRow]> series-project-entries;
     in property <[SeriesProjectSlotRow]> series-project-slots;
@@ -1195,6 +1274,8 @@ export component App inherits Window {
     property <int> ai-entry-focus-request: 0;
     callback ai-asked();
     callback ai-diagnose(bool);
+    callback ai-model-setup(bool);
+    callback ai-model-save(string, string, string, string, int);
     callback ai-adopted(index: int);
     callback ai-previewed(index: int);
     callback ai-discarded(index: int);
@@ -1336,6 +1417,8 @@ export component App inherits Window {
         prompt-edited(text) => { root.ai-prompt-edited(text); }
         asked => { root.ai-asked(); }
         diagnose(model) => { root.ai-diagnose(model); }
+        model-setup(open) => { root.ai-model-setup(open); }
+        model-save(base, model, key, key-env, protocol) => { root.ai-model-save(base, model, key, key-env, protocol); }
         recipe-picked(name) => { root.ai-recipe-picked(name); }
         adopted(index) => { root.ai-adopted(index); }
         previewed(index) => { root.ai-previewed(index); }
@@ -1383,6 +1466,40 @@ export component App inherits Window {
         restore-entry-focus => { keys.focus(); }
     }
 
+    ClapAudioDialog {
+        data: root.clap-audio;
+        choose => { root.clap-audio-choose(); }
+        select(index) => { root.clap-audio-select(index); }
+        parameter(row, value) => { root.clap-audio-param(row, value); }
+        run(original, adopt) => { root.clap-audio-run(original, adopt); }
+        bypass(bypassed) => { root.clap-audio-bypass(bypassed); }
+        stop => { root.clap-audio-stop(); }
+        dismiss => { root.clap-audio-dismiss(); }
+    }
+
+    MediaTagsDialog {
+        open: Editor.media-tags-id != "";
+        media-name: Editor.media-tags-label;
+        saved: Editor.media-tags-text;
+        save(text) => { Editor.media-tags-save(text); }
+        dismiss => { Editor.media-tags-dismiss(); }
+    }
+
+    StorageDialog {
+        data: root.storage;
+        folder(export) => { root.storage-folder(export); }
+        refresh => { root.storage-refresh(); }
+        clear => { root.storage-clear(); }
+        dismiss => { root.storage-dismiss(); }
+    }
+
+    ProjectHistoryDialog {
+        data: root.project-history;
+        pick(index) => { root.project-history-pick(index); }
+        recover => { root.project-history-recover(); }
+        dismiss => { root.project-history-dismiss(); }
+    }
+
     SeriesProjectTemplates {
         fill: root.sheets-fill;
         inset-top: root.safe-area-insets.top;
@@ -1422,6 +1539,19 @@ export component App inherits Window {
     MusicDuckingDialog {
         data: root.music-ducking;
         action(a, i, v) => { root.music-ducking-action(a, i, v); }
+    }
+
+    ClipAudioReviewDialog {
+        data: root.clip-audio-review;
+        dismissed => { root.clip-audio-review-dismiss(); }
+        rescanned => { root.clip-audio-review-rescan(); }
+        located(index) => { root.clip-audio-review-locate(index); }
+    }
+
+    ClipAttributesDialog {
+        data: root.clip-attributes;
+        confirm(values) => { root.clip-attributes-confirm(values); }
+        dismiss => { root.clip-attributes-dismiss(); }
     }
 
     TrackingDialog {

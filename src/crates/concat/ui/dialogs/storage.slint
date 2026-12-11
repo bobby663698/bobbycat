@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 BobbyCat contributors
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Glyph } from "../icons.slint";
+import { FocusButton, Modal } from "../primitives/modal.slint";
+
+export struct StorageData {
+    open: bool,
+    busy: bool,
+    can-clear: bool,
+    project: string,
+    cache: string,
+    proxy: string,
+    project-size: string,
+    export-space: string,
+    cache-size: string,
+    proxy-size: string,
+    clear-size: string,
+    default-project: string,
+    default-export: string,
+    status: string,
+    failed: bool,
+}
+
+component StorageRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> path;
+    in property <string> detail;
+    in property <bool> editable;
+    callback choose();
+
+    spacing: 10px;
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 2px;
+
+        Text {
+            text: root.detail == "" ? root.label : root.label + "  ·  " + root.detail;
+            color: Theme.fg;
+            font-size: Theme.fs;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.path;
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            font-family: Theme.font-technical;
+            wrap: char-wrap;
+        }
+    }
+    if root.editable: FocusButton {
+        label: I18n.t("storage.change");
+        glyph: Glyph.folder;
+        clicked => { root.choose(); }
+    }
+}
+
+export component StorageDialog inherits Modal {
+    in property <StorageData> data;
+    callback folder(export: bool);
+    callback refresh();
+    callback clear();
+    callback dismiss();
+
+    open: root.data.open;
+    title: I18n.t("storage.title");
+    surface-width: 590px;
+    dismissable: !root.data.busy;
+    closed => { root.dismiss(); }
+
+    changed open => { if (root.open) { close-button.take-focus(); } }
+    init => { if (root.open) { close-button.take-focus(); } }
+
+    FocusScope {
+        min-height: body.min-height;
+        preferred-height: body.preferred-height;
+        capture-key-pressed(event) => {
+            if (event.text == Key.Escape || event.text == Key.Back) {
+                if (!root.data.busy) { root.dismiss(); }
+                return accept;
+            }
+            return reject;
+        }
+
+        body := VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+            StorageRow { label: I18n.t("storage.project"); path: root.data.project; detail: root.data.project-size; }
+            StorageRow { label: I18n.t("storage.cache"); path: root.data.cache; detail: root.data.cache-size; }
+            StorageRow { label: I18n.t("storage.proxy"); path: root.data.proxy; detail: root.data.proxy-size; }
+            StorageRow {
+                label: I18n.t("storage.defaultProject");
+                path: root.data.default-project;
+                editable: !root.data.busy;
+                choose => { root.folder(false); }
+            }
+            StorageRow {
+                label: I18n.t("storage.defaultExport");
+                path: root.data.default-export;
+                detail: root.data.export-space;
+                editable: !root.data.busy;
+                choose => { root.folder(true); }
+            }
+
+            Text {
+                text: root.data.busy ? I18n.t("storage.working")
+                    : root.data.status != "" ? root.data.status
+                    : root.data.clear-size != "" ? I18n.t1("storage.rebuildable", root.data.clear-size)
+                    : "";
+                wrap: word-wrap;
+                color: root.data.failed ? Theme.danger : Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                visible: self.text != "";
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                FocusButton {
+                    label: I18n.t("storage.refresh");
+                    enabled: !root.data.busy;
+                    clicked => { root.refresh(); }
+                }
+                FocusButton {
+                    label: I18n.t("storage.clear");
+                    enabled: !root.data.busy && root.data.can-clear;
+                    clicked => { root.clear(); }
+                }
+                close-button := FocusButton {
+                    label: I18n.t("storage.close");
+                    enabled: !root.data.busy;
+                    clicked => { root.dismiss(); }
+                }
+            }
+        }
+    }
+}

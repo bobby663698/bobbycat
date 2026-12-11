@@ -1,0 +1,720 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { CheckBox, ListView } from "std-widgets.slint";
+import { I18n } from "../i18n.slint";
+import { Button, Modal } from "../primitives/modal.slint";
+import { Select } from "../primitives/select.slint";
+import { FocusRing } from "../primitives/focus-ring.slint";
+import { Theme } from "../theme/theme.slint";
+
+export struct EditorialRow {
+    id: string,
+    context: string,
+    time: string,
+    marker: bool,
+    chapter: bool,
+    exportable: bool,
+    color-index: int,
+    accent: color,
+}
+
+export enum EditorialSuggestionAction { preview, chapter, title, short }
+export enum EditorialTab { markers, suggestions, rules, review, multicam }
+export enum EditorialMulticamAction { create, angle-a, angle-b, correct, move-cut }
+
+export struct EditorialMulticamData {
+    ready: bool,
+    can-create: bool,
+    can-cut: bool,
+    can-move-cut: bool,
+    angle-a: string,
+    angle-b: string,
+    master: string,
+    shortcut-a: string,
+    shortcut-b: string,
+    sync-label: string,
+}
+
+export enum EditorialReviewAction { jump, preview-original, preview-fix, adopt }
+
+export struct EditorialReviewRow {
+    id: string,
+    label: string,
+    context: string,
+    suggestion: string,
+    range: string,
+    can-preview-fix: bool,
+    can-adopt: bool,
+}
+export enum EditorialRuleAction { pauses, preview-cut, apply-cut, gain, copy-style }
+
+export struct EditorialRuleData {
+    selection-summary: string,
+    can-pause: bool,
+    can-preview-cut: bool,
+    can-apply-cut: bool,
+    can-copy-style: bool,
+    sound-count: int,
+}
+
+export struct EditorialSuggestion {
+    id: string,
+    source: string,
+    title: string,
+    source-range: string,
+    highlight-range: string,
+    add-chapter: bool,
+    add-title: bool,
+}
+
+export struct EditorialData {
+    open: bool,
+    query: string,
+    new-marker-label: string,
+    rows: [EditorialRow],
+    tab: EditorialTab,
+    review-rows: [EditorialReviewRow],
+    multicam: EditorialMulticamData,
+    rules: EditorialRuleData,
+    caption-tracks: [string],
+    active-track: int,
+    suggestions: [EditorialSuggestion],
+}
+
+export global Editorial {
+    in property <EditorialData> data;
+    callback closed();
+    callback search(string);
+    callback save(string, string, int, bool);
+    callback remove(string);
+    callback jump(string, bool);
+    callback export-chapter(string);
+    callback tab-changed(EditorialTab);
+    callback rule-action(EditorialRuleAction, string);
+    callback review-action(string, EditorialReviewAction);
+    callback multicam-action(EditorialMulticamAction, bool, string);
+    callback pick-track(int);
+    callback suggestion-action(string, EditorialSuggestionAction);
+}
+
+component EditorialButton inherits Button {
+    out property <bool> keyboard-focused: keys.has-focus;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    public function take-focus() { keys.focus(); }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    FocusRing { active: keys.has-focus; }
+}
+
+component EditorialField inherits Rectangle {
+    in property <string> label;
+    in-out property <string> text <=> input.text;
+    callback edited(string);
+    callback accepted();
+    public function take-focus() { input.focus(); }
+
+    height: 30px;
+    horizontal-stretch: 1;
+    border-radius: Theme.r-sm;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.line;
+    background: Theme.field;
+
+    input := TextInput {
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        color: Theme.fg;
+        font-size: Theme.fs;
+        vertical-alignment: center;
+        single-line: true;
+        accessible-label: root.label;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(); }
+    }
+    if root.text == "": Text {
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        text: root.label;
+        color: Theme.fg-muted;
+        font-size: Theme.fs;
+        vertical-alignment: center;
+    }
+}
+
+component EditorialKeyboardLayout inherits FocusScope {
+    callback navigate(KeyEvent) -> EventResult;
+    min-height: body.min-height;
+    preferred-height: body.preferred-height;
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+    capture-key-pressed(event) => { root.navigate(event) }
+    key-pressed(event) => {
+        if (event.text == Key.Tab || event.text == Key.Backtab) { return reject; }
+        return accept;
+    }
+
+    body := VerticalLayout {
+        padding: 14px;
+        spacing: 8px;
+        @children
+    }
+}
+
+export component EditorialDialog inherits Modal {
+    open: Editorial.data.open;
+    title: I18n.t("editorial.title");
+    surface-width: 640px;
+    surface-height: 460px;
+    closed => { Editorial.closed(); }
+
+    property <bool> panel-open: Editorial.data.open;
+    property <string> editing-id;
+    property <int> draft-color;
+    property <bool> draft-chapter;
+    changed panel-open => {
+        if (root.panel-open) {
+            root.reset-editor();
+            query.text = Editorial.data.query;
+            if (Editorial.data.tab == EditorialTab.multicam) {
+                multicam-tab.take-focus();
+            } else if (Editorial.data.tab == EditorialTab.review) {
+                review-tab.take-focus();
+            } else if (Editorial.data.tab == EditorialTab.rules) {
+                rules-tab.take-focus();
+            } else if (Editorial.data.tab == EditorialTab.suggestions) {
+                suggestion-tab.take-focus();
+            } else {
+                query.take-focus();
+            }
+        }
+    }
+
+    function reset-editor() {
+        root.editing-id = "";
+        root.draft-color = 0;
+        root.draft-chapter = false;
+        marker-name.text = "";
+    }
+
+    function save-marker() {
+        if (marker-name.text != "") {
+            Editorial.save(root.editing-id, marker-name.text, root.draft-color, root.draft-chapter);
+            root.reset-editor();
+        }
+    }
+
+    EditorialKeyboardLayout {
+        navigate(event) => {
+            if (event.text == Key.Escape || event.text == Key.Back) {
+                Editorial.closed();
+                return accept;
+            }
+            if (event.text == Key.Tab || event.text == Key.Backtab) {
+                let backward = event.text == Key.Backtab || event.modifiers.shift;
+                if (backward && markers-tab.keyboard-focused) {
+                    root.reveal-item(close-button.absolute-position.y, close-button.height);
+                    close-button.take-focus();
+                    return accept;
+                }
+                if (!backward && close-button.keyboard-focused) {
+                    root.reveal-item(markers-tab.absolute-position.y, markers-tab.height);
+                    markers-tab.take-focus();
+                    return accept;
+                }
+            }
+            return reject;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            markers-tab := EditorialButton {
+                label: I18n.t("editorial.markerTab");
+                primary: Editorial.data.tab == EditorialTab.markers;
+                clicked => { Editorial.tab-changed(EditorialTab.markers); }
+            }
+            suggestion-tab := EditorialButton {
+                label: I18n.t("editorial.suggestionTab");
+                primary: Editorial.data.tab == EditorialTab.suggestions;
+                clicked => { Editorial.tab-changed(EditorialTab.suggestions); }
+            }
+            rules-tab := EditorialButton {
+                label: I18n.t("editorial.ruleTab");
+                primary: Editorial.data.tab == EditorialTab.rules;
+                clicked => { Editorial.tab-changed(EditorialTab.rules); }
+            }
+            review-tab := EditorialButton {
+                label: I18n.t("editorial.reviewTab");
+                primary: Editorial.data.tab == EditorialTab.review;
+                clicked => { Editorial.tab-changed(EditorialTab.review); }
+            }
+            multicam-tab := EditorialButton {
+                label: I18n.t("multicam.title");
+                primary: Editorial.data.tab == EditorialTab.multicam;
+                clicked => { Editorial.tab-changed(EditorialTab.multicam); }
+            }
+        }
+
+        if Editorial.data.tab == EditorialTab.multicam: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 10px;
+            Text {
+                text: I18n.t(Editorial.data.multicam.ready ? "multicam.editHint" : "multicam.selectHint");
+                color: Theme.fg-muted;
+                font-size: Theme.fs;
+                wrap: word-wrap;
+            }
+            if Editorial.data.multicam.can-create: VerticalLayout {
+                spacing: 6px;
+                swap := CheckBox {
+                    text: I18n.t("multicam.swap");
+                }
+                Text {
+                    text: I18n.t("multicam.labelA") + " · "
+                        + (swap.checked ? Editorial.data.multicam.angle-b : Editorial.data.multicam.angle-a);
+                    color: Theme.fg;
+                    font-size: Theme.fs;
+                    overflow: elide;
+                }
+                Text {
+                    text: I18n.t("multicam.labelB") + " · "
+                        + (swap.checked ? Editorial.data.multicam.angle-a : Editorial.data.multicam.angle-b);
+                    color: Theme.fg;
+                    font-size: Theme.fs;
+                    overflow: elide;
+                }
+                Text {
+                    text: I18n.t("multicam.master") + " · " + Editorial.data.multicam.master;
+                    color: Theme.fg;
+                    font-size: Theme.fs;
+                    overflow: elide;
+                }
+                EditorialButton {
+                    label: I18n.t("multicam.create");
+                    primary: true;
+                    clicked => { Editorial.multicam-action(EditorialMulticamAction.create, swap.checked, ""); }
+                }
+            }
+            if Editorial.data.multicam.ready: VerticalLayout {
+                spacing: 6px;
+                Text {
+                    text: I18n.t("multicam.labelA") + " · " + Editorial.data.multicam.angle-a;
+                    color: Theme.fg;
+                    font-size: Theme.fs;
+                    overflow: elide;
+                }
+                Text {
+                    text: I18n.t("multicam.labelB") + " · " + Editorial.data.multicam.angle-b;
+                    color: Theme.fg;
+                    font-size: Theme.fs;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    EditorialButton {
+                        label: I18n.t("multicam.cutA") + (Editorial.data.multicam.shortcut-a == ""
+                            ? "" : " · " + Editorial.data.multicam.shortcut-a);
+                        enabled: Editorial.data.multicam.can-cut;
+                        clicked => { Editorial.multicam-action(EditorialMulticamAction.angle-a, false, ""); }
+                    }
+                    EditorialButton {
+                        label: I18n.t("multicam.cutB") + (Editorial.data.multicam.shortcut-b == ""
+                            ? "" : " · " + Editorial.data.multicam.shortcut-b);
+                        enabled: Editorial.data.multicam.can-cut;
+                        clicked => { Editorial.multicam-action(EditorialMulticamAction.angle-b, false, ""); }
+                    }
+                }
+                EditorialButton {
+                    label: I18n.t("multicam.moveCut");
+                    enabled: Editorial.data.multicam.can-move-cut;
+                    clicked => { Editorial.multicam-action(EditorialMulticamAction.move-cut, false, ""); }
+                }
+                Text {
+                    text: Editorial.data.multicam.sync-label;
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs-sm;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    correction := EditorialField {
+                        label: I18n.t("multicam.offset");
+                        accepted => { if (self.text != "") {
+                            Editorial.multicam-action(EditorialMulticamAction.correct, false, self.text);
+                        } }
+                    }
+                    EditorialButton {
+                        label: I18n.t("multicam.correct");
+                        enabled: correction.text != "";
+                        clicked => { Editorial.multicam-action(EditorialMulticamAction.correct, false, correction.text); }
+                    }
+                }
+            }
+            Rectangle { vertical-stretch: 1; }
+        }
+
+        if Editorial.data.tab == EditorialTab.review: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 8px;
+
+            Text {
+                text: I18n.t(Editorial.data.review-rows.length == 0
+                    ? "editorial.reviewEmpty" : "editorial.reviewLocal");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                wrap: word-wrap;
+            }
+            ListView {
+                vertical-stretch: 1;
+                for finding in Editorial.data.review-rows: Rectangle {
+                    height: 112px;
+                    border-radius: Theme.r-sm;
+                    background: Theme.well;
+                    VerticalLayout {
+                        padding: 7px;
+                        spacing: 4px;
+                        Text {
+                            text: finding.label + " · " + finding.range;
+                            color: Theme.fg;
+                            font-size: Theme.fs;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: finding.context;
+                            color: Theme.fg-muted;
+                            font-size: Theme.fs-sm;
+                            overflow: elide;
+                            accessible-label: finding.context;
+                        }
+                        Text {
+                            text: finding.suggestion;
+                            color: Theme.fg-muted;
+                            font-size: Theme.fs-sm;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            alignment: end;
+                            spacing: 6px;
+                            EditorialButton {
+                                label: I18n.t("editorial.jump");
+                                clicked => { Editorial.review-action(finding.id, EditorialReviewAction.jump); }
+                            }
+                            EditorialButton {
+                                label: I18n.t("editorial.reviewPreview");
+                                clicked => { Editorial.review-action(finding.id, EditorialReviewAction.preview-original); }
+                            }
+                            if finding.can-preview-fix: EditorialButton {
+                                label: I18n.t("editorial.reviewFix");
+                                clicked => { Editorial.review-action(finding.id, EditorialReviewAction.preview-fix); }
+                            }
+                            if finding.can-adopt: EditorialButton {
+                                label: I18n.t("editorial.reviewAdopt");
+                                primary: true;
+                                clicked => { Editorial.review-action(finding.id, EditorialReviewAction.adopt); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if Editorial.data.tab == EditorialTab.rules: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 11px;
+            Text {
+                text: Editorial.data.rules.selection-summary;
+                color: Theme.fg;
+                font-size: Theme.fs;
+                wrap: word-wrap;
+            }
+            EditorialButton {
+                label: I18n.t("editorial.rulePauses");
+                enabled: Editorial.data.rules.can-pause;
+                clicked => { Editorial.rule-action(EditorialRuleAction.pauses, ""); }
+            }
+            VerticalLayout {
+                spacing: 5px;
+                Text {
+                    text: I18n.t("editorial.ruleCutHint");
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs-sm;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    EditorialButton {
+                        label: I18n.t("editorial.rulePreviewCut");
+                        enabled: Editorial.data.rules.can-preview-cut;
+                        clicked => { Editorial.rule-action(EditorialRuleAction.preview-cut, ""); }
+                    }
+                    EditorialButton {
+                        label: I18n.t("editorial.ruleApplyCut");
+                        enabled: Editorial.data.rules.can-apply-cut;
+                        primary: Editorial.data.rules.can-apply-cut;
+                        clicked => { Editorial.rule-action(EditorialRuleAction.apply-cut, ""); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                gain := EditorialField {
+                    label: I18n.t("editorial.ruleVolume");
+                    accepted => { if (Editorial.data.rules.sound-count > 0) {
+                        Editorial.rule-action(EditorialRuleAction.gain, self.text);
+                    } }
+                }
+                EditorialButton {
+                    label: I18n.t("editorial.ruleApplyVolume");
+                    enabled: Editorial.data.rules.sound-count > 0 && gain.text != "";
+                    clicked => { Editorial.rule-action(EditorialRuleAction.gain, gain.text); }
+                }
+            }
+            EditorialButton {
+                label: I18n.t("editorial.ruleStyle");
+                enabled: Editorial.data.rules.can-copy-style;
+                clicked => { Editorial.rule-action(EditorialRuleAction.copy-style, ""); }
+            }
+            Rectangle { vertical-stretch: 1; }
+        }
+
+        if Editorial.data.tab == EditorialTab.suggestions: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: I18n.t("editorial.captionTrack");
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs-sm;
+                    vertical-alignment: center;
+                }
+                Select {
+                    options: Editorial.data.caption-tracks;
+                    current: Editorial.data.active-track;
+                    placeholder: I18n.t("editorial.noCaptionTracks");
+                    enabled: Editorial.data.caption-tracks.length > 0;
+                    changed(index) => { Editorial.pick-track(index); }
+                }
+            }
+            Text {
+                text: I18n.t(Editorial.data.suggestions.length == 0
+                    ? "editorial.noSuggestions" : "editorial.localSuggestions");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                wrap: word-wrap;
+            }
+            ListView {
+                vertical-stretch: 1;
+                for draft in Editorial.data.suggestions: Rectangle {
+                    height: 113px;
+                    border-radius: Theme.r-sm;
+                    background: Theme.well;
+                    VerticalLayout {
+                        padding: 7px;
+                        spacing: 3px;
+                        Text {
+                            text: draft.title;
+                            color: Theme.fg;
+                            font-size: Theme.fs;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: draft.source;
+                            color: Theme.fg-muted;
+                            font-size: Theme.fs-sm;
+                            overflow: elide;
+                            accessible-label: draft.source;
+                        }
+                        Text {
+                            text: draft.source-range + "  ·  " + draft.highlight-range;
+                            color: Theme.fg-muted;
+                            font-size: Theme.fs-sm;
+                            overflow: elide;
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 6px;
+                            EditorialButton {
+                                label: I18n.t("editorial.previewSource");
+                                clicked => { Editorial.suggestion-action(draft.id, EditorialSuggestionAction.preview); }
+                            }
+                            EditorialButton {
+                                label: I18n.t("editorial.addChapter");
+                                enabled: draft.add-chapter;
+                                clicked => { Editorial.suggestion-action(draft.id, EditorialSuggestionAction.chapter); }
+                            }
+                            EditorialButton {
+                                label: I18n.t("editorial.addTitle");
+                                enabled: draft.add-title;
+                                clicked => { Editorial.suggestion-action(draft.id, EditorialSuggestionAction.title); }
+                            }
+                            EditorialButton {
+                                label: I18n.t("editorial.saveShort");
+                                clicked => { Editorial.suggestion-action(draft.id, EditorialSuggestionAction.short); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        marker-panel := VerticalLayout {
+            visible: Editorial.data.tab == EditorialTab.markers;
+            vertical-stretch: 1;
+            spacing: 8px;
+
+            query := EditorialField {
+                label: I18n.t("editorial.searchHint");
+                edited(text) => { Editorial.search(text); }
+            }
+
+            if Editorial.data.rows.length == 0: Text {
+                text: query.text == "" ? I18n.t("editorial.noMarkers") : I18n.t("editorial.noResults");
+                color: Theme.fg-muted;
+                font-size: Theme.fs;
+                wrap: word-wrap;
+            }
+
+            ListView {
+                vertical-stretch: 1;
+                for row in Editorial.data.rows: Rectangle {
+                    height: 48px;
+                    border-radius: Theme.r-sm;
+                    background: Theme.well;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 6px;
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            if row.marker: Rectangle {
+                                width: 8px;
+                                height: 8px;
+                                border-radius: 4px;
+                                background: row.color-index == 0 ? Theme.accent : row.accent;
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 3px;
+                            Text {
+                                text: row.context;
+                                color: Theme.fg;
+                                font-size: Theme.fs;
+                                overflow: elide;
+                                accessible-label: row.context;
+                            }
+                            Text {
+                                text: row.time + " · " + I18n.t(row.chapter ? "editorial.chapter"
+                                    : row.marker ? "editorial.marker" : "editorial.caption");
+                                color: Theme.fg-muted;
+                                font-size: Theme.fs-sm;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            EditorialButton {
+                                label: I18n.t("editorial.jump");
+                                clicked => { Editorial.jump(row.id, row.marker); }
+                            }
+                        }
+                        if row.marker: VerticalLayout {
+                            alignment: center;
+                            EditorialButton {
+                                label: I18n.t("editorial.edit");
+                                clicked => {
+                                    root.editing-id = row.id;
+                                    marker-name.text = row.context;
+                                    root.draft-color = row.color-index;
+                                    root.draft-chapter = row.chapter;
+                                    marker-name.take-focus();
+                                }
+                            }
+                        }
+                        if row.exportable: VerticalLayout {
+                            alignment: center;
+                            EditorialButton {
+                                label: I18n.t("editorial.export");
+                                clicked => { Editorial.export-chapter(row.id); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text {
+                text: root.editing-id == ""
+                    ? Editorial.data.new-marker-label
+                    : I18n.t("editorial.editMarker");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+            }
+            marker-name := EditorialField {
+                label: I18n.t("editorial.name");
+                accepted => { root.save-marker(); }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: I18n.t("editorial.color");
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs-sm;
+                    vertical-alignment: center;
+                }
+                Select {
+                    options: [
+                        I18n.t("editorial.defaultColor"), I18n.t("editorial.red"),
+                        I18n.t("editorial.orange"), I18n.t("editorial.green"),
+                        I18n.t("editorial.blue"), I18n.t("editorial.purple"),
+                    ];
+                    current: root.draft-color;
+                    changed(index) => { root.draft-color = index; }
+                }
+                CheckBox {
+                    text: I18n.t("editorial.startChapter");
+                    checked: root.draft-chapter;
+                    toggled => { root.draft-chapter = self.checked; }
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                if root.editing-id != "": EditorialButton {
+                    label: I18n.t("editorial.remove");
+                    danger: true;
+                    clicked => { Editorial.remove(root.editing-id); root.reset-editor(); }
+                }
+                if root.editing-id != "": EditorialButton {
+                    label: I18n.t("common.cancel");
+                    clicked => { root.reset-editor(); }
+                }
+                EditorialButton {
+                    label: I18n.t(root.editing-id == "" ? "editorial.add" : "editorial.save");
+                    primary: true;
+                    enabled: marker-name.text != "";
+                    clicked => { root.save-marker(); }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            close-button := EditorialButton {
+                label: I18n.t("common.close");
+                clicked => { Editorial.closed(); }
+            }
+        }
+    }
+}

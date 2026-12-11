@@ -52,9 +52,15 @@ mod masks;
 use masking::{MaskFrame, MaskGrip};
 mod bin;
 mod chains;
+mod clip_attributes;
+mod clip_audio_review;
+mod clap_audio;
 #[cfg(test)]
 mod copy_tests;
+mod design_logo;
 mod edit;
+mod editorial;
+mod editorial_rules;
 mod gestures;
 mod inspector;
 mod keyboard;
@@ -63,18 +69,20 @@ mod menus;
 #[cfg(test)]
 mod merge_words_tests;
 mod monitor;
+mod music_ducking;
+mod multicam;
 mod placing;
 mod project_files;
-mod publish;
-mod speech;
-mod series_design;
+mod project_history;
+mod storage;
 mod project_templates;
-mod design_logo;
-mod music_ducking;
+mod publish;
+mod series_design;
+mod speech;
 pub(crate) use music_ducking::MusicDucking;
+mod safe_area;
 #[cfg(test)]
 mod speed_curve_tests;
-mod safe_area;
 mod stage;
 mod text;
 mod toast;
@@ -1071,7 +1079,7 @@ pub struct Studio {
     art_stamp: Option<(u64, bool, usize, bool)>,
     /// Media whose proxy has been seen to, this project: `proxy::ensure`
     /// costs two stats of the file, and once is enough.
-    proxied: HashSet<String>,
+    proxied: HashMap<String, concat_host::proxy::Status>,
     window_pending: HashSet<String>,
     /// Envelopes, keyed by the things they are computed from. A move
     /// changes none of them, and a publish happens on every frame of one.
@@ -1097,11 +1105,14 @@ pub struct Studio {
     hover_hush: slint::Timer,
     /// One clip, held for Paste.
     pub clipboard: Vec<Held>,
+    clip_attributes: clip_attributes::ClipAttributes,
+    clip_audio_review: clip_audio_review::ClipAudioReview,
     /// The monitor: its frame, and the requests for the next.
     pub monitor: crate::panes::monitor::MonitorPane,
 
     // ── the sheets and menus ──
     pub export: crate::panes::export::ExportPane,
+    editorial: editorial::EditorialPane,
     pub settings: crate::panes::settings::SettingsPane,
     pub relink: crate::panes::relink::RelinkPane,
     /// The tracking sheet: a frame of the selected clip, the box drawn on
@@ -1109,6 +1120,9 @@ pub struct Studio {
     pub track: crate::panes::tracking::TrackingPane,
     pub series_design: series_design::SeriesDesign,
     pub(crate) project_templates: project_templates::ProjectTemplates,
+    pub(crate) project_history: project_history::ProjectHistoryPane,
+    pub(crate) storage: storage::StoragePane,
+    pub(crate) clap_audio: clap_audio::ClapAudioPane,
     pub(crate) music_ducking: MusicDucking,
     pub ai: crate::panes::ai::AiPane,
     pub pauses: crate::panes::pauses::PausePane,
@@ -1630,19 +1644,22 @@ fn shelves(
             group: group as i32,
             description: description.into(),
             favourite: starred,
+            unavailable: false,
             art,
         });
     }
     #[cfg(any(unix, windows))]
     if kind == SHELF_KINDS[1] {
         let group = groups.len() as i32;
-        for stem in ["invert0r", "contrast0r", "brightness"] {
-            let Ok((name, _)) = concat_export::native_frei0r_info(stem) else {
-                continue;
-            };
-            if groups.len() == group as usize {
-                groups.push("Frei0r".to_owned());
-            }
+        groups.push("Frei0r".to_owned());
+        for (stem, fallback) in [
+            ("invert0r", "effects.frei0rInvert"),
+            ("contrast0r", "effects.frei0rContrast"),
+            ("brightness", "effects.frei0rBrightness"),
+        ] {
+            let info = concat_export::native_frei0r_info(stem);
+            let unavailable = info.is_err();
+            let name = info.map(|(name, _)| name).unwrap_or_else(|_| t(fallback));
             let id = format!("frei0r.{stem}");
             let starred = favourites.contains(&id);
             let shown = if view.favourites {
@@ -1661,6 +1678,7 @@ fn shelves(
                     category: "Frei0r".into(),
                     group,
                     favourite: starred,
+                    unavailable,
                     ..Default::default()
                 });
             }
@@ -1991,6 +2009,9 @@ fn command_kind(command: &Command) -> &'static str {
         Command::InsertDesignClips { .. } => "Insert design clips",
         Command::SetMediaPlaceholder { .. } => "Set media as a template slot",
         Command::SetMediaMissing { .. } => "Mark media offline",
+        Command::SetMediaOrganization { .. } => "Edit media labels",
+        Command::RenderClipClap { .. } => "Apply CLAP audio",
+        Command::BypassClipClap { .. } => "Bypass CLAP audio",
         Command::FillSlot { .. } => "Fill template slot",
         Command::Batch { .. } => "Several edits",
         Command::AddClip { .. }
@@ -2000,6 +2021,7 @@ fn command_kind(command: &Command) -> &'static str {
         Command::AddShapeClip { .. } => "Add shape",
         Command::AddLayerClip { sound: true, .. } => "Add audio effect layer",
         Command::AddLayerClip { .. } => "Add effect layer",
+        Command::AddTrackedBlur { .. } => "Add tracked blur",
         Command::AddTransitionClip { .. } => "Add transition",
         Command::SetClipSpeedCurve { curve: Some(_), .. } => "Speed ramp",
         Command::SetClipSpeedCurve { .. } => "Remove speed ramp",
@@ -2027,6 +2049,8 @@ fn command_kind(command: &Command) -> &'static str {
         Command::MoveClips { .. } => "Move",
         Command::TrimClip { .. } => "Trim",
         Command::SplitClips { .. } => "Split",
+        Command::SetClipGroup { grouped: true, .. } => "Group clips",
+        Command::SetClipGroup { .. } => "Ungroup clips",
         Command::ReplaceClipMedia { .. } => "Replace clip's file",
         Command::SetClipEnhanced { on: true, .. } => "Enhance on",
         Command::SetClipEnhanced { .. } => "Enhance off",
@@ -2089,7 +2113,12 @@ fn command_kind(command: &Command) -> &'static str {
                 "Move timeline to scene"
             }
         }
-        Command::AddBookmark { .. } => "Add bookmark",
+        Command::AddBookmark { .. } | Command::CreateBookmark { .. } => "Add bookmark",
+        Command::SetBookmarkDetails { .. } => "Edit bookmark",
+        Command::CreateMulticam { .. } => "Create multicam edit",
+        Command::CutMulticam { .. } => "Cut to camera",
+        Command::MoveMulticamCut { .. } => "Move camera cut",
+        Command::CorrectMulticamB { .. } => "Correct camera sync",
         Command::RemoveBookmark { .. } => "Remove bookmark",
         Command::RenameBookmark { .. } => "Rename bookmark",
         Command::AddFont { .. } => "Add font",
@@ -3176,6 +3205,10 @@ impl Studio {
         if let Some(location) = prefs.project_location() {
             start.location = location.to_owned();
         }
+        let mut export = crate::panes::export::ExportPane::default();
+        if let Some(location) = prefs.export_location() {
+            export.folder = location.to_owned();
+        }
         // The remembered log level, unless this run's environment named
         // one: CONCAT_LOG is the louder ask.
         if concat_host::logs::environment_level().is_none()
@@ -3208,7 +3241,7 @@ impl Studio {
             art_pending: HashSet::new(),
             art_failed: HashSet::new(),
             art_stamp: None,
-            proxied: HashSet::new(),
+            proxied: HashMap::new(),
             window_pending: HashSet::new(),
             waves: RefCell::new(HashMap::new()),
             lanes: crate::panes::timeline::TimelinePane::default(),
@@ -3222,13 +3255,19 @@ impl Studio {
             hover: None,
             hover_hush: slint::Timer::default(),
             clipboard: Vec::new(),
+            clip_attributes: clip_attributes::ClipAttributes::default(),
+            clip_audio_review: clip_audio_review::ClipAudioReview::default(),
             monitor: crate::panes::monitor::MonitorPane::default(),
-            export: Default::default(),
+            export,
+            editorial: Default::default(),
             settings: crate::panes::settings::SettingsPane::default(),
             relink: crate::panes::relink::RelinkPane::default(),
             track: crate::panes::tracking::TrackingPane::default(),
             series_design: series_design::SeriesDesign::default(),
             project_templates: Default::default(),
+            project_history: Default::default(),
+            storage: Default::default(),
+            clap_audio: Default::default(),
             music_ducking: MusicDucking::default(),
             ai: crate::panes::ai::AiPane::default(),
             pauses: crate::panes::pauses::PausePane::default(),

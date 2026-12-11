@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { CheckBox } from "std-widgets.slint";
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { FocusButton, Modal } from "../primitives/modal.slint";
+import { Select } from "../primitives/select.slint";
+
+export struct ClipAttributeData {
+    open: bool,
+    pasting: bool,
+    visual: bool,
+    sound: bool,
+    transition: bool,
+    source-visual: bool,
+    source-sound: bool,
+    count: int,
+    error: string,
+    filters: [string],
+    transitions: [string],
+}
+
+export struct ClipAttributeValues {
+    x: string,
+    y: string,
+    scale: string,
+    volume: string,
+    fade-in: string,
+    fade-out: string,
+    filter: int,
+    transition: int,
+    colour: bool,
+    position: bool,
+    keys: bool,
+    sound-effects: bool,
+}
+
+component AttributeButton inherits FocusScope {
+    in property <string> label;
+    in property <bool> primary;
+    in property <bool> wrap-forward;
+    in property <bool> wrap-back;
+    callback clicked();
+    callback wrapped(backward: bool);
+
+    min-width: action.min-width;
+    min-height: action.min-height;
+    max-height: action.max-height;
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+    public function take-focus() { action.take-focus(); }
+
+    capture-key-pressed(event) => {
+        if (!event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta) {
+            if (root.wrap-forward && event.text == Key.Tab && !event.modifiers.shift) {
+                root.wrapped(false);
+                return accept;
+            }
+            if (root.wrap-back && (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift))) {
+                root.wrapped(true);
+                return accept;
+            }
+        }
+        return reject;
+    }
+
+    action := FocusButton {
+        label: root.label;
+        primary: root.primary;
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+component AttributeField inherits VerticalLayout {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in-out property <string> text <=> input.text;
+    out property <bool> keyboard-focused: input.has-focus;
+    public function take-focus() { input.focus(); }
+    spacing: 4px;
+    Text { text: root.label; color: Theme.fg-muted; font-size: Theme.fs-sm; }
+    Rectangle {
+        height: 28px;
+        border-radius: Theme.r-sm;
+        border-width: 1px;
+        border-color: input.has-focus ? Theme.accent : Theme.line;
+        background: Theme.field;
+        input := TextInput {
+            x: 6px;
+            width: parent.width - 12px;
+            height: parent.height;
+            text: "";
+            color: Theme.fg;
+            font-size: Theme.fs;
+            vertical-alignment: center;
+            single-line: true;
+            enabled: root.enabled;
+            accessible-label: root.label;
+        }
+    }
+}
+
+export component ClipAttributesDialog inherits Modal {
+    in property <ClipAttributeData> data;
+    callback confirm(ClipAttributeValues);
+    callback dismiss();
+    open: root.data.open;
+    title: root.data.pasting ? I18n.t("clipAttributes.paste") : I18n.t("clipAttributes.batch");
+    surface-width: 480px;
+    closed => { root.dismiss(); }
+
+    property <string> draft-x;
+    property <string> draft-y;
+    property <string> draft-scale;
+    property <string> draft-volume;
+    property <string> draft-in;
+    property <string> draft-out;
+    property <int> draft-filter;
+    property <int> draft-transition;
+    property <bool> copy-colour;
+    property <bool> copy-position;
+    property <bool> copy-keys;
+    property <bool> copy-sound;
+    property <bool> dialog-open: root.data.open;
+    property <int> return-to-first-request;
+    property <bool> paste-visual: root.data.visual && root.data.source-visual;
+    property <bool> paste-sound: root.data.sound && root.data.source-sound;
+
+    function focus-first() {
+        if (root.data.pasting && !root.paste-visual && !root.paste-sound) { cancel.take-focus(); }
+        else { root.return-to-first-request += 1; }
+    }
+
+    function focus-last() {
+        if (apply.enabled) { apply.take-focus(); }
+        else { cancel.take-focus(); }
+    }
+
+    pure function backwards(event: KeyEvent) -> bool {
+        return !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta
+            && (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift));
+    }
+
+    changed dialog-open => {
+        if (root.dialog-open) {
+            root.draft-x = ""; root.draft-y = ""; root.draft-scale = "";
+            root.draft-volume = ""; root.draft-in = ""; root.draft-out = "";
+            root.draft-filter = 0; root.draft-transition = 0;
+            root.copy-colour = false; root.copy-position = false;
+            root.copy-keys = false; root.copy-sound = false;
+            cancel.take-focus();
+        }
+    }
+
+    init => { if (root.dialog-open) { cancel.take-focus(); } }
+
+    FocusScope {
+        min-height: body.min-height;
+        preferred-height: body.preferred-height;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        capture-key-pressed(event) => {
+            if (event.text == Key.Escape || event.text == Key.Back) {
+                root.dismiss();
+                return accept;
+            }
+            return reject;
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Tab || event.text == Key.Backtab) { return reject; }
+            return accept;
+        }
+
+        body := VerticalLayout {
+            padding: 14px;
+            spacing: 8px;
+
+            Text {
+                text: I18n.t1("clipAttributes.targets", "\{root.data.count}");
+                color: Theme.fg;
+                font-size: Theme.fs;
+            }
+
+            if !root.data.pasting: FocusScope {
+                min-height: batch.min-height;
+                preferred-height: batch.preferred-height;
+                focus-on-click: false;
+                focus-on-tab-navigation: false;
+                property <int> first-request: root.return-to-first-request;
+                changed first-request => {
+                    if (root.data.visual) { x-field.take-focus(); }
+                    else if (root.data.sound) { volume-field.take-focus(); }
+                    else { fade-field.take-focus(); }
+                }
+                capture-key-pressed(event) => {
+                    if (root.backwards(event) && (root.data.visual ? x-field.keyboard-focused
+                        : root.data.sound ? volume-field.keyboard-focused : fade-field.keyboard-focused)) {
+                        root.focus-last();
+                        return accept;
+                    }
+                    return reject;
+                }
+                batch := VerticalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: I18n.t("clipAttributes.batchHint");
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-sm;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        x-field := AttributeField { label: I18n.t("clipAttributes.x"); enabled: root.data.visual; text <=> root.draft-x; }
+                        AttributeField { label: I18n.t("clipAttributes.y"); enabled: root.data.visual; text <=> root.draft-y; }
+                        AttributeField { label: I18n.t("clipAttributes.scale"); enabled: root.data.visual; text <=> root.draft-scale; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        volume-field := AttributeField { label: I18n.t("clipAttributes.volume"); enabled: root.data.sound; text <=> root.draft-volume; }
+                        fade-field := AttributeField { label: I18n.t("clipAttributes.fadeIn"); text <=> root.draft-in; }
+                        AttributeField { label: I18n.t("clipAttributes.fadeOut"); text <=> root.draft-out; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text { text: I18n.t("clipAttributes.filter"); color: Theme.fg-muted; font-size: Theme.fs-sm; }
+                            Select { enabled: root.data.visual; options: root.data.filters; current <=> root.draft-filter; }
+                        }
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text { text: I18n.t("clipAttributes.transition"); color: Theme.fg-muted; font-size: Theme.fs-sm; }
+                            Select { enabled: root.data.transition; options: root.data.transitions; current <=> root.draft-transition; }
+                        }
+                    }
+                }
+            }
+            if root.data.pasting: FocusScope {
+                min-height: paste.min-height;
+                preferred-height: paste.preferred-height;
+                focus-on-click: false;
+                focus-on-tab-navigation: false;
+                property <int> first-request: root.return-to-first-request;
+                changed first-request => {
+                    if (root.paste-visual) { colour.focus(); }
+                    else if (root.paste-sound) { keys.focus(); }
+                }
+                capture-key-pressed(event) => {
+                    if (root.backwards(event) && (root.paste-visual ? colour.has-focus : keys.has-focus)) {
+                        root.focus-last();
+                        return accept;
+                    }
+                    return reject;
+                }
+                paste := VerticalLayout {
+                    spacing: 8px;
+                    colour := CheckBox {
+                        text: I18n.t("clipAttributes.colour");
+                        enabled: root.data.visual && root.data.source-visual;
+                        checked <=> root.copy-colour;
+                    }
+                    CheckBox {
+                        text: I18n.t("clipAttributes.position");
+                        enabled: root.data.visual && root.data.source-visual;
+                        checked <=> root.copy-position;
+                    }
+                    keys := CheckBox {
+                        text: I18n.t("clipAttributes.keys");
+                        enabled: (root.data.visual && root.data.source-visual) || (root.data.sound && root.data.source-sound);
+                        checked <=> root.copy-keys;
+                    }
+                    CheckBox {
+                        text: I18n.t("clipAttributes.sound");
+                        enabled: root.data.sound && root.data.source-sound;
+                        checked <=> root.copy-sound;
+                    }
+                }
+            }
+
+            if root.data.error != "": Text {
+                text: root.data.error;
+                color: Theme.fg;
+                font-size: Theme.fs-sm;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                cancel := AttributeButton {
+                    label: I18n.t("common.cancel");
+                    wrap-forward: !apply.enabled;
+                    wrap-back: root.data.pasting && !root.paste-visual && !root.paste-sound;
+                    wrapped(backward) => {
+                        if (backward) { root.focus-last(); }
+                        else { root.focus-first(); }
+                    }
+                    clicked => { root.dismiss(); }
+                }
+                apply := AttributeButton {
+                    label: I18n.t("common.apply");
+                    primary: true;
+                    wrap-forward: true;
+                    wrapped(_backward) => { root.focus-first(); }
+                    enabled: root.data.pasting
+                        ? root.copy-colour || root.copy-position || root.copy-keys || root.copy-sound
+                        : root.draft-x != "" || root.draft-y != "" || root.draft-scale != ""
+                            || root.draft-volume != "" || root.draft-in != "" || root.draft-out != ""
+                            || root.draft-filter > 0 || root.draft-transition > 0;
+                    clicked => {
+                        root.confirm({
+                            x: root.draft-x, y: root.draft-y, scale: root.draft-scale,
+                            volume: root.draft-volume, fade-in: root.draft-in, fade-out: root.draft-out,
+                            filter: root.draft-filter, transition: root.draft-transition,
+                            colour: root.copy-colour, position: root.copy-position,
+                            keys: root.copy-keys, sound-effects: root.copy-sound,
+                        });
+                    }
+                }
+            }
+        }
+    }
+}

@@ -125,6 +125,7 @@ fn sentence_project() -> Project {
         id: "bm1".into(),
         at: 9.0,
         label: "After cuts".into(),
+        ..Bookmark::default()
     });
     project
 }

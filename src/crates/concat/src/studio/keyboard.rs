@@ -48,6 +48,8 @@ impl Studio {
             }
             // ⇧⌫, from the key table; plain ⌫ comes in as its own callback.
             "ripple-delete" => self.ripple_delete_selected(),
+            "camera-a" => self.multicam_cut(0),
+            "camera-b" => self.multicam_cut(1),
             // Copy takes the whole selection; see `copy_clips`.
             "copy" => self.copy_clips(None),
             "duplicate" | "mute" => {
@@ -160,6 +162,11 @@ impl Studio {
             "duplicate" => self.duplicate_selected(),
             // Pasted after the clip that was right-clicked, on its lane.
             "paste" => self.paste_clips(Some(id)),
+            "group-clips" => self.set_clip_group(id, true),
+            "ungroup-clips" => self.set_clip_group(id, false),
+            "select-clip-group" => self.select_clip_group(id),
+            "batch-clip-attributes" => self.open_clip_attributes(id, false),
+            "paste-clip-attributes" => self.open_clip_attributes(id, true),
             "split" => {
                 let at = self.playhead;
                 self.flush_commit();
@@ -201,9 +208,25 @@ impl Studio {
                 self.inspector_jump = (self.inspector_jump.0 + 1, "Video", "Enhance");
             }
             "export-audio" => self.export_clip_audio(id),
+            "clap-audio" => self.open_clap_audio(id),
+            "clap-audio-bypass" => {
+                if let Some(effect) = self.clip(id).and_then(|clip| clip.clap_audio()) {
+                    self.bypass_clap_audio(id, !effect.bypassed);
+                }
+            }
+            "measure-clip-audio" => self.measure_clip_audio(id),
             // The tracking sheet left a mask with a path on another clip;
             // this row on this clip makes it ride that path.
             "ride-mask" => self.bind_clip_to_last_mask(id),
+            "track-privacy" => self.handle(crate::panes::Msg::Tracking(
+                crate::panes::tracking::TrackingMsg::PickPrivacy(id.to_owned()),
+            )),
+            "track-correct" => self.handle(crate::panes::Msg::Tracking(
+                crate::panes::tracking::TrackingMsg::Correct(id.to_owned()),
+            )),
+            "track-find-gap" => self.handle(crate::panes::Msg::Tracking(
+                crate::panes::tracking::TrackingMsg::FindGap(id.to_owned()),
+            )),
             // One of the two ways, or back to the recording when that way
             // is the one already on; on the selection when the clip is in
             // it, else on the clip alone.

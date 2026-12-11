@@ -16,16 +16,19 @@ mod config;
 mod openai;
 mod sse;
 
-pub use config::{Config, Endpoint, Flavour};
+pub use config::{Config, DesktopEndpointError, Endpoint, Flavour, save_desktop_endpoint};
+
+#[cfg(windows)]
+mod credentials;
 
 use serde::{Deserialize, Serialize};
 
 /// Why a conversation could not be had.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// The endpoint refused the request; the body is the provider's own words.
-    #[error("returned {0}: {1}")]
-    Status(u16, String),
+    /// The endpoint returned a non-success HTTP status.
+    #[error("model endpoint returned HTTP {0}")]
+    Status(u16),
     /// The request never got an answer.
     #[error("transport: {0}")]
     Transport(String),
@@ -40,24 +43,21 @@ pub enum Error {
 impl From<ureq::Error> for Error {
     fn from(e: ureq::Error) -> Self {
         match e {
-            ureq::Error::Status(code, resp) => {
-                let body = resp.into_string().unwrap_or_default();
-                Error::Status(code, body)
-            }
-            ureq::Error::Transport(t) => Error::Transport(t.to_string()),
+            ureq::Error::Status(code, _) => Error::Status(code),
+            ureq::Error::Transport(_) => Error::Transport("could not reach model endpoint".into()),
         }
     }
 }
 
 impl From<serde_json::Error> for Error {
-    fn from(e: serde_json::Error) -> Self {
-        Error::Protocol(e.to_string())
+    fn from(_: serde_json::Error) -> Self {
+        Error::Protocol("model endpoint returned invalid JSON".into())
     }
 }
 
 impl From<std::io::Error> for Error {
-    fn from(e: std::io::Error) -> Self {
-        Error::Transport(e.to_string())
+    fn from(_: std::io::Error) -> Self {
+        Error::Transport("could not read model response".into())
     }
 }
 
@@ -151,8 +151,7 @@ pub enum ModelDiagnosticError {
 /// Probe the selected model without a completion request or project data.
 /// Run this on a worker. Success only verifies the model list, not chat.
 pub fn diagnose_model(endpoint: &Endpoint) -> Result<ModelDiagnostic, ModelDiagnosticError> {
-    let agent = ureq::AgentBuilder::new()
-        .redirects(0)
+    let agent = model_agent()
         .timeout(std::time::Duration::from_secs(5))
         .build();
     let response = model_request(&agent, endpoint)
@@ -191,7 +190,7 @@ pub fn diagnose_model(endpoint: &Endpoint) -> Result<ModelDiagnostic, ModelDiagn
 /// `GET {base}/v1/models`. A failure here is not fatal — the picker falls back
 /// to the model already in the config plus free text.
 pub fn models(endpoint: &Endpoint) -> Result<Vec<String>, Error> {
-    let resp = model_request(&ureq::agent(), endpoint).call()?;
+    let resp = successful(model_request(&model_agent().build(), endpoint).call())?;
     let v: serde_json::Value = resp.into_json()?;
     let mut out = Vec::new();
     if let Some(items) = v["data"].as_array() {
@@ -202,6 +201,18 @@ pub fn models(endpoint: &Endpoint) -> Result<Vec<String>, Error> {
         }
     }
     Ok(out)
+}
+
+fn model_agent() -> ureq::AgentBuilder {
+    ureq::AgentBuilder::new().redirects(0)
+}
+
+fn successful(response: Result<ureq::Response, ureq::Error>) -> Result<ureq::Response, Error> {
+    let response = response?;
+    if !(200..300).contains(&response.status()) {
+        return Err(Error::Status(response.status()));
+    }
+    Ok(response)
 }
 
 fn model_request(agent: &ureq::Agent, endpoint: &Endpoint) -> ureq::Request {

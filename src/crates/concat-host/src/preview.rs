@@ -42,10 +42,8 @@ pub struct FrameSpec {
     /// what tells the scheduler which way to decode ahead.
     pub moving: bool,
     /// Read each file's proxy where it has one - the low stand-in that
-    /// keeps playback smooth - rather than the file. A moving picture at
-    /// less than full quality; at Full the file itself plays, since a
-    /// proxy drawn at full size is a blur, which is what Full was picked
-    /// against.
+    /// keeps playback and scrubbing smooth - rather than the file. Full
+    /// quality and a paused exact frame use the original.
     pub proxy: bool,
     /// What the timeline is output in: an HDR one keeps its clips' light
     /// above white and is rolled off for the SDR screen.
@@ -271,10 +269,9 @@ impl Monitor {
             if let Some(texture) = sources.transition_texture(&mut gpu) {
                 return Ok(texture);
             }
-            // A layer that needs FFmpeg for a package with no shader takes
-            // the frame through the CPU; the picture then goes up as one
-            // layer of its own.
-            let frame = sources.composite(&mut *gpu);
+            // The native host or a layered transition composes the
+            // complete frame before uploading it as one picture.
+            let frame = sources.composite(&mut *gpu)?;
             let mut plan = concat_render::FramePlan::empty(spec.width, spec.height);
             plan.canvas = spec.canvas;
             plan.layers.push(concat_render::PlannedLayer::picture(

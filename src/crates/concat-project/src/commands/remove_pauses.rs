@@ -262,6 +262,7 @@ mod tests {
                 id: "bm1".into(),
                 at: 10.0,
                 label: "After both pauses".into(),
+                ..Bookmark::default()
             });
 
             let before = to_document(&settings, editor.project());
@@ -306,6 +307,7 @@ mod tests {
                 id: format!("bm{index}"),
                 at,
                 label: format!("Mark {index}"),
+                ..Bookmark::default()
             })
             .collect();
         let settings = DocumentSettings {

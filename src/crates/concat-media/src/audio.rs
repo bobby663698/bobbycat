@@ -872,6 +872,7 @@ pub fn mix_to_file_with(
         mix_format.name(),
         Some(frame_size),
         destination,
+        false,
         |mixed| {
             encoder
                 .send_frame(mixed)
@@ -922,6 +923,7 @@ pub fn mix_pcm(
         "s16",
         None,
         Path::new("the mix"),
+        false,
         |mixed| {
             // Packed: one plane, two channels of two bytes a sample. The
             // plane can be padded past the samples, so it is cut to them.
@@ -930,6 +932,103 @@ pub fn mix_pcm(
             write(&plane[..bytes.min(plane.len())])
         },
     )
+}
+
+/// A continuous run of samples at or near digital full scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClippingSpan {
+    /// Timeline start, in seconds.
+    pub start: f64,
+    /// One sample after the last peak in the run, in seconds.
+    pub end: f64,
+}
+
+/// The selected audio window measured before encoding.
+#[derive(Debug, Default, PartialEq)]
+pub struct AudioMeasurement {
+    /// Absolute sample peak. A value of 1 is 0 dBFS.
+    pub sample_peak: f64,
+    /// Integrated EBU R128 loudness. None for silence or windows under 400 ms.
+    pub integrated_lufs: Option<f64>,
+    /// Channel samples at or near digital full scale.
+    pub suspect_samples: u64,
+    /// Number of distinct runs of near-full-scale samples.
+    pub clipping_runs: u64,
+    /// The first 40 runs for timeline navigation.
+    pub spans: Vec<ClippingSpan>,
+}
+
+const NEAR_FULL_SCALE: f64 = 32767.0 / 32768.0;
+
+impl AudioMeasurement {
+    fn record(&mut self, at: f64, pair: &[u8], last: &mut Option<f64>) {
+        let mut hot = 0;
+        for value in pair.chunks_exact(8) {
+            let sample = f64::from_ne_bytes(value.try_into().expect("double sample")).abs();
+            if sample.is_finite() {
+                self.sample_peak = self.sample_peak.max(sample);
+                hot += u64::from(sample >= NEAR_FULL_SCALE);
+            }
+        }
+        if hot == 0 {
+            return;
+        }
+        self.suspect_samples += hot;
+        let separated = last.is_none_or(|previous| at - previous > 0.05);
+        let end = at + 1.0 / f64::from(MIX_RATE);
+        if separated {
+            self.clipping_runs += 1;
+            if self.spans.len() < 40 {
+                self.spans.push(ClippingSpan { start: at, end });
+            }
+        } else if self.clipping_runs == self.spans.len() as u64
+            && let Some(span) = self.spans.last_mut()
+        {
+            span.end = end;
+        }
+        *last = Some(at);
+    }
+}
+
+/// Measure the float mix of these clip pieces, with no other tracks or buses.
+/// The meter uses FFmpeg's native EBU R128 filter for gated integrated
+/// loudness. Peaks are sample peaks, before encoding or integer clipping.
+pub fn measure_clips(clips: &[AudioClip], from: f64, to: f64) -> Result<AudioMeasurement> {
+    ffi::init();
+    for clip in clips {
+        validate_chain(&clip.filter_chain)?;
+    }
+    let mut report = AudioMeasurement::default();
+    let mut samples = 0_u64;
+    let mut last = None;
+    run_mix(
+        clips,
+        &[],
+        (from, to),
+        "dbl",
+        None,
+        Path::new("measured clip"),
+        true,
+        |frame| {
+            let bytes = frame.data(0);
+            let size = (frame.samples() * 16).min(bytes.len());
+            for pair in bytes[..size].chunks_exact(16) {
+                report.record(from + samples as f64 / f64::from(MIX_RATE), pair, &mut last);
+                samples += 1;
+            }
+            if let Some(value) = frame.metadata().get("lavfi.r128.I")
+                && let Ok(lufs) = value.parse::<f64>()
+                && lufs.is_finite() && lufs > -70.0
+            {
+                report.integrated_lufs = Some(lufs);
+            }
+            Ok(())
+        },
+    )?;
+    if samples < u64::from(MIX_RATE) * 2 / 5 {
+        report.integrated_lufs = None;
+    }
+    Ok(report)
 }
 
 /// Opens the clips heard inside `window`, builds their graph and runs it,
@@ -943,6 +1042,7 @@ fn run_mix(
     format: &str,
     frame_size: Option<u32>,
     destination: &Path,
+    meter: bool,
     mut take: impl FnMut(&Audio) -> Result<()>,
 ) -> Result<()> {
     let (from, to) = window;
@@ -1059,8 +1159,9 @@ fn run_mix(
 
     // The plan's `[out]` lands on the reader's own format before the sink.
     let graph_spec = mix_graph_from(&members, &heard, from, buses)?;
+    let meter = if meter { ",ebur128=metadata=1" } else { "" };
     let spec = format!(
-        "{graph_spec};[out]aformat=sample_fmts={format}:sample_rates={MIX_RATE}:channel_layouts=stereo[sink]"
+        "{graph_spec};[out]aformat=sample_fmts={format}:sample_rates={MIX_RATE}:channel_layouts=stereo{meter}[sink]"
     );
     let mut parser = graph
         .input("sink", 0)
@@ -1936,6 +2037,39 @@ mod tests {
         std::fs::write(path, bytes).expect("writes the wav");
     }
 
+
+    #[test]
+    fn clip_peak_and_ebu_loudness_follow_gain_and_mark_the_cropped_timeline() {
+        let dir = std::env::temp_dir().join(format!("concat-clip-audio-meter-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("creates a folder");
+        let source = dir.join("meter-tone.wav");
+        tone_wav(&source, 2.0);
+
+        let mut piece = AudioClip {
+            path: source.clone(),
+            start: 3.0,
+            source_start: 0.5,
+            duration: 1.0,
+            ..clip("")
+        };
+        let quiet = measure_clips(std::slice::from_ref(&piece), 3.0, 4.0).expect("measures the tone");
+        assert!((0.48..=0.51).contains(&quiet.sample_peak), "{quiet:?}");
+        assert!((-9.0..=-5.0).contains(&quiet.integrated_lufs.expect("gated integrated reading")), "{quiet:?}");
+        assert_eq!(quiet.suspect_samples, 0);
+        assert!(quiet.spans.is_empty());
+
+        piece.volume = 2.5;
+        let hot = measure_clips(&[piece], 3.0, 4.0).expect("measures before integer clipping");
+        assert!(hot.sample_peak > 1.2, "{hot:?}");
+        assert!(hot.suspect_samples > 0);
+        assert_eq!(hot.clipping_runs, 1);
+        let span = hot.spans[0];
+        assert!(span.start >= 3.0 && span.end <= 4.0 + 1e-6);
+        assert!(hot.integrated_lufs.unwrap() > quiet.integrated_lufs.unwrap() + 7.0);
+
+        std::fs::remove_file(source).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
     #[test]
     fn saving_audio_as_wav_writes_pcm_that_decodes_with_the_expected_samples() {
         use crate::{AudioDecoder, AudioOptions};

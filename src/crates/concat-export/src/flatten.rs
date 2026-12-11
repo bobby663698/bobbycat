@@ -205,7 +205,14 @@ pub fn flatten_timeline_in(
                 });
             }
 
-            let media = project.media.iter().find(|item| item.id == clip.media_id)?;
+            let original = project.media.iter().find(|item| item.id == clip.media_id)?;
+            let processed = clip.clap_media(project).filter(|media| {
+                clip.voice.is_none()
+                    && clip.clap_audio().is_some_and(|rendered| !rendered.bypassed)
+                    && !media.missing
+                    && std::path::Path::new(&media.path).is_file()
+            });
+            let media = processed.unwrap_or(original);
 
             let kind = match clip.kind {
                 ModelClipKind::Video => ClipKind::Video,
@@ -221,7 +228,7 @@ pub fn flatten_timeline_in(
             };
             Some(ExportClip {
                 path: media.path.clone(),
-                audio_stream: clip.audio_stream,
+                audio_stream: if processed.is_some() { None } else { clip.audio_stream },
                 color_range: media.color_range,
                 source_start: clip.source_start,
                 hidden: !track.visible,

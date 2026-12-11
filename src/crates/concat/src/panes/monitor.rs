@@ -285,7 +285,8 @@ impl MonitorPane {
         match picture {
             Ok(image) => {
                 self.image = image;
-                self.inexact = !exact;
+                // An exact proxy frame still needs an original after scrubbing.
+                self.inexact = !exact || (spec.nearest && spec.proxy);
                 if let Some(why) = self.changed_blend_warning(blend_error) {
                     log::warn!("preview: an external blend was left out: {why}");
                     studio.warn(&tf("monitor.previewFailed", &[&why]));
@@ -388,13 +389,9 @@ impl MonitorPane {
             width,
             height,
             moving,
-            // Playback reads the proxies at Half and Quarter; Full plays
-            // the files themselves, or Full would be the proxy blurred up.
-            // With proxies off in Settings it plays the files at every
-            // quality, a proxy left from before included.
-            proxy: studio.prefs.proxies
-                && (studio.playing || studio.source.as_ref().is_some_and(|source| source.playing))
-                && quality > 0,
+            // At Half and Quarter, play and scrub with proxies when enabled.
+            // A single step, the frame after a scrub, and Full use the originals.
+            proxy: studio.prefs.proxies && quality > 0 && (moving || nearest),
             color_space: studio.project().active().video.color_space,
             canvas: studio.project().active().video.canvas,
             nearest,

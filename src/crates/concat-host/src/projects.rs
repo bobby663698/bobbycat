@@ -326,6 +326,9 @@ pub fn save_ordered(
         .map_err(|error| format!("could not encode the project: {error}"))?;
     write_manifest(&root, &encoded)?;
     state.written.store(ticket.0, Ordering::Release);
+    if let Err(error) = crate::project_history::record(&root, &encoded) {
+        log::warn!("project: saving history for {} failed: {error}", root.display());
+    }
     Ok(Saved::Written)
 }
 
@@ -438,10 +441,13 @@ static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
 /// interrupted halfway is worse than no save at all - a truncated manifest
 /// loses the project, while a failed rename leaves the previous one intact.
 fn write_manifest(root: &Path, encoded: &[u8]) -> Result<(), String> {
-    let manifest = manifest_path(root);
+    write_atomic(root, &manifest_path(root), encoded)
+}
+
+pub(super) fn write_atomic(root: &Path, destination: &Path, bytes: &[u8]) -> Result<(), String> {
     let mut temporary = Temporary::open(root)?;
-    temporary.write(encoded)?;
-    temporary.commit(&manifest)
+    temporary.write(bytes)?;
+    temporary.commit(destination)
 }
 
 /// True when a document carries no edit state at all - the settings-only
@@ -500,9 +506,7 @@ pub fn opened_copy_path(root: &Path) -> PathBuf {
 /// Written like the manifest: a temporary of its own, flushed, renamed.
 pub fn keep_opened_copy(path: &str, bytes: &[u8]) -> Result<(), String> {
     let root = Path::new(path);
-    let mut temporary = Temporary::open(root)?;
-    temporary.write(bytes)?;
-    temporary.commit(&opened_copy_path(root))
+    write_atomic(root, &opened_copy_path(root), bytes)
 }
 
 /// Reads an existing project's settings.
@@ -726,35 +730,6 @@ fn is_device_name(name: &str) -> bool {
     matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || port("COM") || port("LPT")
 }
 
-/// Removes all cached artwork and waveforms from a project folder.
-///
-/// The cache is entirely regenerable, so the whole folder goes, subfolders
-/// (`art/`, peaks and all) included. `remove_file` alone would skip them:
-/// it refuses directories.
-pub fn clear_cache(path: &str) -> Result<usize, String> {
-    let cache_dir = Path::new(path).join("cache");
-    if !cache_dir.exists() {
-        return Ok(0);
-    }
-    let count = count_files(&cache_dir);
-    std::fs::remove_dir_all(&cache_dir)
-        .map_err(|error| format!("cannot remove {}: {error}", cache_dir.display()))?;
-    Ok(count)
-}
-
-/// Recursively counts the files under a directory, for the clear-cache toast.
-fn count_files(dir: &Path) -> usize {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return 0;
-    };
-    entries
-        .filter_map(|entry| entry.ok())
-        .map(|entry| {
-            let path = entry.path();
-            if path.is_dir() { count_files(&path) } else { 1 }
-        })
-        .sum()
-}
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -108,6 +108,9 @@ fn plan(source: &Path, document: &Value) -> Result<(Value, Vec<CopyFile>), Strin
             if !clip.media_id.is_empty() {
                 used.insert(clip.media_id.as_str());
             }
+            if let Some(rendered) = clip.clap_media(&project) {
+                used.insert(rendered.id.as_str());
+            }
             if let Some(enhanced) = &clip.enhanced {
                 used.insert(enhanced.original.as_str());
                 used.insert(enhanced.copy.as_str());
@@ -392,6 +395,98 @@ mod tests {
             has_audio: true,
             ..MediaItem::default()
         }
+    }
+
+    #[test]
+    fn clap_audio_selection_survives_undo_reopen_and_archive() {
+        use concat_media::audio::{MIX_RATE, mix_pcm};
+        use concat_project::{Command, Editor};
+
+        fn wave(sample: i16) -> Vec<u8> {
+            let bytes = MIX_RATE * 4;
+            let mut wave = b"RIFF".to_vec();
+            wave.extend((36 + bytes).to_le_bytes());
+            wave.extend(b"WAVEfmt ");
+            wave.extend(16_u32.to_le_bytes());
+            wave.extend(1_u16.to_le_bytes());
+            wave.extend(2_u16.to_le_bytes());
+            wave.extend(MIX_RATE.to_le_bytes());
+            wave.extend((MIX_RATE * 4).to_le_bytes());
+            wave.extend(4_u16.to_le_bytes());
+            wave.extend(16_u16.to_le_bytes());
+            wave.extend(b"data");
+            wave.extend(bytes.to_le_bytes());
+            for _ in 0..MIX_RATE * 2 {
+                wave.extend(sample.to_le_bytes());
+            }
+            wave
+        }
+
+        let fixture = tempfile::tempdir().unwrap();
+        let folder = fixture.path().join("open");
+        let dry = folder.join("source.wav");
+        let wet = folder.join("audio/clap/gain.wav");
+        write(&dry, &wave(8192));
+        write(&wet, &wave(4096));
+        let mut editor = Editor::new();
+        let source = crate::media::probe(&dry.to_string_lossy()).unwrap().to_new_media();
+        let audio = Command::AddMedia { item: source };
+        let original = editor.apply(audio).unwrap().created_id.unwrap();
+        let clip = Command::AddClip {
+            media_id: original.clone(),
+            track_id: editor.project().active().tracks[0].id.to_owned(),
+            start: 0.0,
+            ripple: false,
+        };
+        let clip_id = editor.apply(clip).unwrap().created_id.unwrap();
+        let clip_before = editor.project().active().clip(&clip_id).unwrap().clone();
+        let mut processed = crate::media::probe(&wet.to_string_lossy()).unwrap().to_new_media();
+        processed.origin = Some(concat_project::model::MediaOrigin::Processed);
+        let apply = Command::RenderClipClap {
+            clip_id: clip_id.clone(), item: processed,
+            plugin_id: "org.bobbycat.gain".into(), parameters: [(29, 0.5)].into(), render_id: "render-gain".into(),
+        };
+        let render_peak = |project: &Project| -> i16 {
+            let clips = concat_export::flatten::flatten_timeline(project, None);
+            let mut peak = 0_i16;
+            mix_pcm(&concat_export::audio_pieces(&clips[0]), &[], 0.0, 0.8, |bytes| {
+                for sample in bytes.chunks_exact(2) {
+                    peak = peak.max(i16::from_le_bytes([sample[0], sample[1]]));
+                }
+                Ok(())
+            }).unwrap();
+            peak
+        };
+        let dry_peak = render_peak(editor.project());
+        assert!(editor.apply(apply.clone()).unwrap().applied);
+        let processed_peak = render_peak(editor.project());
+        assert!(dry_peak > 4000 && (i32::from(dry_peak) - i32::from(processed_peak) * 2).abs() <= 6);
+        let clip = editor.project().active().clip(&clip_id).unwrap();
+        assert_eq!((clip.media_id.as_str(), clip.source_start, clip.duration),
+            (original.as_str(), clip_before.source_start, clip_before.duration));
+
+        let flag = Command::BypassClipClap { clip_id: clip_id.clone(), bypassed: true };
+        assert!(editor.apply(flag).unwrap().applied);
+        assert_eq!(render_peak(editor.project()), dry_peak);
+        assert!(editor.undo());
+        assert_eq!(render_peak(editor.project()), processed_peak);
+        assert!(editor.undo());
+        assert_eq!(*editor.project().active().clip(&clip_id).unwrap(), clip_before);
+        assert!(editor.apply(apply).unwrap().applied);
+        assert!(editor.apply(Command::BypassClipClap { clip_id: clip_id.clone(), bypassed: true }).unwrap().applied);
+
+        let archived = fixture.path().join("archive");
+        create(&folder, &editor.to_document(&settings()), &archived).unwrap();
+        let document = projects::read_document(&archived.to_string_lossy()).unwrap().unwrap();
+        let mut reopened = Editor::from_document(&document).unwrap();
+        let clip = reopened.project().active().clip(&clip_id).unwrap();
+        let effect = clip.clap_audio().unwrap();
+        assert!(effect.bypassed);
+        assert_eq!(effect.parameters[&29], 0.5);
+        assert_eq!(reopened.project().media.len(), 2);
+        assert_eq!(render_peak(reopened.project()), dry_peak);
+        assert!(reopened.apply(Command::BypassClipClap { clip_id, bypassed: false }).unwrap().applied);
+        assert_eq!(render_peak(reopened.project()), processed_peak);
     }
 
     #[test]

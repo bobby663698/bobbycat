@@ -738,6 +738,8 @@ export component PreviewPane inherits Rectangle {
     in property <float> frame-rate: 30;
     in property <int> ratio-index;
     in property <int> quality-index;
+    in property <string> preview-dimensions;
+    in property <string> proxy-status;
 
     /// A library look is shown over the picture without being laid down.
     in property <bool> previewing;
@@ -847,7 +849,10 @@ export component PreviewPane inherits Rectangle {
             VerticalLayout {
                 alignment: center;
                 Text {
-                    text: "\{root.output-width} × \{root.output-height} · \{Math.round(root.frame-rate)} fps";
+                    text: (root.source-name == "" && root.preview-dimensions != ""
+                        ? root.preview-dimensions : "\{root.output-width} × \{root.output-height}")
+                        + " · \{Math.round(root.frame-rate)} fps"
+                        + (root.source-name == "" && root.proxy-status != "" ? " · " + root.proxy-status : "");
                     color: Theme.fg-dim;
                     font-family: Theme.font-technical;
                     font-size: Theme.fs;

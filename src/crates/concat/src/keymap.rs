@@ -127,6 +127,14 @@ pub const ACTIONS: &[Action] = &[
         id: "mute",
         defaults: &["m"],
     },
+    Action {
+        id: "camera-a",
+        defaults: &["alt+1"],
+    },
+    Action {
+        id: "camera-b",
+        defaults: &["alt+2"],
+    },
     // The hand: the pan tool, on and off, the key every editor's canvas
     // grabs with.
     Action {
@@ -215,6 +223,8 @@ pub fn name(id: &str) -> String {
         "delete-right" => i18n::t("shortcuts.deleteRight"),
         "split-tool" => i18n::t("shortcuts.splitTool"),
         "mute" => i18n::t("studio.mute"),
+        "camera-a" => i18n::t("multicam.cutA"),
+        "camera-b" => i18n::t("multicam.cutB"),
         "pan" => i18n::t("shortcuts.pan"),
         "snap" => i18n::t("common.snapToEdges"),
         "preview-axis" => i18n::t("shortcuts.previewAxis"),

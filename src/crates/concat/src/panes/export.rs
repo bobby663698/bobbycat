@@ -16,6 +16,7 @@
 use concat_export::{ExportReport, Note};
 use concat_host::export::{self, ExportSpec};
 use concat_media::ColorRange;
+use concat_project::{editorial, shorts};
 
 use crate::format::{bytes, eta};
 use crate::host::{on_ui, spawn_long};
@@ -38,6 +39,8 @@ use queue_output::QueueOutput;
 pub enum ExportMsg {
     /// The sheet is asked for: the menu, the tray button or ⌘E.
     Open,
+    /// The sheet opens with the range that starts at this chapter marker.
+    OpenChapter(String),
     /// The sheet is dismissed.
     Close,
     NameEdited(String),
@@ -104,6 +107,8 @@ pub enum ExportScope {
     /// Every timeline in the project, scenes in strip order, played back to
     /// back. The duration of the file is the sum of its timelines.
     AllScenes,
+    /// The section starting at a selected chapter marker.
+    Chapter,
 }
 
 impl ExportScope {
@@ -111,6 +116,7 @@ impl ExportScope {
         match index {
             1 => Self::Scene,
             2 => Self::AllScenes,
+            3 => Self::Chapter,
             _ => Self::Timeline,
         }
     }
@@ -120,6 +126,7 @@ impl ExportScope {
             Self::Timeline => 0,
             Self::Scene => 1,
             Self::AllScenes => 2,
+            Self::Chapter => 3,
         }
     }
 }
@@ -145,6 +152,7 @@ pub struct ExportPane {
     pub rate: usize,
     /// What part of the project is written; the active timeline by default.
     pub scope: ExportScope,
+    chapter: Option<(String, String)>,
     /// The bitrate is the typed one, not the recommended one for the
     /// frame and the rate.
     pub custom: bool,
@@ -183,6 +191,7 @@ impl Default for ExportPane {
             resolution: 2,
             rate: 0,
             scope: ExportScope::Timeline,
+            chapter: None,
             custom: false,
             codec: 0,
             ten_bit: false,
@@ -207,7 +216,7 @@ impl ExportPane {
     /// pane must not read.
     pub fn update(&mut self, msg: ExportMsg, studio: &mut Studio) {
         match msg {
-            ExportMsg::Open => {
+            msg @ (ExportMsg::Open | ExportMsg::OpenChapter(_)) => {
                 self.open = true;
                 self.reset_queue_for_project();
                 if self.phase == ExportPhase::Running {
@@ -218,6 +227,15 @@ impl ExportPane {
                 self.notes.clear();
                 self.restore_format(studio);
                 self.rate = 0;
+                if let ExportMsg::OpenChapter(id) = msg {
+                    self.chapter = Some((studio.timeline().id.clone(), id));
+                    self.scope = ExportScope::Chapter;
+                } else {
+                    self.chapter = None;
+                    if self.scope == ExportScope::Chapter {
+                        self.scope = ExportScope::Timeline;
+                    }
+                }
             }
             ExportMsg::Close => self.open = false,
             ExportMsg::NameEdited(name) => self.name = name,
@@ -240,7 +258,12 @@ impl ExportPane {
                     self.custom = true;
                 }
             }
-            ExportMsg::ScopeChanged(index) => self.scope = ExportScope::from_index(index),
+            ExportMsg::ScopeChanged(index) => {
+                let scope = ExportScope::from_index(index);
+                if scope != ExportScope::Chapter || self.chapter.is_some() {
+                    self.scope = scope;
+                }
+            }
             ExportMsg::Again => {
                 self.phase = ExportPhase::Idle;
                 self.progress = 0.0;
@@ -260,7 +283,11 @@ impl ExportPane {
                     },
                 );
             }
-            ExportMsg::FolderChosen(folder) => self.folder = folder,
+            ExportMsg::FolderChosen(folder) => {
+                self.folder = folder.clone();
+                studio.prefs.last_export_location = Some(folder);
+                studio.prefs.save(&studio.host.dirs);
+            },
             ExportMsg::Reveal => {
                 if !self.written.is_empty()
                     && let Err(error) = platform::reveal(&self.written)
@@ -510,7 +537,13 @@ impl ExportPane {
     /// keeps to, so this is what is written, give or take.
     pub fn size_bytes(&self, studio: &Studio) -> f32 {
         let video = self.target_kbps(studio) as f32 * 1000.0;
-        (video + AUDIO_BPS) * studio.duration().max(1.0) / 8.0
+        let seconds = if self.scope == ExportScope::Chapter {
+            self.chapter_span(studio)
+                .map_or(0.0, |span| (span.end - span.start) as f32)
+        } else {
+            studio.duration()
+        };
+        (video + AUDIO_BPS) * seconds.max(1.0) / 8.0
     }
 
     /// The codec a sheet opens on follows the canvas (#456): a timeline
@@ -577,12 +610,36 @@ impl ExportPane {
         self.hdr(studio) || (self.ten_bit && self.codec(studio).ten_bit_available())
     }
 
+    fn chapter_marker<'a>(&self, studio: &'a Studio) -> Option<&'a concat_project::model::Bookmark> {
+        let (timeline_id, marker_id) = self.chapter.as_ref()?;
+        let timeline = studio.timeline();
+        if &timeline.id != timeline_id {
+            return None;
+        }
+        timeline
+            .bookmarks
+            .iter()
+            .find(|mark| &mark.id == marker_id && mark.chapter)
+    }
+
+    fn chapter_span(&self, studio: &Studio) -> Option<shorts::Span> {
+        let marker = self.chapter_marker(studio)?;
+        editorial::chapter_span(studio.timeline(), &marker.id)
+    }
+
     /// Whether the part of the project this export writes has any clip.
     /// A scene can be empty while another holds the whole edit, so this
     /// follows the scope rather than only looking at the active timeline.
     fn has_content(&self, studio: &Studio) -> bool {
         match self.scope {
             ExportScope::Timeline => !studio.timeline().clips.is_empty(),
+            ExportScope::Chapter => self.chapter_span(studio).is_some_and(|span| {
+                studio
+                    .timeline()
+                    .clips
+                    .iter()
+                    .any(|clip| clip.start < span.end && clip.start + clip.duration > span.start)
+            }),
             ExportScope::Scene | ExportScope::AllScenes => {
                 self.export_timeline_ids(studio).iter().any(|id| {
                     studio
@@ -602,7 +659,7 @@ impl ExportPane {
     fn export_timeline_ids<'a>(&self, studio: &'a Studio) -> Vec<&'a str> {
         let project = studio.project();
         match self.scope {
-            ExportScope::Timeline => vec![project.active().id.as_str()],
+            ExportScope::Timeline | ExportScope::Chapter => vec![project.active().id.as_str()],
             ExportScope::Scene => concat_export::flatten::composition_timeline_order(
                 project,
                 Some(project.active().scene.as_str()),
@@ -679,8 +736,22 @@ impl ExportPane {
             height,
             bitrate_kbps: codec.rate_controlled().then_some(spec.bitrate_kbps),
         };
+        let project = if self.scope == ExportScope::Chapter {
+            let span = self
+                .chapter_span(studio)
+                .ok_or_else(|| t("editorial.chapterUnavailable"))?;
+            shorts::extract(
+                session.project(),
+                &studio.timeline().id,
+                shorts::Selection::Range(span),
+            )
+            .map_err(|error| tf("editorial.chapterExportError", &[&error]))?
+            .project
+        } else {
+            session.project().clone()
+        };
         Ok(ExportPlan {
-            project: session.project().clone(),
+            project,
             folder: std::path::PathBuf::from(session.path()),
             spec,
             format,
@@ -690,7 +761,7 @@ impl ExportPane {
                 .into_iter()
                 .map(str::to_owned)
                 .collect(),
-            multi: self.scope != ExportScope::Timeline,
+            multi: matches!(self.scope, ExportScope::Scene | ExportScope::AllScenes),
         })
     }
 
@@ -899,13 +970,28 @@ impl ExportPane {
         let (width, height) = self.size(studio);
         let (num, den) = self.rate(studio);
         let rate = num as f32 / den as f32;
-        let clips = studio.timeline().clips.len();
-        let titles = studio
-            .timeline()
-            .clips
-            .iter()
+        let chapter = (self.scope == ExportScope::Chapter)
+            .then(|| self.chapter_span(studio))
+            .flatten();
+        let clips_in_scope = || {
+            studio.timeline().clips.iter().filter(move |clip| {
+                chapter.is_none_or(|span| {
+                    clip.start < span.end && clip.start + clip.duration > span.start
+                })
+            })
+        };
+        let clips = clips_in_scope().count();
+        let titles = clips_in_scope()
             .filter(|clip| clip.kind == concat_project::model::ClipKind::Text)
             .count();
+        let mut scopes = vec![
+            SharedString::from(t("export.scopeTimeline")),
+            SharedString::from(t("export.scopeScene")),
+            SharedString::from(t("export.scopeAll")),
+        ];
+        if let Some(mark) = self.chapter_marker(studio) {
+            scopes.push(tf("editorial.exportScope", &[&mark.label]).into());
+        }
         let container = self.codec(studio).container();
         let (queue_conflict, queue_conflict_path) = self.queue_conflict();
         ExportData {
@@ -937,8 +1023,16 @@ impl ExportPane {
                     })
                     .map(|timeline| timeline.duration())
                     .sum();
-                let whole = seconds.max(0.0) as i32;
-                format!("{}:{:02}", whole / 60, whole % 60).into()
+                if let Some(span) = chapter {
+                    crate::format::frames_timecode(
+                        (span.end - span.start) as f32,
+                        studio.frame_rate(),
+                    )
+                    .into()
+                } else {
+                    let whole = seconds.max(0.0) as i32;
+                    format!("{}:{:02}", whole / 60, whole % 60).into()
+                }
             },
             contents: if titles > 0 {
                 tf("export.contentsClipsTitles", &[&clips, &titles])
@@ -947,11 +1041,7 @@ impl ExportPane {
             }
             .into(),
             scope: self.scope.index(),
-            scopes: ModelRc::new(VecModel::from(vec![
-                SharedString::from(t("export.scopeTimeline")),
-                SharedString::from(t("export.scopeScene")),
-                SharedString::from(t("export.scopeAll")),
-            ])),
+            scopes: ModelRc::new(VecModel::from(scopes)),
             resolution: self.resolution as i32,
             resolutions: {
                 let sizes: Vec<SharedString> = Self::ladder(studio)

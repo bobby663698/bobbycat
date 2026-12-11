@@ -1138,6 +1138,28 @@ pub enum MaskSource {
     },
 }
 
+/// An interval of the source clip that the local tracker has not verified.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct TrackingGap {
+    /// Start in source seconds.
+    pub start: f64,
+    /// End in source seconds.
+    pub end: f64,
+}
+
+/// The source and unresolved intervals of a tracked mask.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaskTracking {
+    /// The timeline clip whose source pixels were tracked.
+    pub source_clip: String,
+    /// Intervals still needing review, in source seconds.
+    #[serde(default)]
+    pub gaps: Vec<TrackingGap>,
+}
+
 /// One of a clip's masks: a shape that keeps part of its picture, takes
 /// part away, or - set to cut nothing - waits for a layer or an effect to
 /// use it. Drawn over the picture as it is seen - after the crop and the
@@ -1192,6 +1214,9 @@ pub struct Mask {
     /// Keeps the outside of the shape instead of the inside.
     #[serde(default, skip_serializing_if = "is_false")]
     pub invert: bool,
+    /// Origin and unresolved intervals when the local tracker made this mask.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracking: Option<MaskTracking>,
     /// The numbers that ride rather than hold, by [`Mask::NUMBERS`] name,
     /// each `at` a fraction of the clip like a `ClipKey`'s. A number with
     /// keys is played from them, and the field above is only what it falls
@@ -1277,6 +1302,7 @@ impl Mask {
             expand: 0.0,
             opacity: 1.0,
             invert: false,
+            tracking: None,
             keys: BTreeMap::new(),
         }
     }
@@ -3058,7 +3084,44 @@ impl Default for Clip {
     }
 }
 
+/// The saved recipe and project asset for the clip's rendered CLAP effect.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ClapAudio {
+    pub original: String,
+    pub original_stream: Option<u32>,
+    pub processed: String,
+    pub render_id: String,
+    pub plugin_id: String,
+    pub parameters: std::collections::BTreeMap<u32, f64>,
+    pub bypassed: bool,
+}
+
 impl Clip {
+    pub(crate) const CLAP_AUDIO_KEY: &str = "bobbyCatClapAudio";
+
+    /// The audio treatment applies only to the original media and stream.
+    pub fn clap_audio(&self) -> Option<ClapAudio> {
+        let content = self.extra.get(Self::CLAP_AUDIO_KEY)?;
+        let audio: ClapAudio = serde_json::from_value(content.clone()).ok()?;
+        (self.kind == ClipKind::Audio
+            && self.media_id == audio.original
+            && self.audio_stream == audio.original_stream)
+            .then_some(audio)
+    }
+
+    /// The processed file in this project, if the clip has one. A matching
+    /// render ID also keeps a pasted clip from adopting unrelated assets.
+    pub fn clap_media<'a>(&self, project: &'a Project) -> Option<&'a MediaItem> {
+        let audio = self.clap_audio()?;
+        let media = project.media_by_id(&audio.processed)?;
+        (media.kind == MediaKind::Audio
+            && media.extra.get(Self::CLAP_AUDIO_KEY).and_then(Value::as_str)
+                == Some(audio.render_id.as_str()))
+            .then_some(media)
+    }
+
     /// A clip with nothing set but what names and places it: unity gain,
     /// scale and speed, no fades, no effects, no keys. Every constructor
     /// starts here and sets the few fields its kind needs, so a field added
@@ -3551,8 +3614,41 @@ pub struct Bookmark {
     pub id: String,
     /// Seconds from the start of the timeline.
     pub at: f64,
-    /// The label shown in the timeline strip.
+    /// The name shown alongside the marker.
     pub label: String,
+    /// The marker's optional accent, omitted for older and default markers.
+    #[serde(skip_serializing_if = "BookmarkColor::is_default")]
+    pub color: BookmarkColor,
+    /// Whether this marker starts an exportable chapter.
+    #[serde(skip_serializing_if = "is_false")]
+    pub chapter: bool,
+}
+
+/// An accent from the timeline marker palette.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BookmarkColor {
+    /// Use the editor's standard marker color.
+    #[default]
+    Default,
+    /// Red accent.
+    Red,
+    /// Orange accent.
+    Orange,
+    /// Green accent.
+    Green,
+    /// Blue accent.
+    Blue,
+    /// Purple accent.
+    Purple,
+}
+
+impl BookmarkColor {
+    /// The color used by an existing marker without an explicit choice.
+    pub fn is_default(&self) -> bool {
+        *self == Self::Default
+    }
 }
 
 /// One timeline: a name and its lanes and clips. Every operation takes the
@@ -4011,6 +4107,23 @@ impl Project {
 }
 
 impl MediaItem {
+    // The bin's metadata uses reserved keys in the existing extension map.
+    // Older BobbyCat versions preserve them on save.
+    pub(crate) const FAVORITE_KEY: &str = "bobbyCatFavorite";
+    pub(crate) const TAGS_KEY: &str = "bobbyCatTags";
+
+    pub fn is_favorite(&self) -> bool {
+        self.extra.get(Self::FAVORITE_KEY).and_then(Value::as_bool).unwrap_or(false)
+    }
+
+    pub fn tags(&self) -> impl Iterator<Item = &str> {
+        self.extra.get(Self::TAGS_KEY)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+    }
+
     /// A nameless entry is called by its path.
     pub fn tidy(mut self) -> MediaItem {
         if self.name.is_empty() {

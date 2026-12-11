@@ -39,22 +39,23 @@ pub fn stream(
         body["max_tokens"] = json!(n);
     }
 
-    let resp = ureq::post(&url)
-        .set(
-            "Authorization",
-            &format!("Bearer {}", endpoint.resolve_key()),
-        )
-        .set("Content-Type", "application/json")
-        .set("Accept", "text/event-stream")
-        .send_string(&body.to_string())?;
+    let resp = crate::successful(
+        crate::model_agent()
+            .build()
+            .post(&url)
+            .set(
+                "Authorization",
+                &format!("Bearer {}", endpoint.resolve_key()),
+            )
+            .set("Content-Type", "application/json")
+            .set("Accept", "text/event-stream")
+            .send_string(&body.to_string()),
+    )?;
 
     let mut sse = crate::sse::Sse::new(BufReader::new(resp.into_reader()));
     let mut out = String::new();
 
-    while let Some(payload) = sse
-        .next_event()
-        .map_err(|e| Error::Transport(e.to_string()))?
-    {
+    while let Some(payload) = sse.next_event()? {
         if payload == "[DONE]" {
             break;
         }
@@ -64,8 +65,10 @@ pub fn stream(
             Err(_) => continue,
         };
 
-        if let Some(err) = v.get("error") {
-            return Err(Error::Protocol(err.to_string()));
+        if v.get("error").is_some() {
+            return Err(Error::Protocol(
+                "model endpoint reported a stream error".into(),
+            ));
         }
 
         if let Some(delta) = v["choices"][0]["delta"]["content"].as_str()

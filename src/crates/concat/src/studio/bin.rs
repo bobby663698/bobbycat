@@ -42,7 +42,7 @@ impl Studio {
             .iter()
             .filter(|_| self.prefs.proxies)
             .filter(|item| item.kind == model::MediaKind::Video && !item.placeholder)
-            .filter(|item| !self.proxied.contains(&item.id))
+            .filter(|item| !self.proxied.contains_key(&item.id))
             .filter_map(|item| {
                 let (width, height) = (item.width?, item.height?);
                 Some((
@@ -56,15 +56,24 @@ impl Studio {
             })
             .collect();
         for (id, path, width, height, range, hdr) in unproxied {
-            concat_host::proxy::ensure(
+            let epoch = crate::host::project_epoch();
+            let finished_id = id.clone();
+            let state = concat_host::proxy::ensure(
                 std::path::Path::new(&project_path),
                 &path,
                 width,
                 height,
                 range,
                 hdr,
+                move |status| {
+                    crate::host::on_ui_in_project(epoch, move |studio, _, _| {
+                        if let Some(state) = studio.proxied.get_mut(&finished_id) {
+                            *state = status;
+                        }
+                    });
+                },
             );
-            self.proxied.insert(id);
+            self.proxied.insert(id, state);
         }
         /// A media item whose own art is missing, or another of its audio
         /// streams whose waveform a clip plays.

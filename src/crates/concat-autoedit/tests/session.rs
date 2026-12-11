@@ -272,3 +272,41 @@ fn name(stage: &Stage) -> &'static str {
         Stage::Failed(_) => "failed",
     }
 }
+
+#[test]
+fn missing_zoom_time_is_safe_and_a_valid_retry_only_previews_a_copy() {
+    use concat_autoedit::director::INVALID_PLAN_NOTICE;
+    use concat_project::{Editor, model::KeyProperty};
+
+    let dir = project("zoom-retry");
+    let manifest = dir.join("concat.json");
+    let mut document: serde_json::Value = serde_json::from_str(MINIMAL).unwrap();
+    document["timelines"][0]["clips"][0]["duration"] = 8.0.into();
+    let before = serde_json::to_vec(&document).unwrap();
+    std::fs::write(&manifest, &before).unwrap();
+    let bad = r#"[{"id":"zoom","title":"Zoom","commands":[{"op":"setClipKey","clipId":"c1","property":"scale","at":0.0,"value":1.0},{"op":"setClipKey","clipId":"c1","property":"scale","time":2.0,"value":1.08}]}]"#;
+    let mut failed = session(stub(bad));
+    assert!(matches!(failed.ask(&dir), Stage::Failed(text) if text == INVALID_PLAN_NOTICE));
+    assert_eq!(failed.adoptable(), 0);
+    assert!(matches!(failed.adopt(&dir, 0), Err(SessionError::NoOffer)));
+    assert_eq!(std::fs::read(&manifest).unwrap(), before);
+
+    let good = r#"[{"id":"zoom","title":"Zoom","commands":[{"op":"setClipKey","clipId":"c1","property":"scale","at":0.0,"value":1.0},{"op":"setClipKey","clipId":"c1","property":"scale","at":0.25,"value":1.08}]}]"#;
+    let mut retry = session(stub(good));
+    let Stage::Ready(offers) = retry.ask(&dir) else {
+        panic!("retry did not produce a candidate")
+    };
+    let Verdict::Clean(attempt) = &offers[0].verdict else {
+        panic!("zoom did not pass preview")
+    };
+    let preview = Editor::from_document(attempt.diff.document()).unwrap();
+    let clip = preview.project().active().clip("c1").unwrap();
+    assert_eq!(clip.duration, 8.0);
+    let scale: Vec<_> = clip
+        .keys_on(KeyProperty::Scale)
+        .map(|key| (key.at * clip.duration, key.value))
+        .collect();
+    assert_eq!(scale, [(0.0, 1.0), (2.0, 1.08)]);
+    assert_eq!(std::fs::read(&manifest).unwrap(), before);
+    let _ = std::fs::remove_dir_all(&dir);
+}

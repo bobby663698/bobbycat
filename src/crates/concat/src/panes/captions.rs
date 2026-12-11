@@ -72,6 +72,7 @@ pub enum CaptionsMsg {
     WorkbenchStyleOverride(bool),
     WorkbenchFind(String, String),
     WorkbenchTerms(String),
+    WorkbenchTermsEdited(String),
     WorkbenchPunctuation,
     WorkbenchConfirm(String, bool),
     WorkbenchReplace,
@@ -178,6 +179,7 @@ pub struct CaptionsPane {
     cut_ids: Vec<String>,
     cut_previewed: bool,
     correction: Option<CaptionCorrection>,
+    layout_terms: Option<((String, String), Vec<String>)>,
 }
 
 struct CaptionCorrection {
@@ -227,6 +229,10 @@ impl CaptionsPane {
                 }
             }
             CaptionsMsg::WorkbenchTerms(table) => self.find_term_corrections(studio, &table),
+            CaptionsMsg::WorkbenchTermsEdited(table) => {
+                self.correction = None;
+                self.remember_layout_terms(studio, &table);
+            }
             CaptionsMsg::WorkbenchPunctuation => {
                 self.preview_corrections(studio, chinese_punctuation)
             }
@@ -862,26 +868,30 @@ impl CaptionsPane {
         }
     }
 
+    fn remember_layout_terms<'a>(
+        &mut self,
+        studio: &Studio,
+        table: &'a str,
+    ) -> Option<Vec<(&'a str, &'a str)>> {
+        let terms = parse_caption_terms(table);
+        self.layout_terms = Self::workbench_scope(studio).zip(terms.as_ref().map(|terms| {
+            let mut names: Vec<_> = terms
+                .iter()
+                .flat_map(|&(variant, canonical)| [variant.to_owned(), canonical.to_owned()])
+                .collect();
+            names.sort_unstable();
+            names.dedup();
+            names
+        }));
+        terms
+    }
+
     fn find_term_corrections(&mut self, studio: &mut Studio, table: &str) {
-        let mut terms = Vec::new();
-        for line in table.lines().map(str::trim).filter(|line| !line.is_empty()) {
-            let Some((variant, canonical)) = line.split_once('→') else {
-                self.correction = None;
-                studio.notify(&t("captions.termInvalid"), true);
-                return;
-            };
-            let (variant, canonical) = (variant.trim(), canonical.trim());
-            if variant.is_empty()
-                || canonical.is_empty()
-                || terms.iter().any(|(old, _)| *old == variant)
-            {
-                self.correction = None;
-                studio.notify(&t("captions.termInvalid"), true);
-                return;
-            }
-            terms.push((variant, canonical));
-        }
-        terms.sort_by_key(|(variant, _)| std::cmp::Reverse(variant.len()));
+        let Some(terms) = self.remember_layout_terms(studio, table) else {
+            self.correction = None;
+            studio.notify(&t("captions.termInvalid"), true);
+            return;
+        };
         if !terms.is_empty() {
             self.preview_corrections(studio, |words| replace_caption_terms(words, &terms));
         }
@@ -1272,7 +1282,12 @@ impl CaptionsPane {
         self.publish_bilingual(studio, &global);
         let tracks = Self::workbench_tracks(studio);
         let track_id = self.workbench_track(studio);
-        crate::caption_assist::publish(studio, track_id, assist);
+        let layout_terms = self
+            .layout_terms
+            .as_ref()
+            .filter(|(scope, _)| Self::workbench_scope(studio).as_ref() == Some(scope))
+            .map_or(&[][..], |(_, names)| names.as_slice());
+        crate::caption_assist::publish(studio, track_id, layout_terms, assist);
         let names: Vec<slint::SharedString> = tracks
             .iter()
             .map(|track| track.id.as_str().into())
@@ -1627,6 +1642,20 @@ fn caption_style_override(clip: &concat_project::model::Clip) -> Option<bool> {
     clip.extra
         .get(concat_project::commands::CAPTION_STYLE_OVERRIDE_KEY)
         .and_then(|value| value.as_bool())
+}
+
+fn parse_caption_terms(table: &str) -> Option<Vec<(&str, &str)>> {
+    let mut terms = Vec::new();
+    for line in table.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        let (variant, canonical) = line.split_once('→')?;
+        let (variant, canonical) = (variant.trim(), canonical.trim());
+        if variant.is_empty() || canonical.is_empty() || terms.iter().any(|(old, _)| *old == variant) {
+            return None;
+        }
+        terms.push((variant, canonical));
+    }
+    terms.sort_by_key(|(variant, _)| std::cmp::Reverse(variant.len()));
+    Some(terms)
 }
 
 fn replace_caption_terms(mut words: &str, terms: &[(&str, &str)]) -> String {

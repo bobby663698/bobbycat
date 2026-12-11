@@ -6,7 +6,7 @@ import { Button, Modal } from "../primitives/modal.slint";
 
 import { CheckBox } from "std-widgets.slint";
 
-export struct PauseRow { label: string, checked: bool }
+export struct PauseRow { label: string, checked: bool, at-playhead: bool }
 
 export struct PauseData {
     open: bool,
@@ -113,7 +113,8 @@ export component PauseDialog inherits Modal {
             }
             Text {
                 text: row.label;
-                color: Theme.fg;
+                color: row.at-playhead ? Theme.accent : Theme.fg;
+                font-weight: row.at-playhead ? 700 : 400;
                 font-size: Theme.fs;
                 wrap: word-wrap;
                 vertical-alignment: center;

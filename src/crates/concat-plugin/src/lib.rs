@@ -62,3 +62,7 @@ pub use permissions::{Capability, Grant};
 /// Native Frei0r 1.x video filters.
 #[cfg(any(unix, windows))]
 pub mod frei0r;
+
+/// First native CLAP offline stereo adapter.
+#[cfg(any(unix, windows))]
+pub mod clap;

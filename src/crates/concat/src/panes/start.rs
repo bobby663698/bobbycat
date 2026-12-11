@@ -335,10 +335,12 @@ impl StartPane {
                 if !projects::is_project(Path::new(&path)) {
                     studio.notify(&tf("start.folderMissing", &[&path]), true);
                     studio.recents = projects::recents(&studio.host.dirs.config);
+                    studio.offer_project_history(path.into());
                     return;
                 }
                 if let Err(error) = studio.open_project_at(&path) {
                     studio.notify(&error, true);
+                    studio.offer_project_history(path.into());
                 }
             }
             StartMsg::ForgetRecent(path) => {
@@ -497,10 +499,12 @@ impl StartPane {
         }
         if !projects::is_project(folder) {
             studio.notify(&tf("start.notBobbyCatProjectFolder", &[&path]), true);
+            studio.offer_project_history(folder.to_path_buf());
             return;
         }
         if let Err(error) = studio.open_project_at(&path) {
             studio.notify(&error, true);
+            studio.offer_project_history(folder.to_path_buf());
         }
     }
 

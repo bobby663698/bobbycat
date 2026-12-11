@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Button, Modal } from "../primitives/modal.slint";
+import { FocusRing } from "../primitives/focus-ring.slint";
+
+export struct ClipAudioReviewData {
+    open: bool,
+    busy: bool,
+    name: string,
+    range: string,
+    status: string,
+    peak: string,
+    loudness: string,
+    suspect: string,
+    rows: [string],
+}
+
+component ReviewButton inherits Button {
+    public function take-focus() { keyboard.focus(); }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    keyboard := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    FocusRing { active: keyboard.has-focus; }
+}
+
+export component ClipAudioReviewDialog inherits Modal {
+    in property <ClipAudioReviewData> data;
+    callback dismissed();
+    callback rescanned();
+    callback located(int);
+
+    open: root.data.open;
+    title: I18n.t("clipAudioReview.title");
+    surface-width: 500px;
+    surface-height: 400px;
+    closed => { root.dismissed(); }
+    property <bool> review-open: root.data.open;
+    changed review-open => { if (root.review-open) { close.take-focus(); } }
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 8px;
+        Text { text: root.data.name; color: Theme.fg; overflow: elide; }
+        Text { text: root.data.range; color: Theme.fg-muted; }
+        Text {
+            text: I18n.t("clipAudioReview.scope");
+            color: Theme.fg-muted;
+            wrap: word-wrap;
+        }
+        if root.data.status != "": Text {
+            text: root.data.status;
+            color: Theme.fg;
+            wrap: word-wrap;
+        }
+        if root.data.peak != "": HorizontalLayout {
+            spacing: 12px;
+            Text { text: I18n.t1("clipAudioReview.peak", root.data.peak); color: Theme.fg; }
+            Text { text: I18n.t1("clipAudioReview.loudness", root.data.loudness); color: Theme.fg; }
+        }
+        if root.data.suspect != "": Text {
+            text: root.data.suspect;
+            color: Theme.fg;
+            wrap: word-wrap;
+        }
+        Flickable {
+            vertical-stretch: 1;
+            min-height: 32px;
+            viewport-width: self.width;
+            viewport-height: intervals.preferred-height;
+            intervals := VerticalLayout {
+                width: parent.width;
+                spacing: 4px;
+                for row[index] in root.data.rows: ReviewButton {
+                    label: I18n.t1("clipAudioReview.jump", row);
+                    clicked => { root.located(index); }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            ReviewButton {
+                label: I18n.t("clipAudioReview.retest");
+                enabled: !root.data.busy;
+                clicked => { root.rescanned(); }
+            }
+            close := ReviewButton {
+                label: I18n.t("ai.close");
+                clicked => { root.dismissed(); }
+            }
+        }
+    }
+}

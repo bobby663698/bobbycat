@@ -607,7 +607,7 @@ impl Studio {
     /// so the path is read from what it left behind. A clip on the same lane
     /// as the mask, or one with no track yet, is left alone.
     pub(crate) fn bind_clip_to_last_mask(&mut self, clip_id: &str) {
-        let Some((mask_clip_id, mask_id)) = self.track.last_mask.clone() else {
+        let Some((mask_clip_id, mask_id)) = crate::panes::tracking::follow_mask(self) else {
             self.notify(&t("tracking.noTrack"), true);
             return;
         };

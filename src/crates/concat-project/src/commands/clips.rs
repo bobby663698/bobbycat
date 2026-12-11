@@ -9,6 +9,36 @@
 use super::*;
 use crate::speed;
 
+/// Persisted identity for an editor-created clip group.
+pub const CLIP_GROUP_KEY: &str = "bobbycatClipGroup";
+
+/// The optional group carried by this clip.
+pub fn clip_group(clip: &Clip) -> Option<&str> {
+    clip.extra
+        .get(CLIP_GROUP_KEY)
+        .and_then(serde_json::Value::as_str)
+}
+
+/// Expand the named clips to every member of their groups in timeline order.
+pub fn linked_clip_ids(timeline: &Timeline, clip_ids: &[String]) -> Vec<String> {
+    let selected: HashSet<_> = clip_ids.iter().map(String::as_str).collect();
+    let groups: HashSet<_> = timeline
+        .clips
+        .iter()
+        .filter(|clip| selected.contains(clip.id.as_str()))
+        .filter_map(|clip| clip_group(clip))
+        .collect();
+    timeline
+        .clips
+        .iter()
+        .filter(|clip| {
+            selected.contains(clip.id.as_str())
+                || clip_group(clip).is_some_and(|group| groups.contains(group))
+        })
+        .map(|clip| clip.id.clone())
+        .collect()
+}
+
 /// Applies one of this module's commands. Any other is a routing error.
 pub(super) fn apply(
     project: &mut Project,
@@ -198,6 +228,51 @@ pub(super) fn apply(
                 created_id: Some(id),
                 applied: true,
             })
+        }
+
+        Command::AddTrackedBlur { clip_id, name, mask } => {
+            let timeline = project.active_mut();
+            let Some(source) = timeline.clip(&clip_id) else {
+                return Ok(Outcome::default());
+            };
+            if source.kind != ClipKind::Video || source.speed_curve.is_some()
+                || source.masks.iter().any(|mask| mask.mode != crate::model::MaskMode::None)
+                || mask.mode != crate::model::MaskMode::Add
+                || mask.tracking.as_ref().is_none_or(|tracking| tracking.source_clip != source.id)
+            {
+                return Ok(Outcome::default());
+            }
+            let Some(index) = timeline.tracks.iter().position(|track| track.id == source.track_id) else {
+                return Err(CommandError::TrackGone);
+            };
+            let mut overlay = source.clone();
+            let track_id = mint.next("t");
+            let clip_id = mint.next("c");
+            overlay.id = clip_id.clone();
+            overlay.track_id = track_id.clone();
+            overlay.name = name;
+            overlay.muted = Some(true);
+            overlay.volume = 0.0;
+            overlay.filters.clear();
+            overlay.detached_from = None;
+            overlay.transition_in = None;
+            overlay.fade_in = 0.0;
+            overlay.fade_out = 0.0;
+            overlay.opacity = 1.0;
+            overlay.keys.retain(|key| !matches!(key.property, KeyProperty::Opacity | KeyProperty::Volume));
+            overlay.masks = Mask::tidy_all(vec![mask]);
+            let mut blur = AppliedFilter::new("concat.gaussian-blur");
+            blur.params.insert("radius".to_owned(), 50.0);
+            overlay.video_effects.push(blur);
+            overlay.extra.remove(CLIP_GROUP_KEY);
+            timeline.tracks.insert(index + 1, Track {
+                id: track_id,
+                visible: true,
+                muted: true,
+                extra: Default::default(),
+            });
+            timeline.clips.push(Arc::new(overlay));
+            Ok(Outcome { created_id: Some(clip_id), applied: true })
         }
 
         Command::AddLayerClip {
@@ -471,6 +546,51 @@ pub(super) fn apply(
                 created_id: created,
                 applied,
             })
+        }
+
+        Command::RenderClipClap { clip_id, item, plugin_id, parameters, render_id } => {
+            let Some(clip) = project.active().clip(&clip_id) else {
+                return Ok(Outcome::default());
+            };
+            if clip.kind != ClipKind::Audio
+                || item.kind != MediaKind::Audio
+                || plugin_id.is_empty()
+                || render_id.is_empty()
+                || parameters.values().any(|value| !value.is_finite())
+                || project.media.iter().any(|existing| existing.path == item.path)
+            {
+                return Ok(Outcome::default());
+            }
+            let original = clip.media_id.clone();
+            let original_stream = clip.audio_stream;
+            let Outcome { created_id: Some(processed), .. } =
+                super::media::apply(project, mint, Command::AddMedia { item })? else {
+                    return Ok(Outcome::default());
+                };
+            let asset = project.media.iter_mut().find(|item| item.id == processed).expect("just added");
+            asset.extra.insert(Clip::CLAP_AUDIO_KEY.into(), serde_json::Value::String(render_id.clone()));
+            let rendered = crate::model::ClapAudio {
+                original, original_stream, processed, render_id, plugin_id, parameters, bypassed: false,
+            };
+            project.active_mut().clip_mut(&clip_id).expect("clip was checked").extra.insert(
+                Clip::CLAP_AUDIO_KEY.into(), serde_json::json!(rendered),
+            );
+            Ok(Outcome { applied: true, created_id: None })
+        }
+
+        Command::BypassClipClap { clip_id, bypassed } => {
+            let Some(clip) = project.active_mut().clip_mut(&clip_id) else {
+                return Ok(Outcome::default());
+            };
+            let Some(mut rendered) = clip.clap_audio() else {
+                return Ok(Outcome::default());
+            };
+            if rendered.bypassed == bypassed {
+                return Ok(Outcome::default());
+            }
+            rendered.bypassed = bypassed;
+            clip.extra.insert(Clip::CLAP_AUDIO_KEY.into(), serde_json::json!(rendered));
+            Ok(Outcome { applied: true, created_id: None })
         }
 
         Command::ReplaceClipMedia {
@@ -790,6 +910,40 @@ pub(super) fn apply(
             Ok(Outcome {
                 created_id: Some(first.id.clone()),
                 applied: true,
+            })
+        }
+
+        Command::SetClipGroup { clip_ids, grouped } => {
+            let timeline = project.active_mut();
+            let linked: HashSet<_> = linked_clip_ids(timeline, &clip_ids).into_iter().collect();
+            if linked.len() < 2 && grouped {
+                return Ok(Outcome::default());
+            }
+            if grouped {
+                let mut groups = timeline
+                    .clips
+                    .iter()
+                    .filter(|clip| linked.contains(&clip.id))
+                    .map(|clip| clip_group(clip));
+                if let Some(Some(existing)) = groups.next() {
+                    if groups.all(|group| group == Some(existing)) {
+                        return Ok(Outcome::default());
+                    }
+                }
+            }
+            let identity = grouped.then(|| serde_json::Value::String(mint.next("cg")));
+            let mut applied = false;
+            for clip in timeline.clips_where(|clip| linked.contains(&clip.id)) {
+                if let Some(identity) = &identity {
+                    clip.extra.insert(CLIP_GROUP_KEY.into(), identity.clone());
+                    applied = true;
+                } else {
+                    applied |= clip.extra.remove(CLIP_GROUP_KEY).is_some();
+                }
+            }
+            Ok(Outcome {
+                created_id: None,
+                applied,
             })
         }
 
@@ -1165,6 +1319,11 @@ pub fn why_not_merge(timeline: &Timeline, clip_ids: &[String]) -> Option<String>
         .any(|clip| clip.audio_stream != clips[0].audio_stream)
     {
         return Some("Merged clips must play the same audio track.".to_owned());
+    }
+
+    let first_clap = clips[0].clap_audio();
+    if clips.iter().skip(1).any(|clip| clip.clap_audio() != first_clap) {
+        return Some("Merged clips must use the same CLAP audio treatment.".to_owned());
     }
 
     let mut ordered = clips.clone();

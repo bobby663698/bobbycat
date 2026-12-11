@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use std::sync::Arc;
+//! Disposable timelines for auditioning a pause removal.
 
 use crate::commands::{self, Command, IdMint};
-use crate::model::Project;
+use crate::model::{ClipKind, Project, ranges::MIN_CLIP_DURATION};
 
-/// Builds a short, disposable timeline showing the join across a proposed
-/// removal. Uses the regular split command to preserve source time and keys.
+/// Builds a short, disposable view of the proposed edit. The same ripple
+/// command used by Apply keeps separate titles and marks on the right frames.
 pub fn preview_join(project: &Project, clip_id: &str, start: f64, end: f64) -> Option<Project> {
     const CONTEXT: f64 = 0.75;
+    const EPSILON: f64 = 1e-8;
     let clip = project.active().clip(clip_id)?;
     let clip_end = clip.start + clip.duration;
     if !start.is_finite()
@@ -19,58 +20,99 @@ pub fn preview_join(project: &Project, clip_id: &str, start: f64, end: f64) -> O
     {
         return None;
     }
-
+    let first = (start - CONTEXT).max(clip.start);
+    let last = start + (clip_end - end).min(CONTEXT);
+    let track = clip.track_id.clone();
     let mut scratch = project.clone();
-    scratch.active_mut().clips.retain(|clip| clip.id == clip_id);
     let mut mint = IdMint::default();
     mint.adopt_project(&scratch);
-    for time in [start, end, start - CONTEXT, end + CONTEXT] {
-        let Some(piece) = scratch
+    let outcome = commands::apply(
+        &mut scratch,
+        &mut mint,
+        Command::RemovePauses {
+            clip_id: clip_id.into(),
+            spans: vec![(start, end)],
+        },
+    )
+    .ok()?;
+    if !outcome.applied {
+        return None;
+    }
+
+    let timeline = scratch.active_mut();
+    let tail = timeline
+        .clips
+        .iter()
+        .find(|piece| {
+            piece.track_id == track
+                && (piece.start - start).abs() < EPSILON
+                && (piece.start + piece.duration - (clip_end - (end - start))).abs() < EPSILON
+        })?
+        .id
+        .clone();
+    timeline.clips.retain(|piece| {
+        piece.id == clip_id
+            || piece.id == tail
+            || (piece.kind == ClipKind::Text && piece.track_id != track)
+    });
+    for time in [first, last] {
+        let clip_ids: Vec<_> = scratch
             .active()
             .clips
             .iter()
-            .find(|clip| clip.start < time && time < clip.start + clip.duration)
-        else {
-            continue;
-        };
-        let id = piece.id.clone();
-        let outcome = commands::apply(
-            &mut scratch,
-            &mut mint,
-            Command::SplitClips {
-                clip_ids: vec![id],
-                time,
-            },
-        )
-        .ok()?;
-        if (time == start || time == end) && !outcome.applied {
-            return None;
+            .filter(|clip| {
+                clip.start + MIN_CLIP_DURATION < time
+                    && time < clip.start + clip.duration - MIN_CLIP_DURATION
+            })
+            .map(|clip| clip.id.clone())
+            .collect();
+        if !clip_ids.is_empty() {
+            commands::apply(
+                &mut scratch,
+                &mut mint,
+                Command::SplitClips { clip_ids, time },
+            )
+            .ok()?;
         }
     }
 
     let timeline = scratch.active_mut();
-    let mut before = timeline
-        .clips
-        .iter()
-        .find(|clip| clip.start < start && (clip.start + clip.duration - start).abs() < 1e-8)?
-        .clone();
-    let mut after = timeline
-        .clips
-        .iter()
-        .find(|clip| (clip.start - end).abs() < 1e-8)?
-        .clone();
-
-    let head = Arc::make_mut(&mut before);
-    head.start = 0.0;
-    head.transition_in = None;
-    Arc::make_mut(&mut after).start = head.duration;
-    timeline.clips = vec![before, after];
+    timeline.clips.retain(|clip| {
+        let clip_end = clip.start + clip.duration;
+        first < clip_end
+            && clip.start < last
+            && clip.start >= first - MIN_CLIP_DURATION
+            && clip_end <= last + MIN_CLIP_DURATION
+    });
+    for clip in timeline.clips_where(|_| true) {
+        let offset = (first - clip.start).max(0.0);
+        let end = (last - clip.start).min(clip.duration);
+        if offset > 0.0 || end < clip.duration {
+            let old_duration = clip.duration;
+            clip.source_start += crate::speed::source_consumed(clip, offset);
+            clip.rewindow_keys(old_duration, offset, end);
+            crate::speed::refit_curve(clip, old_duration, offset, end);
+            clip.duration = end - offset;
+        }
+        clip.start = (clip.start - first).max(0.0);
+        if clip.track_id == track && clip.start == 0.0 {
+            clip.transition_in = None;
+        }
+    }
+    timeline
+        .bookmarks
+        .retain(|mark| (first..last).contains(&mark.at));
+    for mark in &mut timeline.bookmarks {
+        mark.at -= first;
+    }
     Some(scratch)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+
     use crate::model::Clip;
 
     #[test]
@@ -100,5 +142,51 @@ mod tests {
         assert_eq!(project.active().clips.len(), 1);
         assert_eq!(project.active().clips[0].duration, 8.0);
         assert!(preview_join(&project, "c12", 4.0, 8.0).is_none());
+    }
+
+    #[test]
+    fn audition_includes_an_independent_caption_across_the_join() {
+        let mut project = Project::new();
+        let video_track = project.active().tracks[3].id.clone();
+        let caption_track = project.active().tracks[0].id.clone();
+        project.active_mut().linkage = true;
+        project.active_mut().clips.extend([
+            Arc::new(Clip {
+                id: "c20".into(),
+                track_id: video_track,
+                kind: ClipKind::Video,
+                start: 4.0,
+                duration: 8.0,
+                ..Clip::default()
+            }),
+            Arc::new(Clip {
+                id: "c21".into(),
+                track_id: caption_track,
+                kind: ClipKind::Text,
+                text: Some(crate::model::TextStyle {
+                    content: "Hand-edited caption".into(),
+                    ..Default::default()
+                }),
+                start: 5.5,
+                duration: 3.125,
+                ..Clip::default()
+            }),
+        ]);
+
+        let preview = preview_join(&project, "c20", 6.0, 8.0).unwrap();
+        let caption = preview.active().clip("c21").unwrap();
+        assert_eq!((caption.start, caption.duration), (0.25, 1.125));
+        assert_eq!(preview.active().clips.len(), 3);
+        assert_eq!(
+            caption.text.as_ref().unwrap().content,
+            "Hand-edited caption"
+        );
+        assert_eq!(
+            (
+                project.active().clip("c21").unwrap().start,
+                project.active().clip("c21").unwrap().duration
+            ),
+            (5.5, 3.125)
+        );
     }
 }

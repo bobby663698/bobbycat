@@ -83,6 +83,14 @@ export global Editor {
     /// bin at a file it just made; the sidebar reports a pick through
     /// `media-filter-changed` and reads the answer back from here.
     in-out property <MediaFilter> media-filter;
+    in-out property <int> media-sort;
+    in-out property <string> media-query;
+    in-out property <string> media-tags-id;
+    in-out property <string> media-tags-label;
+    in-out property <string> media-tags-text;
+    callback media-query-changed(query: string);
+    callback media-tags-save(text: string);
+    callback media-tags-dismiss();
     /// Bumped when the library should turn to its Media page: a file the
     /// editor made and put in the bin, selected, is there to be seen.
     in-out property <int> media-jump-token;
@@ -268,6 +276,8 @@ export global Editor {
     in-out property <int> output-height;
     in-out property <int> ratio-index;
     in-out property <int> quality-index;
+    in property <string> preview-dimensions;
+    in property <string> proxy-status;
     in-out property <bool> playing;
     in-out property <bool> has-picture;
     in-out property <string> preview-clip-name;

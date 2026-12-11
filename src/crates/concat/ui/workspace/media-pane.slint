@@ -33,7 +33,7 @@ export enum MediaKind { video, audio, image }
 /// the row that is highlighted when every import is on, which is why it is a
 /// value here and not the absence of one. `speech` is the Generated group's
 /// shelf: what the editor read aloud, which the Media rows leave out.
-export enum MediaFilter { all, video, audio, images, speech, processed }
+export enum MediaFilter { all, video, audio, images, speech, processed, favorites, recent }
 
 export struct MediaItemData {
     id: int,
@@ -57,6 +57,7 @@ export struct MediaItemData {
     /// The file was not found on the last scan: draws a warning corner and
     /// a mark beside the name.
     missing: bool,
+    favorite: bool,
     selected: bool,
     /// Where the file is in the order of the selection, from 1, or 0 when
     /// it is not selected: the number a phone's pick wears, and the order
@@ -656,9 +657,9 @@ export component MediaCard inherits Rectangle {
                 y: thumb.height + 4px;
                 width: root.width;
                 height: 14px;
-                text: root.item.missing
+                text: (root.item.favorite ? "☆ " : "") + (root.item.missing
                     ? I18n.t("mediaPane.missingMark") + " " + root.item.name
-                    : root.item.name;
+                    : root.item.name);
                 color: root.item.missing ? Theme.danger
                     : root.item.selected ? Theme.fg : Theme.fg-muted;
                 font-size: Theme.fs-sm;
@@ -909,6 +910,7 @@ struct CatalogueItemData {
 // a plus on hover when it works, a "Soon" badge when it does not.
 component CatalogueCard inherits Rectangle {
     in property <CatalogueItemData> item;
+    in property <string> unavailable-label: I18n.t("mediaPane.soon");
     in property <Glyph> glyph: root.item.glyph;
     /// A card that shows before it adds: a click is `auditioned`, and only
     /// a double-click or the plus is `applied`. Otherwise a click applies.
@@ -1046,7 +1048,7 @@ component CatalogueCard inherits Rectangle {
                     soon := Text {
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
-                        text: I18n.t("mediaPane.soon");
+                        text: root.unavailable-label;
                         color: Theme.on-scrim;
                         font-size: Theme.fs-xs;
                     }
@@ -1235,12 +1237,13 @@ export component ShelfGrid inherits Rectangle {
         item: {
             id: entry.id,
             label: entry.name,
-            enabled: true,
+            enabled: !entry.unavailable,
             art: entry.art,
             glyph: root.glyph,
         };
+        unavailable-label: I18n.t("clipInspector.notInstalled");
         compact: root.compact;
-        payload: root.payload-kind == "" ? ""
+        payload: root.payload-kind == "" || entry.unavailable ? ""
             : "\{root.payload-kind}:\{entry.id}:\{entry.name}";
         auditions: root.auditions;
         auditioning: root.auditions && root.auditioning == entry.id;
@@ -1872,6 +1875,9 @@ export component MediaPane inherits Rectangle {
     /// its pick and the answer comes back here, so the editor can narrow
     /// the bin itself - to all its media, for a file it just made.
     in property <MediaFilter> filter: MediaFilter.all;
+    in property <string> query;
+    in property <int> sort;
+    callback query-changed(query: string);
     /// See Editor.media-jump-token: turn to the Media page.
     in property <int> jump-token;
     changed jump-token => { root.tab = 0; }
@@ -2314,6 +2320,19 @@ export component MediaPane inherits Rectangle {
                             clicked => { root.narrow(MediaFilter.images); }
                         }
 
+                        if root.categories-open: CategoryRow {
+                            height: 24px;
+                            label: I18n.t("mediaPane.favorites");
+                            current: root.filter == MediaFilter.favorites;
+                            clicked => { root.narrow(MediaFilter.favorites); }
+                        }
+                        if root.categories-open: CategoryRow {
+                            height: 24px;
+                            label: I18n.t("mediaPane.recentUse");
+                            current: root.filter == MediaFilter.recent;
+                            clicked => { root.narrow(MediaFilter.recent); }
+                        }
+
                         // What the editor made rather than the user
                         // imported, one shelf per origin. A voice read
                         // aloud is here and not under Audio, so the sound
@@ -2649,14 +2668,29 @@ export component MediaPane inherits Rectangle {
                     // Marked rather than worded: at the end of a row this
                     // narrow, "Sort: Added" costs more room than it earns, and
                     // the list behind it still spells all three out.
-                    Select {
+                    if root.filter != MediaFilter.recent: Select {
                         horizontal-stretch: 0;
                         width: self.natural-width;
                         options: [I18n.t("mediaPane.sortAdded"), I18n.t("mediaPane.sortName"),
                             I18n.t("mediaPane.sortType")];
                         icons: [Glyph.clock, Glyph.text-mark, Glyph.tag];
-                        current: 0;
+                        current: root.sort;
                         changed(index) => { root.sort-changed(index); }
+                    }
+                }
+
+                if root.tab == 0: HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    padding-bottom: 8px;
+
+                    SearchField {
+                        height: Theme.h;
+                        placeholder: I18n.t("mediaPane.searchProject");
+                        text: root.query;
+                        edited(query) => { root.query-changed(query); }
+                        property <string> saved-query: root.query;
+                        changed saved-query => { if (self.text != self.saved-query) { self.text = self.saved-query; } }
                     }
                 }
 
@@ -2715,7 +2749,10 @@ export component MediaPane inherits Rectangle {
 
                 if root.tab == 0 && root.items.length == 0: Empty {
                     glyph: Glyph.import;
-                    text: root.filter == MediaFilter.speech
+                    text: root.query != "" ? I18n.t("mediaPane.noSearchMatches")
+                        : root.filter == MediaFilter.favorites ? I18n.t("mediaPane.noFavorites")
+                        : root.filter == MediaFilter.recent ? I18n.t("mediaPane.noRecentUse")
+                        : root.filter == MediaFilter.speech
                         ? I18n.t("mediaPane.nothingReadAloudYet")
                         : root.filter == MediaFilter.processed
                         ? I18n.t("mediaPane.nothingRenderedYetRight")

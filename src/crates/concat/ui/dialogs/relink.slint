@@ -13,6 +13,7 @@ export struct MissingMediaItem {
     /// the folder it was in, the home folder as ~: the name is on the
     /// line above, so the whole path would only say it twice
     folder: string,
+    candidate: string,
     /// 0 video, 1 audio, 2 image: which mark the row leads with
     kind: int,
     /// how many clips use it, on every timeline: what Remove takes too
@@ -21,6 +22,9 @@ export struct MissingMediaItem {
 
 export struct RelinkData {
     open: bool,
+    reviewing: bool,
+    searching: bool,
+    can-apply: bool,
     items: [MissingMediaItem],
 }
 
@@ -52,14 +56,15 @@ export component RelinkDialog inherits Modal {
 
     /// One row's height; the list is as tall as its rows up to five of
     /// them, and scrolls past that.
-    property <length> row-h: 52px;
+    property <length> row-h: root.data.reviewing ? 84px : 52px;
 
     VerticalLayout {
         padding: 16px;
         spacing: 14px;
 
         Text {
-            text: I18n.t("relink.cantFind");
+            text: I18n.t(root.data.searching ? "relink.searching"
+                : root.data.reviewing ? "relink.reviewMatches" : "relink.cantFind");
             color: Theme.fg-muted;
             font-size: Theme.fs;
             wrap: word-wrap;
@@ -150,6 +155,14 @@ export component RelinkDialog inherits Modal {
                                         horizontal-stretch: 0;
                                     }
                                 }
+                                if root.data.reviewing: Text {
+                                    text: item.candidate;
+                                    color: Theme.fg;
+                                    font-size: Theme.fs-sm;
+                                    font-family: Theme.font-technical;
+                                    wrap: char-wrap;
+                                    overflow: elide;
+                                }
                             }
 
                             VerticalLayout {
@@ -180,7 +193,9 @@ export component RelinkDialog inherits Modal {
 
         ActionPair {
             cancel-label: I18n.t("relink.notNow");
-            action-label: I18n.t("relink.searchFolder");
+            action-label: I18n.t(root.data.can-apply ? "relink.applyMatches"
+                : "relink.searchFolder");
+            action-enabled: !root.data.searching;
             action-glyph: Glyph.folder;
             cancel => { root.dismiss(); }
             act => { root.relink-all(); }

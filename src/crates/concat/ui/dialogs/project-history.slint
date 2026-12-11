@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 BobbyCat contributors
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Glyph } from "../icons.slint";
+import { FocusButton, Modal } from "../primitives/modal.slint";
+import { Select } from "../primitives/select.slint";
+
+export struct ProjectHistoryData {
+    open: bool,
+    busy: bool,
+    can-recover: bool,
+    error: bool,
+    selected: int,
+    summary: string,
+    status: string,
+    entries: [string],
+}
+
+export component ProjectHistoryDialog inherits Modal {
+    in property <ProjectHistoryData> data;
+    callback pick(index: int);
+    callback recover();
+    callback dismiss();
+
+    open: root.data.open;
+    title: I18n.t("projectHistory.title");
+    surface-width: 510px;
+    dismissable: !root.data.busy;
+    closed => { root.dismiss(); }
+
+    property <bool> busy: root.data.busy;
+    property <bool> has-versions: root.data.entries.length > 0;
+
+    function focus-versions() {
+        root.reveal-item(versions.absolute-position.y, versions.height);
+        versions.take-focus();
+    }
+
+    function focus-close() {
+        root.reveal-item(close-button.absolute-position.y, close-button.height);
+        close-button.take-focus();
+    }
+
+    function focus-recover() {
+        root.reveal-item(recover-button.absolute-position.y, recover-button.height);
+        recover-button.take-focus();
+    }
+
+    function focus-history() {
+        if (root.busy) { keyboard.focus(); }
+        else if (root.has-versions) { root.focus-versions(); }
+        else { root.focus-close(); }
+    }
+
+    changed open => { if (root.open) { root.focus-history(); } }
+    changed busy => { if (root.open) { root.focus-history(); } }
+    init => { if (root.open) { root.focus-history(); } }
+
+    keyboard := FocusScope {
+        focus-on-tab-navigation: false;
+        focus-on-click: false;
+        min-height: body.min-height;
+        preferred-height: body.preferred-height;
+        capture-key-pressed(event) => {
+            if (event.text == Key.Escape || event.text == Key.Back) {
+                if (!root.data.busy) { root.dismiss(); }
+                return accept;
+            }
+            if (root.busy) { return accept; }
+            if (event.text == Key.Tab || event.text == Key.Backtab) {
+                let backward = event.text == Key.Backtab || event.modifiers.shift;
+                if (close-button.keyboard-focused) {
+                    if (!backward && recover-button.enabled) { root.focus-recover(); }
+                    else if (root.has-versions) { root.focus-versions(); }
+                    else if (recover-button.enabled) { root.focus-recover(); }
+                } else if (recover-button.keyboard-focused && recover-button.enabled) {
+                    if (backward || !root.has-versions) { root.focus-close(); }
+                    else { root.focus-versions(); }
+                } else {
+                    if (backward && recover-button.enabled) { root.focus-recover(); }
+                    else { root.focus-close(); }
+                }
+                return accept;
+            }
+            return reject;
+        }
+
+        body := VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+
+            versions := Select {
+                height: root.has-versions ? Theme.h : 0px;
+                visible: root.has-versions;
+                options: root.data.entries;
+                current: root.data.selected;
+                enabled: root.has-versions && !root.busy;
+                placeholder: I18n.t("projectHistory.chooseVersion");
+                accessible-role: combobox;
+                accessible-label: self.placeholder;
+                accessible-enabled: self.enabled;
+                changed(index) => { root.pick(index); }
+            }
+
+            Text {
+                wrap: word-wrap;
+                font-size: Theme.fs;
+                color: Theme.fg-muted;
+                text: root.data.busy ? I18n.t("projectHistory.working")
+                    : root.data.entries.length == 0 && root.data.status == ""
+                        ? I18n.t("projectHistory.empty")
+                        : root.data.summary;
+                visible: self.text != "";
+            }
+
+            if root.data.can-recover: Text {
+                wrap: word-wrap;
+                text: I18n.t("projectHistory.copyHint");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+            }
+
+            if root.data.status != "": Text {
+                wrap: char-wrap;
+                text: root.data.status;
+                color: root.data.error ? Theme.danger : Theme.fg;
+                font-size: Theme.fs;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                close-button := FocusButton {
+                    label: I18n.t("projectHistory.close");
+                    enabled: !root.data.busy;
+                    clicked => { root.dismiss(); }
+                }
+                recover-button := FocusButton {
+                    label: I18n.t("projectHistory.recover");
+                    glyph: Glyph.folder;
+                    primary: true;
+                    enabled: !root.data.busy && root.data.can-recover;
+                    clicked => { root.recover(); }
+                }
+            }
+        }
+    }
+}

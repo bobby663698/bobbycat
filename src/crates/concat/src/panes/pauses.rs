@@ -32,6 +32,7 @@ pub struct PausePane {
     rows: Vec<SharedString>,
     ranges: Vec<(f64, f64)>,
     checked: Vec<bool>,
+    playhead_row: Option<usize>,
     subject: Option<(String, u64)>,
 }
 
@@ -45,9 +46,11 @@ impl PausePane {
                 self.rows
                     .iter()
                     .zip(&self.checked)
-                    .map(|(label, &checked)| PauseRow {
+                    .enumerate()
+                    .map(|(index, (label, &checked))| PauseRow {
                         label: label.clone(),
                         checked,
+                        at_playhead: self.playhead_row == Some(index),
                     })
                     .collect::<Vec<_>>(),
             )),
@@ -63,6 +66,7 @@ impl PausePane {
                         && studio.sole_selection().as_ref() == Some(id)
                 }) {
                     self.open = true;
+                    self.follow_playhead(studio.playhead);
                     return;
                 }
                 *self = Self {
@@ -120,21 +124,23 @@ impl PausePane {
                     .zip(&self.checked)
                     .filter_map(|(&range, &checked)| checked.then_some(range))
                     .collect();
-                let Some(first_cut) = spans.iter().map(|&(start, _)| start).min_by(f64::total_cmp) else {
+                let Some(first_cut) = spans.iter().map(|&(start, _)| start).min_by(f64::total_cmp)
+                else {
                     return;
                 };
                 let Some(clip) = studio.clip(id) else {
                     return;
                 };
                 let timeline = studio.project().active();
-                let follows_main = timeline.linkage
-                    && timeline.background_lane() == Some(clip.track_id.as_str());
+                let follows_main =
+                    timeline.linkage && timeline.background_lane() == Some(clip.track_id.as_str());
                 if studio.locked(&clip.track_id)
-                    || (follows_main && timeline.clips.iter().any(|other| {
-                        other.track_id != clip.track_id
-                            && other.start >= first_cut - 1e-6
-                            && studio.locked(&other.track_id)
-                    }))
+                    || (follows_main
+                        && timeline.clips.iter().any(|other| {
+                            other.track_id != clip.track_id
+                                && other.start >= first_cut - 1e-6
+                                && studio.locked(&other.track_id)
+                        }))
                 {
                     self.status = t("pauses.trackLocked");
                     return;
@@ -168,6 +174,7 @@ impl PausePane {
                         };
                         self.checked = vec![true; candidates.len()];
                         self.ranges = candidates.clone();
+                        self.follow_playhead(studio.playhead);
                         self.rows = candidates
                             .into_iter()
                             .map(|(start, end)| {
@@ -184,6 +191,12 @@ impl PausePane {
         }
     }
 
+    fn follow_playhead(&mut self, position: f32) {
+        self.playhead_row = self
+            .ranges
+            .iter()
+            .position(|&(start, end)| (start as f32..=end as f32).contains(&position));
+    }
     fn run(&mut self, studio: &mut Studio, minimum: &str, margin: &str) {
         if self.busy {
             return;

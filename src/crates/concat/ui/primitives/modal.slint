@@ -6,6 +6,7 @@ import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { Tip } from "tooltip.slint";
 import { Select } from "select.slint";
+import { FocusRing } from "focus-ring.slint";
 
 // The dialog layer this tree did not have.
 //
@@ -60,6 +61,13 @@ export component Modal inherits Rectangle {
     callback closed();
     /// A floating card was pressed on its header: it wants to be in front.
     callback raised();
+
+    public function reveal-item(y: length, height: length) {
+        let top = y - scroller.absolute-position.y;
+        let delta = top < 0px ? -top : Math.min(0px, scroller.height - top - height);
+        scroller.content-y = Math.min(0px, Math.max(scroller.height - scroller.content-height,
+            scroller.content-y + delta));
+    }
 
     visible: root.open;
     // A card opened comes to the front.
@@ -470,6 +478,28 @@ export component Button inherits Rectangle {
     }
 }
 
+export component FocusButton inherits Button {
+    out property <bool> keyboard-focused: keys.has-focus;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    public function take-focus() { keys.focus(); }
+
+    keys := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    FocusRing { active: keys.has-focus; }
+}
+
 /// A dialog's Cancel and its go-ahead, in the platform's order: the
 /// go-ahead first on Windows, last on macOS and Linux (`Theme.ok-first`).
 /// Right-aligned, as every desktop lays them.
@@ -866,6 +896,7 @@ export component Field inherits Rectangle {
     /// `edited`, and this is re-seeded from whatever the caller does with it.
     in property <string> value;
     in property <string> placeholder;
+    in property <string> field-label;
     /// numbers, paths and names read better in the technical face
     in property <bool> technical;
     /// Drawn as dots, the way a password field is: for a token that is
@@ -902,6 +933,8 @@ export component Field inherits Rectangle {
     clip: true;
 
     animate background, border-color { duration: 100ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
+
+    public function take-focus() { input.focus(); }
 
     // The text being edited, held separately from `value`.
     //
@@ -955,6 +988,7 @@ export component Field inherits Rectangle {
             height: self.preferred-height;
             text <=> root.draft;
             input-type: root.secret ? InputType.password : InputType.text;
+            accessible-label: root.field-label;
             color: Theme.fg;
             font-family: root.technical ? Theme.font-technical : Theme.font;
             font-size: Theme.fs;

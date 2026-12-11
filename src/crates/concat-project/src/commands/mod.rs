@@ -13,10 +13,10 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::model::{
-    AppliedFilter, AudioTrack, Background, Bookmark, Clip, ClipKind, ClipMotion, ColorRange,
-    ColorSpace, Crop, CustomFont, Cutout, CutoutMode, Enhanced, Framing, KeyEase, KeyProperty,
-    Mask, MediaItem, MediaKind, MediaOrigin, Project, RunStyle, Scene, ShapeStyle, SpeedPoint,
-    Stabilize, Stroke, TextStyle, Timeline, Track, Transition, VideoSettings, VoiceMix,
+    AppliedFilter, AudioTrack, Background, Bookmark, BookmarkColor, Clip, ClipKind, ClipMotion,
+    ColorRange, ColorSpace, Crop, CustomFont, Cutout, CutoutMode, Enhanced, Framing, KeyEase,
+    KeyProperty, Mask, MediaItem, MediaKind, MediaOrigin, Project, RunStyle, Scene, ShapeStyle,
+    SpeedPoint, Stabilize, Stroke, TextStyle, Timeline, Track, Transition, VideoSettings, VoiceMix,
 };
 
 mod audio;
@@ -24,7 +24,10 @@ mod clips;
 mod design;
 pub use design::DesignClip;
 mod remove_pauses;
-pub use clips::{PlayheadSide, consolidation_clips, delete_to_playhead, why_not_merge};
+pub use clips::{
+    CLIP_GROUP_KEY, PlayheadSide, clip_group, consolidation_clips, delete_to_playhead,
+    linked_clip_ids, why_not_merge,
+};
 mod media;
 mod properties;
 mod timelines;
@@ -339,6 +342,29 @@ pub enum Command {
         /// True when the file at the item's path was not found.
         missing: bool,
     },
+    /// Edits the project's own media-bin labels without replacing the file.
+    SetMediaOrganization {
+        media_id: String,
+        #[serde(default)]
+        favorite: Option<bool>,
+        #[serde(default)]
+        tags: Option<Vec<String>>,
+    },
+    /// Links a rendered audio asset and its CLAP recipe to an audio clip.
+    #[serde(skip)]
+    RenderClipClap {
+        clip_id: String,
+        item: NewMedia,
+        plugin_id: String,
+        parameters: std::collections::BTreeMap<u32, f64>,
+        render_id: String,
+    },
+    /// Selects the original source or its processed file without losing settings.
+    #[serde(skip)]
+    BypassClipClap {
+        clip_id: String,
+        bypassed: bool,
+    },
     /// Swaps the user's file into a template slot in place. The slot keeps
     /// its id so clips keep working; start, duration and speed stay the
     /// template's, while the in-point resets and each clip's kind and name
@@ -467,6 +493,16 @@ pub enum Command {
         /// What the lane calls it: the figure's name in the interface's
         /// language, which the document cannot know.
         name: String,
+    },
+    /// Adds a masked, silent blur copy immediately above a tracked video.
+    #[serde(skip)]
+    AddTrackedBlur {
+        /// The source video clip, which itself is kept unchanged.
+        clip_id: String,
+        /// Localized name of the resulting blur overlay.
+        name: String,
+        /// The tracked region as a mask in the source's own frame.
+        mask: Mask,
     },
     /// Places a layer: a look or an effect over a span of the timeline that
     /// treats everything beneath it. No media; the chain starts as the one
@@ -802,6 +838,13 @@ pub enum Command {
         /// The cut point, in timeline seconds.
         time: f64,
     },
+    /// Groups a selection with any already-linked members, or clears their group.
+    SetClipGroup {
+        /// The selection on the active timeline.
+        clip_ids: Vec<String>,
+        /// False clears the groups of the selected clips.
+        grouped: bool,
+    },
     /// Points a clip at another file - the enhanced or reversed copy of
     /// its media - adding the file to the bin first when it is not there.
     /// The clip's length, looks and name are kept, and its in-point unless
@@ -1040,6 +1083,34 @@ pub enum Command {
     /// Adds a fresh timeline - four new lanes, "Timeline N" after the
     /// highest in use - and makes it active. Mints a "tl" id.
     AddTimeline,
+    /// Aligns two camera clips and an audio master using their placed timeline times.
+    CreateMulticam {
+        /// First and second video clip IDs.
+        angle_ids: [String; 2],
+        /// Standalone master audio clip ID.
+        audio_id: String,
+        /// Name of the new editable timeline.
+        name: String,
+    },
+    /// Switches the remaining picture segment from the playhead to camera A or B.
+    CutMulticam {
+        /// The playhead in the new timeline.
+        at: f64,
+        /// Zero for camera A or one for camera B.
+        angle: usize,
+    },
+    /// Rolls a camera boundary while keeping the two clips synced and the master untouched.
+    MoveMulticamCut {
+        /// The camera clip to the right of the boundary.
+        right_id: String,
+        /// The new absolute playhead timestamp.
+        at: f64,
+    },
+    /// Slips camera B against the unchanged master audio by an explicit number of seconds.
+    CorrectMulticamB {
+        /// Positive advances camera B's media; negative backs it up.
+        offset: f64,
+    },
     /// Copies a timeline into a new active tab with the requested frame size.
     /// Media stays shared; tracks, clips and bookmarks get new identities.
     /// An unknown timeline, unsuitable frame size or blank name is a no-op.
@@ -1146,6 +1217,28 @@ pub enum Command {
         /// The label shown in the strip; trimmed before it lands.
         label: String,
     },
+    /// Creates a marker with a chosen color and optional chapter boundary.
+    CreateBookmark {
+        /// Timeline seconds.
+        at: f64,
+        /// Display name.
+        label: String,
+        /// Accent color.
+        color: BookmarkColor,
+        /// Start a chapter at this marker.
+        chapter: bool,
+    },
+    /// Updates a marker's display details as one undoable change.
+    SetBookmarkDetails {
+        /// The marker to update.
+        bookmark_id: String,
+        /// Display name.
+        label: String,
+        /// Accent color.
+        color: BookmarkColor,
+        /// Start a chapter at this marker.
+        chapter: bool,
+    },
     /// Removes a bookmark by id. An unknown id is a no-op.
     RemoveBookmark {
         /// The bookmark to remove.
@@ -1230,6 +1323,9 @@ pub enum CommandError {
         "Select subtitles on one track, within one linked constant-speed main video clip, with room to split between them."
     )]
     InvalidCaptionRemoval,
+    /// A multicam source, cut or manual correction was outside the synchronized range.
+    #[error("Choose two overlapping camera clips and one audio master, or check the camera time bounds.")]
+    InvalidMulticam,
     /// Removing a pause would remove a linked subtitle entirely.
     #[error("A pause covers an entire subtitle. Deselect that pause to preserve the subtitle.")]
     PauseWouldRemoveSubtitle,
@@ -1318,6 +1414,9 @@ impl IdMint {
             }
             for clip in &timeline.clips {
                 self.adopt(&clip.id);
+                if let Some(group) = clip_group(clip) {
+                    self.adopt(group);
+                }
             }
             for bookmark in &timeline.bookmarks {
                 self.adopt(&bookmark.id);
@@ -1397,9 +1496,14 @@ impl Command {
         match self {
             Command::Batch { commands } => commands.iter().any(Command::has_non_finite),
             Command::InsertDesignClips { clips, start } => {
-                bad([*start]) || clips.iter().any(|entry| {
-                    bad([entry.clip.start, entry.clip.duration, *start + entry.clip.start])
-                })
+                bad([*start])
+                    || clips.iter().any(|entry| {
+                        bad([
+                            entry.clip.start,
+                            entry.clip.duration,
+                            *start + entry.clip.start,
+                        ])
+                    })
             }
             Command::AddMedia { item }
             | Command::FillSlot { item, .. }
@@ -1582,9 +1686,10 @@ pub fn apply(
         return Err(CommandError::NotANumber);
     }
     match command {
-        Command::ConfirmSubtitlePair { source_id, translation_id } => {
-            crate::bilingual::confirm(project.active_mut(), source_id, translation_id)
-        }
+        Command::ConfirmSubtitlePair {
+            source_id,
+            translation_id,
+        } => crate::bilingual::confirm(project.active_mut(), source_id, translation_id),
         Command::InsertDesignClips { clips, start } => design::insert(project, mint, clips, start),
         Command::Batch { commands } => {
             // All or nothing: apply to a staged copy and commit only a fully
@@ -1610,6 +1715,7 @@ pub fn apply(
         command @ (Command::AddMedia { .. }
         | Command::SetMediaPlaceholder { .. }
         | Command::SetMediaMissing { .. }
+        | Command::SetMediaOrganization { .. }
         | Command::FillSlot { .. }
         | Command::RemoveMedia { .. }
         | Command::AddFont { .. }
@@ -1622,12 +1728,16 @@ pub fn apply(
         | Command::AddTextClip { .. }
         | Command::AddShapeClip { .. }
         | Command::AddLayerClip { .. }
+        | Command::AddTrackedBlur { .. }
         | Command::AddTransitionClip { .. }
         | Command::MoveClips { .. }
         | Command::TrimClip { .. }
         | Command::SplitClips { .. }
+        | Command::SetClipGroup { .. }
         | Command::FreezeFrame { .. }
         | Command::ReplaceClipMedia { .. }
+        | Command::RenderClipClap { .. }
+        | Command::BypassClipClap { .. }
         | Command::SetClipEnhanced { .. }
         | Command::MergeClips { .. }
         | Command::ConsolidateClips { .. }
@@ -1675,6 +1785,14 @@ pub fn apply(
         command @ (Command::AddTrack { .. }
         | Command::RemoveTrack { .. }
         | Command::SetTrackFlag { .. }) => tracks::apply(project, mint, command),
+        Command::CreateMulticam { angle_ids, audio_id, name } => {
+            crate::multicam::create(project, mint, angle_ids, audio_id, name)
+        }
+        Command::CutMulticam { at, angle } => crate::multicam::cut(project, mint, at, angle),
+        Command::MoveMulticamCut { right_id, at } => {
+            crate::multicam::move_cut(project, &right_id, at)
+        }
+        Command::CorrectMulticamB { offset } => crate::multicam::correct_b(project, offset),
         command @ (Command::AddTimeline
         | Command::DeriveTimeline { .. }
         | Command::SetTimelineVideo { .. }
@@ -1689,6 +1807,8 @@ pub fn apply(
         | Command::RemoveScene { .. }
         | Command::MoveTimelineToScene { .. }
         | Command::AddBookmark { .. }
+        | Command::CreateBookmark { .. }
+        | Command::SetBookmarkDetails { .. }
         | Command::RemoveBookmark { .. }
         | Command::RenameBookmark { .. }) => timelines::apply(project, mint, command),
     }

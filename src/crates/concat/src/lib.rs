@@ -1041,6 +1041,20 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_media_sort_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Media(MediaMsg::SortChanged(index)));
     }));
+    editor.on_media_query_changed(on_window!(|state, query: SharedString| {
+        state.handle(Msg::Media(MediaMsg::SearchChanged(query.to_string())));
+    }));
+    editor.on_media_tags_save(on_window!(|state, text: SharedString| {
+        if let Some(media_id) = state.media.tag_editor.take() {
+            let tags = text.as_str().split([',', '，']).map(str::to_owned).collect();
+            state.apply(concat_project::Command::SetMediaOrganization {
+                media_id, favorite: None, tags: Some(tags),
+            });
+        }
+    }));
+    editor.on_media_tags_dismiss(on_window!(|state| {
+        state.media.tag_editor = None;
+    }));
     editor.on_media_select(on_window!(|state, row: i32, additive: bool| {
         state.handle(Msg::Media(MediaMsg::Select { row, additive }));
     }));
@@ -1631,6 +1645,21 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_music_ducking_action(on_window!(|state, action: crate::ui::DuckingAction, index: i32, value: SharedString| {
         state.music_ducking_action(action, index, value.as_str());
     }));
+    app.on_clip_audio_review_dismiss(on_window!(|state| {
+        state.close_clip_audio_review();
+    }));
+    app.on_clip_audio_review_rescan(on_window!(|state| {
+        state.rescan_clip_audio();
+    }));
+    app.on_clip_audio_review_locate(on_window!(|state, index: i32| {
+        state.locate_clip_audio(index);
+    }));
+    app.on_clip_attributes_confirm(on_window!(|state, values: crate::ui::ClipAttributeValues| {
+        state.confirm_clip_attributes(values);
+    }));
+    app.on_clip_attributes_dismiss(on_window!(|state| {
+        state.close_clip_attributes();
+    }));
     app.on_template_project_picked(on_window!(|state, id: SharedString| { state.pick_project_template(id.as_str()); }));
     app.on_template_slot_picked(on_window!(|state, id: SharedString| { state.pick_project_slot(id.as_str()); }));
     app.on_template_media(on_window!(|state, template: SharedString, slot: SharedString| {
@@ -1640,6 +1669,24 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_template_destination(on_window!(|state| { state.choose_project_template_destination(); }));
     app.on_template_create(on_window!(|state| { state.create_project_from_template(); }));
     app.on_template_dismiss(on_window!(|state| { state.project_templates = Default::default(); }));
+    app.on_project_history_pick(on_window!(|state, index: i32| { state.pick_project_history(index); }));
+    app.on_project_history_recover(on_window!(|state| { state.recover_project_history(); }));
+    app.on_project_history_dismiss(on_window!(|state| { state.dismiss_project_history(); }));
+    app.on_storage_folder(on_window!(|state, export: bool| { state.choose_storage_folder(export); }));
+    app.on_storage_refresh(on_window!(|state| { state.refresh_storage(); }));
+    app.on_storage_clear(on_window!(|state| { state.clear_storage_cache(); }));
+    app.on_clap_audio_choose(on_window!(|state| { state.choose_clap_audio(); }));
+    app.on_clap_audio_select(on_window!(|state, index: i32| { state.select_clap_audio(index); }));
+    app.on_clap_audio_param(on_window!(|state, row: i32, value: SharedString| {
+        state.edit_clap_parameter(row, value.as_str());
+    }));
+    app.on_clap_audio_run(on_window!(|state, original: bool, apply: bool| {
+        state.run_clap_audio(original, apply);
+    }));
+    app.on_clap_audio_bypass(on_window!(|state, bypassed: bool| { state.set_clap_bypass(bypassed); }));
+    app.on_clap_audio_stop(on_window!(|state| { state.stop_clap_audio(); }));
+    app.on_clap_audio_dismiss(on_window!(|state| { state.dismiss_clap_audio(); }));
+    app.on_storage_dismiss(on_window!(|state| { state.dismiss_storage(); }));
     app.on_series_kind(on_window!(|state, kind: i32| { state.series_kind(kind); }));
     app.on_series_pick(on_window!(|state, id: SharedString| { state.series_pick(id.as_str()); }));
     app.on_series_save(on_window!(|state, kind: i32, name: SharedString, replace: bool| {
@@ -1741,6 +1788,41 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             state.prefs.caption_style = Some(id.to_string());
             state.prefs.save(&state.host.dirs);
         }));
+    let editorial = app.global::<ui::Editorial>();
+    editorial.on_closed(on_window!(|state| { state.editorial_close(); }));
+    editorial.on_search(on_window!(|state, query: SharedString| {
+        state.editorial_search(query.to_string());
+    }));
+    editorial.on_save(on_window!(|state, id: SharedString, label: SharedString, color: i32, chapter: bool| {
+        state.editorial_save(id.as_str(), label.to_string(), color, chapter);
+    }));
+    editorial.on_remove(on_window!(|state, id: SharedString| {
+        state.editorial_remove(id.as_str());
+    }));
+    editorial.on_jump(on_window!(|state, id: SharedString, marker: bool| {
+        state.editorial_jump(id.as_str(), marker);
+    }));
+    editorial.on_export_chapter(on_window!(|state, id: SharedString| {
+        state.editorial_export(id.as_str());
+    }));
+    editorial.on_tab_changed(on_window!(|state, tab: ui::EditorialTab| {
+        state.editorial_tab(tab);
+    }));
+    editorial.on_rule_action(on_window!(|state, action: ui::EditorialRuleAction, value: SharedString| {
+        state.editorial_rule_action(action, value.as_str());
+    }));
+    editorial.on_pick_track(on_window!(|state, index: i32| {
+        state.editorial_pick_track(index);
+    }));
+    editorial.on_suggestion_action(on_window!(|state, id: SharedString, action: ui::EditorialSuggestionAction| {
+        state.editorial_suggestion_action(id.as_str(), action);
+    }));
+    editorial.on_review_action(on_window!(|state, id: SharedString, action: ui::EditorialReviewAction| {
+        state.editorial_review_action(id.as_str(), action);
+    }));
+    editorial.on_multicam_action(on_window!(|state, action: ui::EditorialMulticamAction, swap: bool, value: SharedString| {
+        state.editorial_multicam_action(action, swap, value.as_str());
+    }));
     let assist = app.global::<crate::ui::CaptionAssist>();
     assist.on_estimate(on_window!(|state, id: SharedString| {
         state.handle(Msg::Captions(CaptionsMsg::Assist(
@@ -1780,6 +1862,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     caption_workbench.on_row_picked(on_window!(|state, id: SharedString| {
         state.handle(Msg::Captions(CaptionsMsg::WorkbenchLocate(id.to_string())));
+    }));
+    caption_workbench.on_correction_terms_edited(on_window!(|state, table: SharedString| {
+        state.handle(Msg::Captions(CaptionsMsg::WorkbenchTermsEdited(table.to_string())));
     }));
     caption_workbench.on_correction_terms(on_window!(|state, table: SharedString| {
         state.handle(Msg::Captions(CaptionsMsg::WorkbenchTerms(table.to_string())));
@@ -2270,6 +2355,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             // Ctrl+B in a title split the clip and Backspace in a path field
             // deleted it; and Delete or Q with Export or Settings open cut
             // the timeline nobody could see.
+            if app.get_keyboard_modal_open() {
+                handled = true;
+                return;
+            }
             if action != "save" && (typing(&app) || shell.studio.borrow().sheet_open()) {
                 return;
             }
@@ -2443,6 +2532,14 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_ai_diagnose(on_window!(|state, model: bool| {
         state.handle(Msg::Ai(AiMsg::Diagnose(model)));
     }));
+    app.on_ai_model_setup(on_window!(|state, open: bool| {
+        state.handle(Msg::Ai(AiMsg::ModelSetup(open)));
+    }));
+    app.on_ai_model_save(on_window!(|state, base: SharedString, model: SharedString, key: SharedString, key_env: SharedString, protocol: i32| {
+        state.handle(Msg::Ai(AiMsg::SaveModel {
+            base: base.to_string(), model: model.to_string(), key: key.to_string(), key_env: key_env.to_string(), protocol,
+        }));
+    }));
     app.on_ai_asked(on_window!(|state| {
         state.handle(Msg::Ai(AiMsg::Ask));
     }));
@@ -2468,6 +2565,13 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_open_settings(on_window!(|state| {
         state.handle(Msg::Settings(SettingsMsg::Open));
     }));
+
+    // The Version page's address row: the project, in the desktop browser.
+    app.on_open_project_page(|| {
+        if let Err(error) = crate::platform::open_link("https://github.com/bobby663698/bobbycat") {
+            log::warn!("the project page did not open: {error}");
+        }
+    });
     // The theme is one bool on the Theme global, and every colour in the
     // tree is a binding away from it; it is also remembered.
     app.on_settings_theme_changed({
@@ -2958,12 +3062,16 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                         "project-template-use" => state.use_project_template(),
                         "series-design" => state.open_series_design(false),
                         "series-kit" => state.open_series_design(true),
+                        "replace-clip-file" => state.replace_clip_file(),
                         "design-logo" => state.replace_design_logo(),
                         "ducking" => state.music_ducking_action(crate::ui::DuckingAction::Open, -1, ""),
                         "archive-project" => state.archive_project(),
+                        "project-history" => state.show_project_history(),
                         "template-slot" => state.toggle_project_template_slot(),
                         "save-short" => state.save_short(false),
                         "save-bookmarked-short" => state.save_short(true),
+                        "editorial-find" => state.editorial_open(),
+                        "multicam" => state.open_multicam(),
                         "template" => state.save_template(),
                         "speech" => state.handle(Msg::Speech(SpeechMsg::Open)),
                         "scripts" => state.handle(Msg::Scripts(panes::scripts::ScriptsMsg::Open)),
@@ -2975,13 +3083,21 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                         "detect-pauses" => {
                             state.handle(Msg::Pause(panes::pauses::PauseMsg::Open));
                         }
-                        "clear-cache" => state.clear_project_cache(),
+                        "clear-cache" => state.show_storage(),
                         "settings" => state.handle(Msg::Settings(SettingsMsg::Open)),
                         "close-project" => {
                             // Back to the launch screen, not out of the
                             // app: a failed save keeps the project open and
                             // the notice below lands it on screen.
                             let _ = state.close_project();
+                        }
+                        "keyboard-batch-attributes" | "keyboard-paste-attributes" => {
+                            if let Some(id) = state.selection.first().cloned() {
+                                state.open_clip_attributes(&id, action.as_str() == "keyboard-paste-attributes");
+                            }
+                        }
+                        "keyboard-media-tags" => {
+                            state.media.tag_editor = state.keyboard_tag_media();
                         }
                         "undo" => state.undo(),
                         "redo" => state.redo(),

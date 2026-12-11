@@ -144,6 +144,11 @@ impl ExportPane {
         let timeline = plan.project.active();
         let source = match self.scope {
             ExportScope::Timeline => timeline.name.clone(),
+            ExportScope::Chapter => self
+                .chapter_marker(studio)
+                .map_or_else(|| timeline.name.clone(), |mark| {
+                    tf("editorial.exportScope", &[&mark.label])
+                }),
             ExportScope::Scene => plan
                 .project
                 .scenes

@@ -54,6 +54,10 @@ impl Studio {
         editor.set_keys_preview_axis(hint("preview-axis").into());
         self.publish_lanes(app, models);
         self.publish_safe_area(app);
+        self.publish_editorial(app);
+        self.publish_project_history(app);
+        self.publish_storage(app);
+        self.publish_clap_audio(app);
         self.publish_chrome(app, models);
         self.publish_dock(app, models);
     }

@@ -43,6 +43,17 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 pub use clock::span;
+
+/// A UTC date and time for a saved file, with milliseconds.
+pub fn timestamp(at: std::time::SystemTime) -> String {
+    let since = at.duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let at = (since.as_secs() as i64, since.subsec_millis());
+    let mut text = clock::date(at);
+    text.push(' ');
+    clock::time_into(&mut text, at);
+    text.push_str(" UTC");
+    text
+}
 pub use file::{CAP, HEAD, KEEP, PreviousRun, TAIL};
 pub use filter::{Filter, level_name, level_named};
 pub use op::Op;
@@ -601,6 +612,43 @@ mod tests {
         assert!(text.contains(" said  ["), "{text}");
         assert!(!text.contains("not said"), "{text}");
         assert!(text.contains("said too"), "{text}");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn http_debug_preludes_are_never_written_even_with_explicit_trace() {
+        let folder = scratch_folder("http-secrets");
+        let mut logger = logger(&folder, None);
+        logger.filter = Filter::parse("all=trace,ureq::unit=trace").0;
+        say(
+            &logger,
+            log::Level::Debug,
+            "ureq::unit",
+            "x-api-key: qa-fictional-key",
+        );
+        say(
+            &logger,
+            log::Level::Trace,
+            "ureq::unit",
+            "qa-fictional-response-header",
+        );
+        say(&logger, log::Level::Warn, "ureq::unit", "safe warning");
+        say(
+            &logger,
+            log::Level::Debug,
+            "concat_agent",
+            "safe diagnostic",
+        );
+        say(
+            &logger,
+            log::Level::Debug,
+            "ureq::unit",
+            "Authorization: Bearer qa-fictional-openai",
+        );
+        let text = read(&logger);
+        assert!(!text.contains("qa-fictional"));
+        assert!(text.contains("safe warning"));
+        assert!(text.contains("safe diagnostic"));
         let _ = std::fs::remove_dir_all(&folder);
     }
 

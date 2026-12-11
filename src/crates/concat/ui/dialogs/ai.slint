@@ -4,7 +4,8 @@
 import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
 import { Glyph } from "../icons.slint";
-import { Button, Modal } from "../primitives/modal.slint";
+import { Button, Field, Modal } from "../primitives/modal.slint";
+import { Select } from "../primitives/select.slint";
 
 component AiButton inherits Button {
     in property <bool> keep-focusable: false;
@@ -26,6 +27,41 @@ component AiButton inherits Button {
                 reject
             }
         }
+    }
+}
+
+component AiSetupField inherits FocusScope {
+    in property <string> value;
+    in property <string> placeholder;
+    in property <string> field-label;
+    in property <bool> secret;
+    callback edited(string);
+    callback reveal(length, length);
+    callback tab(backward: bool);
+
+    focus-on-tab-navigation: false;
+    focus-on-click: false;
+    min-height: root.visible ? field.min-height : 0px;
+    preferred-height: root.min-height;
+    max-height: root.min-height;
+    public function take-focus() {
+        root.reveal(root.absolute-position.y, root.height);
+        field.take-focus();
+    }
+    capture-key-pressed(event) => {
+        if (event.text == Key.Tab || event.text == Key.Backtab) {
+            root.tab(event.text == Key.Backtab || event.modifiers.shift);
+            return accept;
+        }
+        return reject;
+    }
+
+    field := Field {
+        value: root.value;
+        placeholder: root.placeholder;
+        field-label: root.field-label;
+        secret: root.secret;
+        edited(text) => { root.edited(text); }
     }
 }
 
@@ -79,6 +115,7 @@ export struct AiData {
     restore-preview-focus: bool,
     /// What the person is asking for.
     prompt: string,
+    material-status: string,
     /// The style the round will be cut in, by name. Empty when none.
     style: string,
     /// Every house style this build ships, in menu order.
@@ -89,6 +126,12 @@ export struct AiData {
     busy: bool,
     model-checking: bool,
     model-status: string,
+    model-setup-open: bool,
+    model-setup-base: string,
+    model-setup-model: string,
+    model-setup-protocol: int,
+    model-setup-error: string,
+    model-setup-secure-key: bool,
     mcp-checking: bool,
     mcp-status: string,
     /// 0 idle, 1 ready, 2 blocked (material is missing), 3 failed.
@@ -118,6 +161,8 @@ export component AiDialog inherits Modal {
     /// Run one round.
     callback asked();
     callback diagnose(model: bool);
+    callback model-setup(open: bool);
+    callback model-save(base: string, model: string, key: string, key-env: string, protocol: int);
     callback adopted(index: int);
     callback previewed(index: int);
     callback discarded(index: int);
@@ -130,6 +175,38 @@ export component AiDialog inherits Modal {
     surface-width: 620px;
     surface-height: 560px;
     dismissable: !root.data.busy;
+    property <string> setup-base;
+    property <string> setup-model;
+    property <int> setup-protocol;
+    property <bool> saving-setup;
+    property <string> setup-key;
+    property <string> setup-env;
+    property <bool> configuring: root.data.model-setup-open;
+    changed configuring => {
+        root.setup-base = root.configuring ? root.data.model-setup-base : "";
+        root.setup-model = root.configuring ? root.data.model-setup-model : "";
+        root.setup-protocol = root.configuring ? root.data.model-setup-protocol : 0;
+        root.setup-key = "";
+        root.setup-env = "";
+        if (root.open) {
+            if (root.configuring) {
+                root.reveal-item(protocol.absolute-position.y, protocol.height);
+                protocol.take-focus();
+            } else if (root.saving-setup && model-test.enabled) {
+                root.reveal-item(model-test.absolute-position.y, model-test.height);
+                model-test.take-focus();
+            } else {
+                root.reveal-item(setup-toggle.absolute-position.y, setup-toggle.height);
+                setup-toggle.take-focus();
+            }
+        }
+        root.saving-setup = false;
+    }
+
+    function toggle-setup() {
+        root.saving-setup = false;
+        root.model-setup(!root.configuring);
+    }
     property <int> selected: 0;
     property <int> active-candidate: Math.max(0, Math.min(selected, data.offers.length - 1));
     property <bool> restore-preview: root.open && root.data.restore-preview-focus
@@ -159,6 +236,7 @@ export component AiDialog inherits Modal {
         content-height: content.preferred-height;
         navigate(event) => {
             if (event.text == Key.Escape) {
+                if (root.configuring) { root.toggle-setup(); return accept; }
                 if (!root.data.busy) { root.dismiss(); }
                 return accept;
             }
@@ -167,10 +245,12 @@ export component AiDialog inherits Modal {
             }
             if (goal.has-focus && (event.text == Key.Backtab
                 || (event.text == Key.Tab && event.modifiers.shift))) {
+                root.reveal-item(close-button.absolute-position.y, close-button.height);
                 close-button.take-focus();
                 return accept;
             }
             if (close-button.keyboard-focused && event.text == Key.Tab && !event.modifiers.shift) {
+                root.reveal-item(goal.absolute-position.y, goal.height);
                 goal.focus();
                 return accept;
             }
@@ -226,6 +306,13 @@ export component AiDialog inherits Modal {
                     enabled: !root.data.busy;
                     clicked => { root.asked(); }
                 }
+            }
+
+            Text {
+                text: root.data.material-status;
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                wrap: word-wrap;
             }
 
             // The house styles, as chips: three of them, so a row reads faster
@@ -385,25 +472,168 @@ export component AiDialog inherits Modal {
                 }
             }
 
-            for model in [true, false]: VerticalLayout {
+            VerticalLayout {
                 spacing: 4px;
                 Text {
-                    text: I18n.t(model ? "ai.modelDiagnostic" : "ai.mcpDiagnostic");
+                    text: I18n.t("ai.modelDiagnostic");
                     color: Theme.fg;
                     wrap: word-wrap;
                 }
                 Text {
-                    text: (model ? root.data.model-checking : root.data.mcp-checking)
-                        ? I18n.t("ai.diagnosticChecking")
-                        : (model ? root.data.model-status : root.data.mcp-status);
+                    text: root.data.model-checking ? I18n.t("ai.diagnosticChecking") : root.data.model-status;
+                    color: Theme.fg-muted;
+                    wrap: word-wrap;
+                }
+                setup-toggle := AiButton {
+                    label: I18n.t(root.configuring ? "common.cancel" : "ai.modelSetupOpen");
+                    enabled: !root.data.busy && !root.data.model-checking;
+                    clicked => { root.toggle-setup(); }
+                }
+                // Keep the selector addressable across open/close without taking
+                // space or offering tab stops while the setup is hidden.
+                Rectangle {
+                    visible: root.configuring;
+                    min-height: self.preferred-height;
+                    preferred-height: root.configuring ? setup-fields.preferred-height : 0px;
+                    max-height: self.preferred-height;
+
+                    setup-fields := VerticalLayout {
+                        spacing: 6px;
+                        Text { text: I18n.t("ai.modelSetupProtocol"); color: Theme.fg-muted; }
+                        protocol := Select {
+                            accessible-role: combobox;
+                            accessible-label: I18n.t("ai.modelSetupProtocol");
+                            enabled: root.configuring;
+                            current <=> root.setup-protocol;
+                            options: [I18n.t("ai.modelProtocolOpenAi"), I18n.t("ai.modelProtocolAnthropic")];
+                        }
+                    }
+                }
+                // Destroy the credential fields when the setup closes.
+                if root.configuring: VerticalLayout {
+                    spacing: 6px;
+                    Text { text: I18n.t("ai.modelSetupAddress"); color: Theme.fg-muted; }
+                    address := AiSetupField {
+                        reveal(y, height) => { root.reveal-item(y, height); }
+                        tab(backward) => {
+                            if (backward) {
+                                root.reveal-item(protocol.absolute-position.y, protocol.height);
+                                protocol.take-focus();
+                            } else { model-name.take-focus(); }
+                        }
+                        value: root.setup-base;
+                        placeholder: root.setup-protocol == 1 ? "https://api.anthropic.com" : "https://example.com/v1";
+                        field-label: I18n.t("ai.modelSetupAddress");
+                        edited(text) => { root.setup-base = text; }
+                    }
+                    Text { text: I18n.t("ai.modelSetupName"); color: Theme.fg-muted; }
+                    model-name := AiSetupField {
+                        reveal(y, height) => { root.reveal-item(y, height); }
+                        tab(backward) => {
+                            if (backward) { address.take-focus(); }
+                            else if (root.data.model-setup-secure-key) { credential.take-focus(); }
+                            else { environment.take-focus(); }
+                        }
+                        value: root.setup-model;
+                        field-label: I18n.t("ai.modelSetupName");
+                        edited(text) => { root.setup-model = text; }
+                    }
+                    Text {
+                        visible: root.data.model-setup-secure-key;
+                        height: self.visible ? self.preferred-height : 0px;
+                        text: I18n.t("ai.modelSetupKey");
+                        color: Theme.fg-muted;
+                    }
+                    credential := AiSetupField {
+                        visible: root.data.model-setup-secure-key;
+                        reveal(y, height) => { root.reveal-item(y, height); }
+                        tab(backward) => {
+                            if (backward) { model-name.take-focus(); }
+                            else { environment.take-focus(); }
+                        }
+                        value: root.setup-key;
+                        secret: true;
+                        field-label: I18n.t("ai.modelSetupKey");
+                        edited(text) => { root.setup-key = text; }
+                    }
+                    Text { text: I18n.t("ai.modelSetupEnv"); color: Theme.fg-muted; }
+                    environment := AiSetupField {
+                        reveal(y, height) => { root.reveal-item(y, height); }
+                        tab(backward) => {
+                            if (backward) {
+                                if (root.data.model-setup-secure-key) { credential.take-focus(); }
+                                else { model-name.take-focus(); }
+                            } else if (save.enabled) {
+                                root.reveal-item(save.absolute-position.y, save.height);
+                                save.take-focus();
+                            } else {
+                                root.reveal-item(setup-toggle.absolute-position.y, setup-toggle.height);
+                                setup-toggle.take-focus();
+                            }
+                        }
+                        value: root.setup-env;
+                        placeholder: "BOBBYCAT_MODEL_API_KEY";
+                        field-label: I18n.t("ai.modelSetupEnv");
+                        edited(text) => { root.setup-env = text; }
+                    }
+                    Text {
+                        text: I18n.t("ai.modelSetupHint");
+                        color: Theme.fg-muted;
+                        wrap: word-wrap;
+                    }
+                    if root.data.model-setup-error != "": Text {
+                        text: root.data.model-setup-error;
+                        color: Theme.fg;
+                        wrap: word-wrap;
+                    }
+                    FocusScope {
+                        min-height: save.min-height;
+                        preferred-height: save.preferred-height;
+                        focus-on-tab-navigation: false;
+                        focus-on-click: false;
+                        capture-key-pressed(event) => {
+                            if (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift)) {
+                                environment.take-focus();
+                                return accept;
+                            }
+                            return reject;
+                        }
+
+                        save := AiButton {
+                            label: I18n.t("ai.modelSetupSave");
+                            primary: true;
+                            enabled: root.setup-base != "" && root.setup-model != "" && !root.data.busy;
+                            clicked => {
+                                root.saving-setup = true;
+                                root.model-save(root.setup-base, root.setup-model, root.setup-key,
+                                    root.setup-env, root.setup-protocol);
+                            }
+                        }
+                    }
+                }
+                model-test := AiButton {
+                    label: I18n.t(root.data.model-status == "" ? "ai.diagnosticTest" : "ai.diagnosticRetry");
+                    enabled: !root.data.model-checking && !root.configuring;
+                    clicked => { root.diagnose(true); }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: I18n.t("ai.mcpDiagnostic");
+                    color: Theme.fg;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.data.mcp-checking ? I18n.t("ai.diagnosticChecking") : root.data.mcp-status;
                     color: Theme.fg-muted;
                     wrap: word-wrap;
                 }
                 AiButton {
-                    label: I18n.t((model ? root.data.model-status : root.data.mcp-status) == ""
-                        ? "ai.diagnosticTest" : "ai.diagnosticRetry");
-                    enabled: !(model ? root.data.model-checking : root.data.mcp-checking);
-                    clicked => { root.diagnose(model); }
+                    label: I18n.t(root.data.mcp-status == "" ? "ai.diagnosticTest" : "ai.diagnosticRetry");
+                    enabled: !root.data.mcp-checking;
+                    clicked => { root.diagnose(false); }
                 }
             }
 

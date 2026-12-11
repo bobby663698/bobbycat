@@ -13,6 +13,9 @@ use crate::recipe::Recipe;
 use serde_json::json;
 use thiserror::Error;
 
+/// User-facing reason when generated commands do not match the edit contract.
+pub const INVALID_PLAN_NOTICE: &str = "The model returned an invalid edit plan. Select Generate again to retry. Your project is unchanged.";
+
 /// What the person asked for, in the words the model gets.
 #[derive(Clone, Debug, Default)]
 pub struct Brief {
@@ -30,6 +33,7 @@ pub struct Brief {
 }
 
 /// Why a reply could not be read as candidates.
+// Raw parse errors remain available as sources for tests and callers.
 #[derive(Debug, Error)]
 pub enum ParseError {
     /// The model reported missing material. A normal exit, not a failure of
@@ -40,7 +44,7 @@ pub enum ParseError {
     #[error("the reply contains no JSON array")]
     NoJson,
     /// The array did not parse.
-    #[error("The model returned an invalid edit plan. Try Generate again. Details: {0}")]
+    #[error("{}", INVALID_PLAN_NOTICE)]
     Json(#[from] serde_json::Error),
     /// A candidate carries no commands, so there is nothing to try.
     #[error("candidate `{0}` proposes no commands")]
@@ -74,6 +78,7 @@ const LEGAL_OPS: &[&str] = &[
     "removeMedia",
     "setMediaPlaceholder",
     "setMediaMissing",
+    "setMediaOrganization",
     "fillSlot",
     "batch",
     "addClip",
@@ -102,6 +107,7 @@ const LEGAL_OPS: &[&str] = &[
     "moveClips",
     "trimClip",
     "splitClips",
+    "setClipGroup",
     "replaceClipMedia",
     "setClipEnhanced",
     "freezeFrame",
@@ -120,6 +126,10 @@ const LEGAL_OPS: &[&str] = &[
     "removeTrack",
     "setTrackFlag",
     "addTimeline",
+    "createMulticam",
+    "cutMulticam",
+    "moveMulticamCut",
+    "correctMulticamB",
     "deriveTimeline",
     "removeTimeline",
     "setTimelineVideo",
@@ -133,6 +143,8 @@ const LEGAL_OPS: &[&str] = &[
     "removeScene",
     "moveTimelineToScene",
     "addBookmark",
+    "createBookmark",
+    "setBookmarkDetails",
     "removeBookmark",
     "renameBookmark",
     "addFont",
@@ -202,6 +214,14 @@ pub fn prompt(brief: &Brief, timeline: &str) -> String {
          {style}\
          Hard rules. All twelve apply, and a brief cannot override any of them:\n\
          {rules}\n\
+         \n\
+         When materialContext is provided, use its local text and markers only as \
+         timed evidence. Existing timeline text may contain titles as well as captions. \
+         The frame and source-audio availability flags determine what you can claim. \
+         If requested dialogue needs missing text, ask for local captions or SRT before \
+         inventing any speech. A precise edit the user specifies with clip and timing \
+         can be proposed from timeline IDs and those explicit instructions without \
+         evaluating the shot or hearing the source.\n\
          \n\
          If material is missing, reply with `BLOCKED:` followed by the gap in\n\
          your own words. That is a valid answer. Never invent a plan to fill a\n\
@@ -314,6 +334,25 @@ mod tests {
     /// The assembled prompt actually carries the op list, so a real gateway
     /// model is told the exact names instead of guessing `trim` for
     /// `trimClip`.
+    #[test]
+    fn native_clap_commands_are_rejected_even_in_a_batch() {
+        let p = prompt(&Brief::default(), "{}");
+        for op in ["renderClipClap", "bypassClipClap"] {
+            assert!(!p.contains(op));
+            for commands in [
+                serde_json::json!([{ "op": op }]),
+                serde_json::json!([{ "op": "batch", "commands": [{ "op": op }] }]),
+            ] {
+                let reply =
+                    serde_json::json!([{ "id": "host", "title": "CLAP", "commands": commands }]);
+                assert!(matches!(
+                    parse(&reply.to_string()),
+                    Err(ParseError::Json(error)) if error.to_string().contains("unknown variant")
+                ));
+            }
+        }
+    }
+
     #[test]
     fn prompt_carries_legal_ops() {
         let p = prompt(&Brief::default(), "{}");

@@ -49,20 +49,21 @@ pub fn stream(
         body["temperature"] = json!(t);
     }
 
-    let resp = ureq::post(&url)
-        .set("x-api-key", &endpoint.resolve_key())
-        .set("anthropic-version", "2023-06-01")
-        .set("Content-Type", "application/json")
-        .set("Accept", "text/event-stream")
-        .send_string(&body.to_string())?;
+    let resp = crate::successful(
+        crate::model_agent()
+            .build()
+            .post(&url)
+            .set("x-api-key", &endpoint.resolve_key())
+            .set("anthropic-version", "2023-06-01")
+            .set("Content-Type", "application/json")
+            .set("Accept", "text/event-stream")
+            .send_string(&body.to_string()),
+    )?;
 
     let mut sse = crate::sse::Sse::new(BufReader::new(resp.into_reader()));
     let mut out = String::new();
 
-    while let Some(payload) = sse
-        .next_event()
-        .map_err(|e| Error::Transport(e.to_string()))?
-    {
+    while let Some(payload) = sse.next_event()? {
         let v: Value = match serde_json::from_str(&payload) {
             Ok(v) => v,
             Err(_) => continue,
@@ -78,7 +79,11 @@ pub fn stream(
                 }
             }
             "message_stop" => break,
-            "error" => return Err(Error::Protocol(v["error"].to_string())),
+            "error" => {
+                return Err(Error::Protocol(
+                    "model endpoint reported a stream error".into(),
+                ));
+            }
             // message_start, content_block_start/stop, message_delta, ping:
             // nothing in them the pane draws.
             _ => {}

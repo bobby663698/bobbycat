@@ -31,6 +31,7 @@ pub enum MediaMsg {
     FilterChanged(MediaFilter),
     /// 0 added, 1 name, 2 kind.
     SortChanged(i32),
+    SearchChanged(String),
     /// A card clicked, by its row; additive keeps what was selected.
     Select {
         row: i32,
@@ -77,6 +78,8 @@ pub struct MediaBin {
     /// of; [`MediaBin::picked_in_order`] reads it against `selected`.
     picked: Vec<String>,
     pub filter: MediaFilter,
+    pub query: String,
+    pub tag_editor: Option<String>,
     /// 0 = Added, 1 = Name, 2 = Kind
     pub sort: usize,
     /// The cards' pictures by media id.
@@ -96,6 +99,8 @@ impl Default for MediaBin {
             selected: HashSet::new(),
             picked: Vec::new(),
             filter: MediaFilter::All,
+            query: String::new(),
+            tag_editor: None,
             sort: 0,
             thumbs: HashMap::new(),
             waves: Default::default(),
@@ -110,6 +115,7 @@ impl MediaBin {
         match msg {
             MediaMsg::FilterChanged(filter) => self.filter = filter,
             MediaMsg::SortChanged(index) => self.sort = (index.max(0) as usize).min(2),
+            MediaMsg::SearchChanged(query) => self.query = query,
             MediaMsg::Select { row, additive } => {
                 let Some(id) = self
                     .by_row(studio.project(), row)
@@ -412,6 +418,9 @@ impl MediaBin {
             MediaFilter::Images => imported && item.kind == model::MediaKind::Image,
             MediaFilter::Speech => item.origin == Some(MediaOrigin::Speech),
             MediaFilter::Processed => item.origin == Some(MediaOrigin::Processed),
+            MediaFilter::Favorites => item.is_favorite(),
+            // The current timeline's placement index decides this in visible().
+            MediaFilter::Recent => true,
         }
     }
 
@@ -443,32 +452,61 @@ impl MediaBin {
         (from_row, to_row): (i32, i32),
         additive: bool,
     ) -> HashSet<String> {
-        let mut cell = 0;
         let mut next = if additive {
             self.selected.clone()
         } else {
             HashSet::new()
         };
-        for item in &project.media {
-            if !Self::shows(self.filter, item) {
-                continue;
-            }
+        for (cell, item) in self.visible(project).into_iter().enumerate() {
+            let cell = cell as i32;
             let (row, col) = (cell / columns.max(1), cell % columns.max(1));
             if row >= from_row && row <= to_row && col >= from_col && col <= to_col {
                 next.insert(item.id.clone());
             }
-            cell += 1;
         }
         next
     }
 
     /// The items the bin shows, filtered and in the chosen order.
     fn visible<'a>(&self, project: &'a Project) -> Vec<&'a MediaItem> {
+        let query = self.query.trim().to_lowercase();
         let mut visible: Vec<&MediaItem> = project
             .media
             .iter()
-            .filter(|item| Self::shows(self.filter, item))
+            .filter(|item| {
+                Self::shows(self.filter, item)
+                    || self.filter == MediaFilter::All && !query.is_empty()
+            })
+            .filter(|item| {
+                query.is_empty()
+                    || item.name.to_lowercase().contains(&query)
+                    || std::path::Path::new(&item.path)
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| name.to_lowercase().contains(&query))
+                    || item.tags().any(|tag| tag.to_lowercase().contains(&query))
+            })
             .collect();
+        if self.filter == MediaFilter::Recent {
+            let mut latest = HashMap::new();
+            for clip in &project.active().clips {
+                if clip.media_id.is_empty() {
+                    continue;
+                }
+                // Editor-minted clip IDs carry their creation order across saves;
+                // imported documents with other IDs still count as used.
+                let serial = clip
+                    .id
+                    .strip_prefix('c')
+                    .and_then(|digits| digits.parse::<u64>().ok())
+                    .unwrap_or(0);
+                let used = latest.entry(clip.media_id.as_str()).or_insert(0);
+                *used = (*used).max(serial);
+            }
+            visible.retain(|item| latest.contains_key(item.id.as_str()));
+            visible.sort_by_key(|item| std::cmp::Reverse(latest[item.id.as_str()]));
+            return visible;
+        }
         match self.sort {
             // Added: the import order, as the document keeps it.
             0 => {}
@@ -533,6 +571,7 @@ impl MediaBin {
                     thumbnail: self.thumbs.get(&item.id).cloned().unwrap_or_default(),
                     wave,
                     missing: item.missing,
+                    favorite: item.is_favorite(),
                     selected: self.selected.contains(&item.id),
                     pick: order
                         .iter()
@@ -751,6 +790,50 @@ mod tests {
             4,
             "an unknown sort keeps the order"
         );
+    }
+
+    #[test]
+    fn project_search_favorites_and_recent_read_the_displayed_items() {
+        let mut bin = MediaBin::default();
+        let mut project = project();
+        project.media[2].origin = Some(MediaOrigin::Processed);
+        project.media[2]
+            .extra
+            .insert("bobbyCatFavorite".into(), serde_json::json!(true));
+        project.media[2]
+            .extra
+            .insert("bobbyCatTags".into(), serde_json::json!(["Product"]));
+        bin.query = "PRODUCT".into();
+        assert_eq!(bin.visible(&project)[0].id, "i1");
+        assert_eq!(
+            bin.band(&project, 2, (0, 0), (0, 0), false),
+            HashSet::from(["i1".into()])
+        );
+
+        bin.query.clear();
+        bin.filter = MediaFilter::Favorites;
+        assert_eq!(bin.visible(&project)[0].id, "i1");
+
+        let clips = &mut project.active_mut().clips;
+        for (id, media_id, start) in [
+            ("c3", "a1", 30.0),
+            ("c12", "v1", 0.0),
+            ("old-id", "i1", 60.0),
+        ] {
+            clips.push(std::sync::Arc::new(model::Clip {
+                id: id.into(),
+                media_id: media_id.into(),
+                start,
+                ..Default::default()
+            }));
+        }
+        bin.filter = MediaFilter::Recent;
+        let ids: Vec<_> = bin
+            .visible(&project)
+            .into_iter()
+            .map(|item| item.id.as_str())
+            .collect();
+        assert_eq!(ids, ["v1", "a1", "i1"]);
     }
 
     #[test]

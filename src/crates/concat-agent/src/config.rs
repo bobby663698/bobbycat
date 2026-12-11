@@ -7,7 +7,8 @@
 
 use crate::Error;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 
 /// Which wire format an endpoint speaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,7 +22,7 @@ pub enum Flavour {
 }
 
 /// One place to send a conversation.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Endpoint {
     /// Shown in the picker.
     pub name: String,
@@ -33,6 +34,9 @@ pub struct Endpoint {
     /// Environment variable to read the key from instead of `key`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_env: Option<String>,
+    /// Reference to a key stored in Windows Credential Manager.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential_ref: Option<String>,
     /// Default model for this endpoint.
     pub model: String,
     /// Which wire format this endpoint speaks.
@@ -45,6 +49,16 @@ pub struct Endpoint {
     pub max_tokens: Option<u32>,
 }
 
+impl std::fmt::Debug for Endpoint {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        fmt.debug_struct("Endpoint")
+            .field("name", &self.name)
+            .field("model", &self.model)
+            .field("flavour", &self.flavour)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Endpoint {
     /// The key to send: the environment's if `key_env` names one that is set,
     /// otherwise the stored one.
@@ -54,6 +68,12 @@ impl Endpoint {
             && !v.is_empty()
         {
             return v;
+        }
+        #[cfg(windows)]
+        if let Some(reference) = &self.credential_ref
+            && let Some(key) = super::credentials::read(reference)
+        {
+            return key;
         }
         self.key.clone()
     }
@@ -65,6 +85,7 @@ impl Endpoint {
             base: "https://api.openai.com/v1".into(),
             key: key.into(),
             key_env: None,
+            credential_ref: None,
             model: "gpt-4o".into(),
             flavour: Flavour::OpenAi,
             temperature: None,
@@ -79,6 +100,7 @@ impl Endpoint {
             base: "https://api.anthropic.com".into(),
             key: key.into(),
             key_env: None,
+            credential_ref: None,
             model: "claude-sonnet-4-20250514".into(),
             flavour: Flavour::Anthropic,
             temperature: None,
@@ -97,6 +119,7 @@ impl Endpoint {
             base: base.into(),
             key: String::new(),
             key_env: None,
+            credential_ref: None,
             model: model.into(),
             flavour: Flavour::OpenAi,
             temperature: None,
@@ -148,11 +171,25 @@ impl Config {
     /// replaced default: overwriting a user's key because a comma was missing
     /// is the worse outcome.
     pub fn load() -> Result<Self, Error> {
-        let path = config_path();
+        Self::load_from(&config_path())
+    }
+
+    /// Save desktop endpoint settings using an explicitly selected wire format.
+    pub fn save_desktop_endpoint(
+        base: &str,
+        model: &str,
+        key: &str,
+        key_env: &str,
+        flavour: Flavour,
+    ) -> Result<(), DesktopEndpointError> {
+        save_desktop_endpoint_inner(base, model, key, key_env, Some(flavour))
+    }
+
+    fn load_from(path: &Path) -> Result<Self, Error> {
         if !path.exists() {
             return Ok(Self::default());
         }
-        let text = std::fs::read_to_string(&path)
+        let text = std::fs::read_to_string(path)
             .map_err(|e| Error::Config(format!("{}: {e}", path.display())))?;
         serde_json::from_str(&text).map_err(|e| Error::Config(format!("{}: {e}", path.display())))
     }
@@ -160,12 +197,324 @@ impl Config {
     /// Write the config back, creating the folder if needed.
     pub fn save(&self) -> Result<(), Error> {
         let path = config_path();
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)
-                .map_err(|e| Error::Config(format!("{}: {e}", dir.display())))?;
-        }
+        let _locked = lock_config(&path)?;
+        self.save_to(&path)
+    }
+
+    fn save_to(&self, path: &Path) -> Result<(), Error> {
+        let dir = config_dir(path);
+        let error = |e| Error::Config(format!("{}: {e}", path.display()));
         let text = serde_json::to_string_pretty(self)?;
-        std::fs::write(&path, text).map_err(|e| Error::Config(format!("{}: {e}", path.display())))
+        let pending = dir.join(format!(".agent-{}.tmp", nonce()));
+        let mut options = std::fs::OpenOptions::new();
+        options.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&pending).map_err(error)?;
+        let write = (|| {
+            file.write_all(text.as_bytes())?;
+            file.sync_all()
+        })();
+        drop(file);
+        let replace = write.and_then(|_| std::fs::rename(&pending, path));
+        if replace.is_err() {
+            let _ = std::fs::remove_file(&pending);
+        }
+        replace.map_err(error)
+    }
+}
+
+
+pub(super) fn nonce() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    format!("{now:x}-{:x}-{:x}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+fn config_dir(path: &Path) -> &Path {
+    path.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."))
+}
+
+fn lock_config(path: &Path) -> Result<std::fs::File, Error> {
+    let dir = config_dir(path);
+    let error = |e| Error::Config(format!("{}: {e}", path.display()));
+    std::fs::create_dir_all(dir).map_err(error)?;
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path.with_extension("json.lock"))
+        .map_err(error)?;
+    lock.try_lock().map_err(|_| Error::Config("model configuration is being saved".into()))?;
+    Ok(lock)
+}
+
+/// Failure saving an endpoint from the editor. Details omit credentials and raw config contents.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum DesktopEndpointError {
+    /// A remote address requires HTTPS, and an address must not embed credentials.
+    #[error("use HTTPS or a loopback HTTP address, with no user info, query or fragment")]
+    InvalidAddress,
+    /// A nonempty model identifier is required.
+    #[error("enter the model identifier")]
+    MissingModel,
+    /// Only a normal environment variable name is accepted.
+    #[error("enter an environment variable name using letters, digits or underscores")]
+    InvalidEnv,
+    /// Do not use competing credential sources in one save.
+    #[error("use either a stored key or an environment variable")]
+    ConflictingKey,
+    /// The supplied credential is too long or contains control characters.
+    #[error("the API key is not valid")]
+    InvalidKey,
+    /// The operating system did not store a newly entered key.
+    #[error("could not save to the system credential store")]
+    CredentialStore,
+    /// The existing configuration could not be read or the replacement could not be written.
+    #[error("could not read or save the model configuration")]
+    Config,
+}
+
+fn normalized_address(base: &str) -> Result<String, DesktopEndpointError> {
+    let url = url::Url::parse(base.trim()).map_err(|_| DesktopEndpointError::InvalidAddress)?;
+    let loopback = match url.host() {
+        Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(host)) => host.is_loopback(),
+        Some(url::Host::Ipv6(host)) => host.is_loopback(),
+        None => false,
+    };
+    if url.host().is_none()
+        || !(url.scheme() == "https" || (url.scheme() == "http" && loopback))
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(DesktopEndpointError::InvalidAddress);
+    }
+    Ok(url.as_str().trim_end_matches('/').to_owned())
+}
+
+fn valid_env(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes.next().is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+fn configure(
+    config: &mut Config,
+    base: &str,
+    model: &str,
+    key_env: &str,
+    flavour: Option<Flavour>,
+) -> Result<(), DesktopEndpointError> {
+    let base = normalized_address(base)?;
+    let model = model.trim();
+    if model.is_empty() || model.chars().any(char::is_control) {
+        return Err(DesktopEndpointError::MissingModel);
+    }
+    if !key_env.is_empty() && !valid_env(key_env) {
+        return Err(DesktopEndpointError::InvalidEnv);
+    }
+    if let Some(endpoint) = config.active_endpoint_mut() {
+        let changed_base = normalized_address(&endpoint.base).ok().as_deref() != Some(base.as_str());
+        let changed_flavour = flavour.is_some_and(|flavour| flavour != endpoint.flavour);
+        if changed_base || changed_flavour || !key_env.is_empty() {
+            endpoint.key.clear();
+            endpoint.key_env = None;
+            endpoint.credential_ref = None;
+        }
+        endpoint.base = base;
+        endpoint.model = model.to_owned();
+    } else {
+        config.endpoints.push(Endpoint::custom("Custom", base, model));
+        config.active = 0;
+    }
+    let endpoint = config.active_endpoint_mut().expect("an endpoint exists");
+    if let Some(flavour) = flavour {
+        endpoint.flavour = flavour;
+    }
+    if !key_env.is_empty() {
+        endpoint.key_env = Some(key_env.to_owned());
+    }
+    Ok(())
+}
+
+/// Save address and model of the active endpoint without changing its wire format.
+/// On Windows a newly entered key is stored in that user's Credential Manager.
+/// Empty key fields keep an existing credential only while the address stays the same.
+pub fn save_desktop_endpoint(
+    base: &str,
+    model: &str,
+    key: &str,
+    key_env: &str,
+) -> Result<(), DesktopEndpointError> {
+    save_desktop_endpoint_inner(base, model, key, key_env, None)
+}
+
+fn save_desktop_endpoint_inner(
+    base: &str,
+    model: &str,
+    key: &str,
+    key_env: &str,
+    flavour: Option<Flavour>,
+) -> Result<(), DesktopEndpointError> {
+    let key = key.trim();
+    let key_env = key_env.trim();
+    if !key.is_empty() && !key_env.is_empty() {
+        return Err(DesktopEndpointError::ConflictingKey);
+    }
+    if key.chars().any(char::is_control) {
+        return Err(DesktopEndpointError::InvalidKey);
+    }
+    let path = config_path();
+    let _locked = lock_config(&path).map_err(|_| DesktopEndpointError::Config)?;
+    let mut config = Config::load_from(&path).map_err(|_| DesktopEndpointError::Config)?;
+    #[cfg(windows)]
+    let old_ref = config.active_endpoint().and_then(|ep| ep.credential_ref.clone());
+    configure(&mut config, base, model, key_env, flavour)?;
+    #[cfg(not(windows))]
+    if !key.is_empty() {
+        return Err(DesktopEndpointError::CredentialStore);
+    }
+    #[cfg(windows)]
+    let new_ref = if key.is_empty() {
+        None
+    } else {
+        let reference = super::credentials::write(key).map_err(|_| DesktopEndpointError::CredentialStore)?;
+        let endpoint = config.active_endpoint_mut().expect("an endpoint exists");
+        endpoint.key.clear();
+        endpoint.key_env = None;
+        endpoint.credential_ref = Some(reference.clone());
+        Some(reference)
+    };
+    if config.save_to(&path).is_err() {
+        #[cfg(windows)]
+        if let Some(reference) = new_ref {
+            super::credentials::remove(&reference);
+        }
+        return Err(DesktopEndpointError::Config);
+    }
+    #[cfg(windows)]
+    if let Some(reference) = old_ref
+        && !config.endpoints.iter().any(|ep| ep.credential_ref.as_ref() == Some(&reference))
+    {
+        super::credentials::remove(&reference);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod desktop_tests {
+    use super::*;
+
+    #[test]
+    fn an_old_key_is_kept_for_model_edits_but_not_sent_to_a_new_address() {
+        let mut config = Config {
+            endpoints: vec![Endpoint::openai("legacy-test-only"), Endpoint::anthropic("other-test-only")],
+            ..Default::default()
+        };
+        configure(&mut config, "https://api.openai.com/v1/", "new-model", "", None).unwrap();
+        assert_eq!(config.endpoints[0].key, "legacy-test-only");
+        configure(&mut config, "https://other.invalid/v1", "new-model", "", None).unwrap();
+        assert!(config.endpoints[0].resolve_key().is_empty());
+        assert_eq!(config.endpoints[1].key, "other-test-only");
+    }
+
+    #[test]
+    fn credentials_stay_with_the_same_address_and_wire_format() {
+        let mut endpoint = Endpoint::custom("Mock gateway", "https://gateway.invalid", "old");
+        endpoint.key = "legacy-test-only".to_owned();
+        endpoint.key_env = Some("LOCAL_FIXTURE_TOKEN".to_owned());
+        endpoint.credential_ref = Some("fixture-only-reference".to_owned());
+        let mut config = Config { endpoints: vec![endpoint], ..Default::default() };
+
+        configure(
+            &mut config, "https://gateway.invalid/", "updated", "", Some(Flavour::OpenAi),
+        ).unwrap();
+        let endpoint = config.active_endpoint().unwrap();
+        assert_eq!(endpoint.key, "legacy-test-only");
+        assert_eq!(endpoint.key_env.as_deref(), Some("LOCAL_FIXTURE_TOKEN"));
+        assert_eq!(endpoint.credential_ref.as_deref(), Some("fixture-only-reference"));
+
+        configure(
+            &mut config, "https://gateway.invalid", "anthropic", "", Some(Flavour::Anthropic),
+        ).unwrap();
+        let endpoint = config.active_endpoint().unwrap();
+        assert_eq!(endpoint.flavour, Flavour::Anthropic);
+        assert!(endpoint.key.is_empty());
+        assert!(endpoint.key_env.is_none());
+        assert!(endpoint.credential_ref.is_none());
+
+        configure(
+            &mut config, "https://gateway.invalid", "openai", "NEW_FIXTURE_TOKEN",
+            Some(Flavour::OpenAi),
+        ).unwrap();
+        let endpoint = config.active_endpoint().unwrap();
+        assert_eq!(endpoint.flavour, Flavour::OpenAi);
+        assert_eq!(endpoint.key_env.as_deref(), Some("NEW_FIXTURE_TOKEN"));
+    }
+
+    #[test]
+    fn a_new_explicit_anthropic_endpoint_round_trips() {
+        let mut config = Config::default();
+        configure(
+            &mut config, "http://localhost:8899", "local-model", "", Some(Flavour::Anthropic),
+        ).unwrap();
+        let encoded = serde_json::to_string(&config).unwrap();
+        let decoded: Config = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded.active_endpoint().unwrap().flavour, Flavour::Anthropic);
+    }
+
+    #[test]
+    fn local_http_and_a_named_environment_variable_are_supported() {
+        let mut config = Config::default();
+        configure(&mut config, "http://[::1]:8899/v1/", "local-model", "BOBBYCAT_TEST_KEY", None).unwrap();
+        assert_eq!(config.endpoints[0].base, "http://[::1]:8899/v1");
+        assert_eq!(config.endpoints[0].key_env.as_deref(), Some("BOBBYCAT_TEST_KEY"));
+    }
+
+    #[test]
+    fn updates_replace_the_config_and_a_contending_writer_cannot_enter() {
+        let temp = std::env::temp_dir().join(format!("bobbycat-config-test-{}", nonce()));
+        std::fs::create_dir(&temp).unwrap();
+        let path = temp.join("agent.json");
+        let guard = lock_config(&path).unwrap();
+        let mut config = Config::default();
+        configure(&mut config, "http://localhost:8899/v1", "first", "", None).unwrap();
+        config.save_to(&path).unwrap();
+        assert!(lock_config(&path).is_err());
+        configure(&mut config, "http://localhost:8899/v1", "second", "", None).unwrap();
+        config.save_to(&path).unwrap();
+        assert_eq!(Config::load_from(&path).unwrap().endpoints[0].model, "second");
+        drop(guard);
+        drop(lock_config(&path).unwrap());
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_file(path.with_extension("json.lock")).unwrap();
+        std::fs::remove_dir(temp).unwrap();
+    }
+
+    #[test]
+    fn endpoint_debug_does_not_print_the_legacy_key() {
+        let endpoint = Endpoint::openai("fake-secret-for-this-test");
+        assert!(!format!("{endpoint:?}").contains("fake-secret-for-this-test"));
+    }
+
+    #[test]
+    fn invalid_addresses_and_environment_names_are_rejected_before_any_update() {
+        let mut config = Config::default();
+        for invalid in ["http://remote.invalid/v1", "https://user:secret@remote.invalid/v1", "https://remote.invalid/?key=test"] {
+            assert_eq!(configure(&mut config, invalid, "model", "", None), Err(DesktopEndpointError::InvalidAddress));
+        }
+        assert_eq!(configure(&mut config, "https://remote.invalid", "model", "BAD=NAME", None), Err(DesktopEndpointError::InvalidEnv));
+        assert!(config.endpoints.is_empty());
     }
 }
 

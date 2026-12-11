@@ -22,7 +22,7 @@ use concat_core::motion::{Cycle, Move};
 use concat_core::roi::{Point, Roi, RoiFractions, Viewport};
 use concat_project::Command;
 use concat_project::commands::ClipPatch;
-use concat_project::model::{Clip, ClipKind, Framing, KEY_EPSILON, KeyProperty, Mask, MaskShape};
+use concat_project::model::{Clip, ClipKind, Framing, KEY_EPSILON, KeyProperty, Mask, MaskMode, MaskShape, MaskTracking, TrackingGap};
 
 use crate::i18n::{t, tf};
 use crate::studio::Studio;
@@ -33,6 +33,12 @@ use crate::ui::TrackingData;
 pub enum TrackingMsg {
     /// Draw a box: read the clip's frame at the playhead first.
     Pick,
+    /// Track a local box to place a silent, masked blur copy.
+    PickPrivacy(String),
+    /// Redraw a tracked mask at the playhead and follow forward from there.
+    Correct(String),
+    /// Jump to an unresolved span of a tracked mask.
+    FindGap(String),
     /// Track a subject to propose position keys for a portrait canvas.
     PickReframe,
     /// Play the proposal on a disposable project.
@@ -78,6 +84,14 @@ struct Target {
     to: f64,
 }
 
+#[derive(Clone, Default)]
+enum TrackIntent {
+    #[default]
+    Follow,
+    Privacy(String),
+    Correct { owner: String, mask: String },
+}
+
 /// The sheet's state.
 #[derive(Default)]
 pub struct TrackingPane {
@@ -91,6 +105,8 @@ pub struct TrackingPane {
     /// What the frame was read for, kept so the follow does not have to
     /// read the selection again: it may have moved on by then.
     target: Option<Target>,
+    intent: TrackIntent,
+    mask_revision: Option<u64>,
     reframe_revision: Option<u64>,
     proposal: Option<Command>,
     /// Where the drag began, in picture pixels, while one is under way.
@@ -112,8 +128,15 @@ impl TrackingPane {
     /// pane's own slot on it is a blank while this runs, as every pane's is.
     pub fn update(&mut self, msg: TrackingMsg, studio: &mut Studio) {
         match msg {
-            TrackingMsg::Pick => self.pick(studio, false),
-            TrackingMsg::PickReframe => self.pick(studio, true),
+            TrackingMsg::Pick => self.pick(studio, false, TrackIntent::Follow),
+            TrackingMsg::PickPrivacy(id) => self.pick(studio, false, TrackIntent::Privacy(id)),
+            TrackingMsg::Correct(id) => {
+                if let Some((owner, mask)) = tracked_mask_for(studio, &id, self.last_mask.as_ref()) {
+                    self.pick(studio, false, TrackIntent::Correct { owner, mask });
+                }
+            }
+            TrackingMsg::FindGap(id) => self.jump_to_gap(studio, &id),
+            TrackingMsg::PickReframe => self.pick(studio, true, TrackIntent::Follow),
             TrackingMsg::PreviewReframe => self.preview_reframe(studio),
             TrackingMsg::Picked(result) => self.picked(studio, result),
             TrackingMsg::Point(phase, x, y, width, height) => {
@@ -146,15 +169,28 @@ impl TrackingPane {
     }
 
     /// Reads the clip's still at the playhead, and opens the sheet on it.
-    fn pick(&mut self, studio: &mut Studio, reframe: bool) {
+    fn pick(&mut self, studio: &mut Studio, reframe: bool, intent: TrackIntent) {
         if self.busy {
             return;
         }
         studio.flush_commit();
-        let Some(mut target) = target_of(studio) else {
-            studio.notify(&t("tracking.pickAClip"), true);
+        let target = match &intent {
+            TrackIntent::Follow => target_of(studio),
+            TrackIntent::Privacy(id) => studio.clip(id)
+                .filter(|clip| clip.masks.iter().all(|mask| mask.mode == MaskMode::None))
+                .and_then(|clip| clip_target(studio, clip)),
+            TrackIntent::Correct { owner, mask } => correction_target(studio, owner, mask),
+        };
+        let Some(mut target) = target else {
+            studio.notify(&t(if matches!(intent, TrackIntent::Follow) {
+                "tracking.pickAClip"
+            } else {
+                "tracking.correctionUnavailable"
+            }), true);
             return;
         };
+        self.intent = intent;
+        self.mask_revision = (!reframe).then(|| studio.edit_revision());
         self.proposal = None;
         self.reframe_revision = None;
         if reframe {
@@ -399,58 +435,121 @@ impl TrackingPane {
         self.dismiss();
     }
 
+    fn jump_to_gap(&self, studio: &mut Studio, id: &str) {
+        let Some((owner, mask)) = tracked_mask_for(studio, id, self.last_mask.as_ref()) else {
+            studio.notify(&t("tracking.noTrack"), true);
+            return;
+        };
+        let Some(tracking) = studio.clip(&owner)
+            .and_then(|clip| clip.masks.iter().find(|held| held.id == mask))
+            .and_then(|mask| mask.tracking.as_ref())
+        else {
+            return;
+        };
+        let Some(source) = studio.clip(&tracking.source_clip) else {
+            studio.notify(&t("tracking.correctionUnavailable"), true);
+            return;
+        };
+        let now = f64::from(studio.playhead);
+        let position = |second: f64| source.start + (second - source.source_start) / source.speed;
+        let spans: Vec<_> = tracking.gaps.iter()
+            .map(|gap| (position(gap.start).max(source.start), position(gap.end).min(source.start + source.duration)))
+            .filter(|(start, end)| start < end)
+            .collect();
+        let selected = spans.iter().find(|(start, _)| *start > now + 0.001).or_else(|| spans.first());
+        if let Some(&(start, end)) = selected {
+            studio.seek(start as f32);
+            let rate = studio.frame_rate();
+            let start = crate::format::frames_timecode(start as f32, rate);
+            let end = crate::format::frames_timecode(end as f32, rate);
+            studio.notify(&tf("tracking.gapAt", &[&start, &end]), true);
+        } else {
+            studio.notify(&t("tracking.noGaps"), false);
+        }
+    }
+
     /// Turns the run into a mask on the clip, as one undo step.
     fn apply(&mut self, studio: &mut Studio, run: Run) {
+        studio.flush_commit();
+        if self.mask_revision != Some(studio.edit_revision()) {
+            self.dismiss();
+            studio.notify(&t("tracking.correctionUnavailable"), true);
+            return;
+        }
         let Some(clip) = studio.clip(&run.clip_id) else {
             self.dismiss();
             return;
         };
-        let mut masks: Vec<Mask> = clip.masks.clone();
-        let mut mask = Mask::of("", "", MaskShape::Rectangle);
-        let path: Vec<(f64, RoiFractions)> = run
-            .stops
-            .iter()
-            .map(|&(at, numbers)| (clip_fraction(clip, run.from, run.to, at), numbers))
-            .collect();
-        mask.follow(&path);
-        masks.push(mask);
-        // An empty id is minted by `tidy_all`, so a second run adds a
-        // second mask rather than renaming the first.
-        let masks = Mask::tidy_all(masks);
-        // The new mask's id, for the clip menu's "ride this box" verb. The
-        // same path is already keyed on the mask by UpdateClip; this only
-        // remembers where to read it from later.
-        self.last_mask = Some((
-            run.clip_id.clone(),
-            masks.last().map(|m| m.id.clone()).unwrap_or_default(),
-        ));
-        let stops = path.len();
-        let lost = run.lost;
-        let kept = run.kept;
-        studio.apply(Command::UpdateClip {
-            clip_id: run.clip_id,
-            patch: ClipPatch {
-                masks: Some(masks),
-                ..Default::default()
-            },
+        let correction = match &self.intent {
+            TrackIntent::Correct { owner, mask } => Some((owner.clone(), mask.clone())),
+            _ => None,
+        };
+        let prior = correction.as_ref().and_then(|(owner, id)| {
+            studio.clip(owner)?.masks.iter().find(|mask| mask.id == *id).cloned()
         });
-        self.open = false;
-        self.roi = None;
-        self.start = None;
-        self.picture = None;
-        self.target = None;
-        self.image = slint::Image::default();
-        // A run that lost its target is worth saying: the mask is there and
-        // stops where the target did, and the person should know its tail
-        // is not the whole clip rather than find out by scrubbing.
-        if lost {
-            log::info!("tracking: lost the target after {stops} stops, kept {kept:.2}");
-            studio.notify(&tf("tracking.lost", &[&stops]), true);
-        } else if kept < 0.5 {
-            log::info!("tracking: low confidence after {stops} stops, kept {kept:.2}");
+        if correction.is_some() && prior.is_none() {
+            self.dismiss();
+            studio.notify(&t("tracking.correctionUnavailable"), true);
+            return;
+        }
+        let privacy = prior.as_ref().is_some_and(|mask| mask.mode != MaskMode::None)
+            || matches!(self.intent, TrackIntent::Privacy(_));
+        let mask = tracked_run(clip, &run, prior, privacy);
+        let gap_count = mask.tracking.as_ref().map_or(0, |tracking| tracking.gaps.len());
+        let stops = run.stops.len();
+        let mut remembered = None;
+        let revision = studio.edit_revision();
+
+        if privacy && correction.is_none() {
+            if let Some(owner) = studio.apply(Command::AddTrackedBlur {
+                clip_id: run.clip_id.clone(),
+                name: t("tracking.privacyOverlay"),
+                mask,
+            }) {
+                studio.selection = vec![owner];
+            }
+        } else {
+            let owner = correction.as_ref().map_or(run.clip_id.as_str(), |(owner, _)| owner);
+            let Some(owner_clip) = studio.clip(owner) else {
+                self.dismiss();
+                return;
+            };
+            let mut masks = owner_clip.masks.clone();
+            let mask_id = if let Some((_, id)) = &correction {
+                let Some(old) = masks.iter_mut().find(|mask| mask.id == *id) else {
+                    self.dismiss();
+                    return;
+                };
+                *old = mask;
+                id.clone()
+            } else {
+                masks.push(mask);
+                masks = Mask::tidy_all(masks);
+                masks.last().map_or(String::new(), |mask| mask.id.clone())
+            };
+            studio.apply(Command::UpdateClip {
+                clip_id: owner.to_owned(),
+                patch: ClipPatch { masks: Some(masks), ..ClipPatch::default() },
+            });
+            if !privacy {
+                remembered = Some((owner.to_owned(), mask_id));
+            }
+        }
+        self.dismiss();
+        if studio.edit_revision() == revision {
+            studio.notify(&t("tracking.correctionUnavailable"), true);
+            return;
+        }
+        if let Some(remembered) = remembered {
+            self.last_mask = Some(remembered);
+        }
+        if gap_count > 0 {
+            studio.notify(&tf("tracking.gapCount", &[&gap_count]), true);
+        } else if correction.is_some() {
+            studio.notify(&t(if privacy { "tracking.privacyCorrected" } else { "tracking.followCorrected" }), false);
+        } else if run.kept < 0.5 {
             studio.warn(&tf("tracking.lowConfidence", &[&stops]));
         } else {
-            log::info!("tracking: {stops} stops, kept {kept:.2}");
             studio.notify(&tf("tracking.followed", &[&stops]), false);
         }
     }
@@ -612,36 +711,141 @@ fn reframe_target<'a>(studio: &'a Studio, id: &str) -> Option<&'a Clip> {
 }
 
 /// The first selected video and its source span from the playhead.
-fn target_of(studio: &Studio) -> Option<Target> {
-    let project = studio.project();
-    for id in &studio.selection {
-        let Some(clip) = studio.clip(id) else {
-            continue;
-        };
-        if clip.kind != ClipKind::Video {
-            continue;
-        }
-        let Some(media) = project.media.iter().find(|item| item.id == clip.media_id) else {
-            continue;
-        };
-        let end = clip.start + clip.duration;
-        let last = (end - 0.001).max(clip.start);
-        let playhead = f64::from(studio.playhead).clamp(clip.start, last);
-        let speed = if clip.speed.is_finite() && clip.speed > 0.0 {
-            clip.speed
-        } else {
-            1.0
-        };
-        let from = clip.source_start + (playhead - clip.start) * speed;
-        let to = clip.source_start + (end - clip.start) * speed;
-        return Some(Target {
-            clip_id: clip.id.clone(),
-            path: media.path.clone(),
-            from,
-            to,
+fn tracked_run(clip: &Clip, run: &Run, prior: Option<Mask>, privacy: bool) -> Mask {
+    let start_at = clip_fraction(clip, run.from, run.to, 0.0);
+    let before = prior.as_ref();
+    let mut path = Vec::new();
+    let source_start = clip.source_start;
+    let mut gaps = before
+        .and_then(|mask| mask.tracking.as_ref())
+        .map(|tracking| tracking.gaps.iter().filter_map(|gap| {
+            let end = gap.end.min(run.from);
+            (end > gap.start).then_some(TrackingGap { start: gap.start, end })
+        }).collect())
+        .unwrap_or_else(|| {
+            if run.from > source_start {
+                vec![TrackingGap { start: source_start, end: run.from }]
+            } else {
+                Vec::new()
+            }
         });
+    let cover = RoiFractions { x: 0.0, y: 0.0, width: Mask::MAX_SIZE, height: Mask::MAX_SIZE };
+    if let Some(mask) = before {
+        let mut times: Vec<_> = ["x", "y", "width", "height"].into_iter()
+            .flat_map(|number| mask.keys_on(number))
+            .map(|key| key.at)
+            .filter(|at| *at < start_at)
+            .collect();
+        if start_at > 1e-6 {
+            times.push(start_at - 1e-6);
+        }
+        times.sort_by(f64::total_cmp);
+        times.dedup();
+        for at in times {
+            path.push((at, RoiFractions {
+                x: mask.value_at("x", at),
+                y: mask.value_at("y", at),
+                width: mask.value_at("width", at),
+                height: mask.value_at("height", at),
+            }));
+        }
+    } else if privacy && start_at > 1e-6 {
+        path.extend([(0.0, cover), (start_at - 1e-6, cover)]);
     }
-    None
+    let run_length = run.to - run.from;
+    let sample_step = 1.0 / ((run_length * concat_host::track::FOLLOW_RATE).round().max(2.0) - 1.0);
+    for (index, &(at, bounds)) in run.stops.iter().enumerate() {
+        let current = clip_fraction(clip, run.from, run.to, at);
+        if let Some(&(previous, _)) = index.checked_sub(1).and_then(|i| run.stops.get(i))
+            && at - previous > sample_step * 1.5
+        {
+            gaps.push(TrackingGap {
+                start: run.from + run_length * previous,
+                end: run.from + run_length * at,
+            });
+            if privacy {
+                let previous = clip_fraction(clip, run.from, run.to, previous);
+                path.extend([(previous + 1e-6, cover), (current - 1e-6, cover)]);
+            }
+        }
+        path.push((current, bounds));
+    }
+    if (run.lost || run.stops.last().is_none_or(|(at, _)| *at < 1.0))
+        && let Some(&(at, _)) = run.stops.last()
+    {
+        gaps.push(TrackingGap { start: run.from + (run.to - run.from) * at, end: run.to });
+        if privacy {
+            let last = clip_fraction(clip, run.from, run.to, at);
+            path.extend([((last + 1e-6).min(1.0), cover), (1.0, cover)]);
+        }
+    }
+    let mut mask = prior.unwrap_or_else(|| Mask::of("", "", MaskShape::Rectangle));
+    mask.mode = if privacy { MaskMode::Add } else { MaskMode::None };
+    mask.follow(&path);
+    mask.tracking = Some(MaskTracking { source_clip: run.clip_id.clone(), gaps });
+    mask
+}
+
+pub(crate) fn tracked_mask_for(
+    studio: &Studio,
+    clip_id: &str,
+    recent: Option<&(String, String)>,
+) -> Option<(String, String)> {
+    let matches = |owner: &str, mask: &Mask| {
+        mask.tracking.as_ref().is_some_and(|tracked| clip_id == owner || clip_id == tracked.source_clip)
+    };
+    if let Some((owner, id)) = recent
+        && studio.clip(owner).is_some_and(|clip| clip.masks.iter().any(|mask| mask.id == *id && matches(owner, mask)))
+    {
+        return Some((owner.clone(), id.clone()));
+    }
+    studio.timeline().clips.iter().rev().find_map(|clip| {
+        clip.masks.iter().rev().find(|mask| matches(&clip.id, mask))
+            .map(|mask| (clip.id.clone(), mask.id.clone()))
+    })
+}
+
+pub(crate) fn follow_mask(studio: &Studio) -> Option<(String, String)> {
+    if let Some((owner, id)) = studio.track.last_mask.as_ref()
+        && studio.clip(owner).is_some_and(|clip| clip.masks.iter().any(|mask| mask.id == *id))
+    {
+        return Some((owner.clone(), id.clone()));
+    }
+    studio.timeline().clips.iter().rev().find_map(|clip| {
+        clip.masks.iter().rev().find(|mask| mask.mode == MaskMode::None && mask.tracking.is_some())
+            .map(|mask| (clip.id.clone(), mask.id.clone()))
+    })
+}
+
+fn correction_target(studio: &Studio, owner: &str, id: &str) -> Option<Target> {
+    let overlay = studio.clip(owner)?;
+    let tracking = overlay.masks.iter().find(|mask| mask.id == id)?.tracking.as_ref()?;
+    let source = studio.clip(&tracking.source_clip)?;
+    if studio.locked(&overlay.track_id)
+        || (overlay.start, overlay.duration, overlay.source_start, overlay.speed)
+            != (source.start, source.duration, source.source_start, source.speed)
+    {
+        return None;
+    }
+    clip_target(studio, source)
+}
+
+fn clip_target(studio: &Studio, clip: &Clip) -> Option<Target> {
+    if clip.kind != ClipKind::Video || clip.speed_curve.is_some() || studio.locked(&clip.track_id)
+        || !clip.speed.is_finite() || clip.speed <= 0.0
+    {
+        return None;
+    }
+    let media = studio.project().media_by_id(&clip.media_id)?;
+    let last = (clip.start + clip.duration - 0.001).max(clip.start);
+    let playhead = f64::from(studio.playhead).clamp(clip.start, last);
+    let from = clip.source_start + (playhead - clip.start) * clip.speed;
+    let to = clip.source_start + clip.duration * clip.speed;
+    Some(Target { clip_id: clip.id.clone(), path: media.path.clone(), from, to })
+}
+
+fn target_of(studio: &Studio) -> Option<Target> {
+    studio.selection.iter().filter_map(|id| studio.clip(id)).find_map(|clip| clip_target(studio, clip))
 }
 
 #[cfg(test)]
@@ -723,6 +927,54 @@ mod tests {
             amount: 1.0,
         });
         assert!(motion_repositions(&clip));
+    }
+
+    #[test]
+    fn correction_preserves_tracked_prefix_and_shrinks_unresolved_tail() {
+        let clip = a_clip(10.0);
+        let frame = |x: f64| RoiFractions { x, y: 0.0, width: 0.4, height: 0.5 };
+        let initial = Run {
+            clip_id: clip.id.clone(),
+            from: 0.0,
+            to: 10.0,
+            stops: vec![(0.0, frame(0.1)), (0.1, frame(0.2)), (0.2, frame(0.3))],
+            kept: 0.6,
+            lost: true,
+        };
+        let base = tracked_run(&clip, &initial, None, false);
+        assert_eq!(base.mode, MaskMode::None);
+        let known = base.value_at("x", 0.1);
+        let correction = Run {
+            clip_id: clip.id.clone(),
+            from: 4.0,
+            to: 10.0,
+            stops: (0..=60).map(|index| (f64::from(index) / 60.0, frame(-0.2))).collect(),
+            kept: 0.9,
+            lost: false,
+        };
+        let corrected = tracked_run(&clip, &correction, Some(base), false);
+        assert_eq!(corrected.value_at("x", 0.1), known);
+        assert_eq!(corrected.value_at("x", 0.8), -0.2);
+        assert_eq!(corrected.tracking.unwrap().gaps.last(), Some(&TrackingGap { start: 2.0, end: 4.0 }));
+    }
+
+    #[test]
+    fn privacy_uses_a_cover_before_tracking_and_after_loss() {
+        let clip = a_clip(10.0);
+        let frame = RoiFractions { x: 0.2, y: -0.2, width: 0.4, height: 0.5 };
+        let run = Run {
+            clip_id: clip.id.clone(),
+            from: 2.0,
+            to: 10.0,
+            stops: vec![(0.0, frame), (0.5, frame)],
+            kept: 0.4,
+            lost: true,
+        };
+        let mask = tracked_run(&clip, &run, None, true);
+        assert_eq!(mask.mode, MaskMode::Add);
+        assert_eq!(mask.value_at("width", 0.1), Mask::MAX_SIZE);
+        assert_eq!(mask.value_at("width", 0.8), Mask::MAX_SIZE);
+        assert_eq!(mask.tracking.unwrap().gaps.last(), Some(&TrackingGap { start: 6.0, end: 10.0 }));
     }
 
     fn a_clip(duration: f64) -> Clip {

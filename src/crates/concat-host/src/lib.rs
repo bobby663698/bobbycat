@@ -45,6 +45,8 @@ pub mod preview;
 pub mod project_archive;
 #[cfg(test)]
 mod project_save_tests;
+pub mod project_history;
+pub mod project_storage;
 pub mod projects;
 pub mod proxy;
 pub mod record;

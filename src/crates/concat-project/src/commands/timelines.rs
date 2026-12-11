@@ -333,7 +333,23 @@ pub(super) fn apply(
             })
         }
 
-        Command::AddBookmark { at, label } => {
+        Command::AddBookmark { at, label } => apply(
+            project,
+            mint,
+            Command::CreateBookmark {
+                at,
+                label,
+                color: BookmarkColor::default(),
+                chapter: false,
+            },
+        ),
+
+        Command::CreateBookmark {
+            at,
+            label,
+            color,
+            chapter,
+        } => {
             let trimmed = label.trim();
             if trimmed.is_empty() {
                 return Ok(Outcome::default());
@@ -344,6 +360,8 @@ pub(super) fn apply(
                 id: id.clone(),
                 at: at.max(0.0),
                 label: trimmed.to_owned(),
+                color,
+                chapter,
             };
             let index = timeline
                 .bookmarks
@@ -353,6 +371,35 @@ pub(super) fn apply(
             timeline.bookmarks.insert(index, mark);
             Ok(Outcome {
                 created_id: Some(id),
+                applied: true,
+            })
+        }
+
+        Command::SetBookmarkDetails {
+            bookmark_id,
+            label,
+            color,
+            chapter,
+        } => {
+            let label = label.trim();
+            let Some(mark) = project
+                .active_mut()
+                .bookmarks
+                .iter_mut()
+                .find(|mark| mark.id == bookmark_id)
+            else {
+                return Ok(Outcome::default());
+            };
+            if label.is_empty()
+                || (mark.label == label && mark.color == color && mark.chapter == chapter)
+            {
+                return Ok(Outcome::default());
+            }
+            mark.label = label.to_owned();
+            mark.color = color;
+            mark.chapter = chapter;
+            Ok(Outcome {
+                created_id: None,
                 applied: true,
             })
         }

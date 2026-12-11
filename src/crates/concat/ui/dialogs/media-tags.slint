@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 BobbyCat contributors
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Glyph } from "../icons.slint";
+import { Field, FocusButton, Modal } from "../primitives/modal.slint";
+
+export component MediaTagsDialog inherits Modal {
+    in property <string> media-name;
+    in property <string> saved;
+    property <string> draft;
+    callback save(text: string);
+    callback dismiss();
+
+    title: I18n.t("mediaPane.editTags");
+    glyph: Glyph.tag;
+    note: root.media-name;
+    closed => { root.dismiss(); }
+    changed open => {
+        if (root.open) {
+            root.draft = root.saved;
+            tags.take-focus();
+        }
+    }
+    init => {
+        if (root.open) {
+            root.draft = root.saved;
+            tags.take-focus();
+        }
+    }
+
+    FocusScope {
+        min-height: body.min-height;
+        preferred-height: body.preferred-height;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        capture-key-pressed(event) => {
+            if (event.text == Key.Escape || event.text == Key.Back) {
+                root.dismiss();
+                return accept;
+            }
+            return reject;
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Tab || event.text == Key.Backtab) { return reject; }
+            return accept;
+        }
+
+        body := VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+
+            FocusScope {
+                min-height: tags.min-height;
+                max-height: tags.max-height;
+                focus-on-click: false;
+                focus-on-tab-navigation: false;
+                capture-key-pressed(event) => {
+                    if (!event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta
+                        && (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift))) {
+                        if (save-button.enabled) { save-button.take-focus(); }
+                        else { cancel-button.take-focus(); }
+                        return accept;
+                    }
+                    return reject;
+                }
+                tags := Field {
+                    field-label: I18n.t("mediaPane.editTags");
+                    value: root.draft;
+                    edited(text) => { root.draft = text; }
+                }
+            }
+            Text {
+                text: I18n.t("mediaPane.tagHint");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                FocusScope {
+                    min-width: cancel-button.min-width;
+                    min-height: cancel-button.min-height;
+                    max-height: cancel-button.max-height;
+                    focus-on-click: false;
+                    focus-on-tab-navigation: false;
+                    capture-key-pressed(event) => {
+                        if (!event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta
+                            && (!save-button.enabled && event.text == Key.Tab && !event.modifiers.shift)) {
+                            tags.take-focus();
+                            return accept;
+                        }
+                        return reject;
+                    }
+                    cancel-button := FocusButton {
+                        label: I18n.t("common.cancel");
+                        clicked => { root.dismiss(); }
+                    }
+                }
+                FocusScope {
+                    min-width: save-button.min-width;
+                    min-height: save-button.min-height;
+                    max-height: save-button.max-height;
+                    focus-on-click: false;
+                    focus-on-tab-navigation: false;
+                    capture-key-pressed(event) => {
+                        if (!event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta
+                            && (event.text == Key.Tab && !event.modifiers.shift)) {
+                            tags.take-focus();
+                            return accept;
+                        }
+                        return reject;
+                    }
+                    save-button := FocusButton {
+                        label: I18n.t("mediaPane.saveTags");
+                        enabled: root.draft != root.saved;
+                        primary: true;
+                        clicked => { root.save(root.draft); }
+                    }
+                }
+            }
+        }
+    }
+}

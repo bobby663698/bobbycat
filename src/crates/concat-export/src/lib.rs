@@ -1095,6 +1095,7 @@ pub fn render_report_on(
     if request.clips.is_empty() {
         return Err("there is nothing on the timeline to export".to_owned());
     }
+    frei0r::check_export(request)?;
 
     let rate = FrameRate::checked(request.rate_num, request.rate_den).ok_or_else(|| {
         format!(
@@ -2201,7 +2202,7 @@ fn render_picture(
                         .map_or(frame, std::sync::Arc::new);
                     layers.push(filled(
                         layer,
-                        frei0r::apply(frame, chains.get(&layer.clip), &timeline, layer, time)?,
+                        frei0r::apply(frame, chains.get(&layer.clip), &timeline, layer, time, false)?,
                         tracks.get(&layer.clip).copied().unwrap_or(0),
                         passes_at(&chains, &reveal_maps, &timeline, layer.clip, time),
                         geometry.get(&layer.clip),
@@ -2235,6 +2236,7 @@ fn render_picture(
                             &timeline,
                             layer,
                             time,
+                            false,
                         )?,
                         tracks.get(&layer.clip).copied().unwrap_or(0),
                         passes_at(&chains, &reveal_maps, &timeline, layer.clip, time),
@@ -2282,6 +2284,7 @@ fn render_picture(
             let mut drawn = Vec::new();
             let mut unsent = Some(frame_plan);
             if !transitions.iter().any(|span| span.covers(time))
+                && !treatments.iter().any(|layer| layer.uses_frei0r(time))
                 && let Some(mut plan) = unsent.take()
             {
                 plan.treatments = live_treatments(&treatments, time);
@@ -2314,7 +2317,7 @@ fn render_picture(
                 // layers' pictures were never copied, and their passes are
                 // not either.
                 drawn.push(Drawn::Rgba(device.surviving(index, time, |clock| {
-                    composite_treated(clock, &frame_plan, &treatments, &transitions)
+                    composite_treated(clock, &frame_plan, &treatments, &transitions, false)
                 })?));
             }
             let queueing = std::time::Instant::now();
@@ -2994,30 +2997,37 @@ fn composite_treated(
     plan: &FramePlan,
     treatments: &[Treatment],
     transitions: &[TransitionSpan],
-) -> Frame {
+    preview: bool,
+) -> Result<Frame, String> {
     let time = plan.time;
-    let planned = live_treatments(treatments, time);
-    // A packaged transition live at this instant combines the outgoing stack
-    // with the incoming picture through its shader, and an adjustment layer
-    // live over the same frame grades it where it sits: one above the
-    // incoming lane grades the combined picture, one below grades the
-    // stacks being combined. Leaving the pairing to the dissolve turned
-    // every transition under a filter layer into a plain fade.
+    let live = treatments_at(treatments, time);
+    // A transition and its two input stacks must keep the same treatment
+    // order as an ordinary frame.
     if let Some(span) = transitions.iter().find(|span| span.covers(time)) {
-        return combine_transition(compositor, plan, span, &planned)
-            .unwrap_or_else(|| dissolve_transition(compositor, plan, span, &planned));
+        if let Some(combined) = combine_transition(compositor, plan, span, &live, preview)? {
+            return Ok(combined);
+        }
+        return dissolve_transition(compositor, plan, span, &live, preview);
     }
-    compositor.render(&with_treatments(plan, planned))
+    render_treatment_stack(compositor, plan, &live, preview)
 }
 
-/// The treatments live at `time`, in track order, as a plan carries them.
-fn live_treatments(treatments: &[Treatment], time: Rational) -> Vec<PlannedTreatment> {
-    let mut live: Vec<&Treatment> = treatments
+fn treatments_at(treatments: &[Treatment], time: Rational) -> Vec<&Treatment> {
+    let mut live: Vec<_> = treatments
         .iter()
         .filter(|treatment| treatment.covers(time))
         .collect();
     live.sort_by_key(|treatment| treatment.track);
-    live.iter()
+    live
+}
+
+fn live_treatments(treatments: &[Treatment], time: Rational) -> Vec<PlannedTreatment> {
+    shader_treatments(&treatments_at(treatments, time), time)
+}
+
+fn shader_treatments(treatments: &[&Treatment], time: Rational) -> Vec<PlannedTreatment> {
+    treatments
+        .iter()
         .map(|treatment| PlannedTreatment {
             track: treatment.track,
             effects: treatment.passes_at(time),
@@ -3025,6 +3035,120 @@ fn live_treatments(treatments: &[Treatment], time: Rational) -> Vec<PlannedTreat
             start: treatment.start.as_f64(),
         })
         .collect()
+}
+
+/// Native filters need the finished pixels below their track. Keep the
+/// ordinary shader path between native layers, then resume compositing
+/// above the completed treatment.
+fn render_treatment_stack(
+    compositor: &mut dyn Compositor,
+    plan: &FramePlan,
+    mut treatments: &[&Treatment],
+    preview: bool,
+) -> Result<Frame, String> {
+    if !treatments.iter().any(|layer| layer.uses_frei0r(plan.time)) {
+        return Ok(compositor.render(&with_treatments(
+            plan,
+            shader_treatments(treatments, plan.time),
+        )));
+    }
+    let mut layers = plan.layers.as_slice();
+    let mut ground = None;
+    while let Some(index) = treatments
+        .iter()
+        .position(|layer| layer.uses_frei0r(plan.time))
+    {
+        let layer = treatments[index];
+        let split = layers.partition_point(|picture| picture.track < layer.track);
+        let below = render_stack_slice(
+            compositor,
+            plan,
+            &layers[..split],
+            &treatments[..index],
+            ground,
+        );
+        ground = Some(render_native_treatment(compositor, plan, layer, below, preview)?);
+        layers = &layers[split..];
+        treatments = &treatments[index + 1..];
+    }
+    Ok(render_stack_slice(compositor, plan, layers, treatments, ground))
+}
+
+fn render_stack_slice(
+    compositor: &mut dyn Compositor,
+    plan: &FramePlan,
+    layers: &[PlannedLayer],
+    treatments: &[&Treatment],
+    ground: Option<Frame>,
+) -> Frame {
+    let mut stage = FramePlan {
+        time: plan.time,
+        width: plan.width,
+        height: plan.height,
+        canvas: plan.canvas,
+        layers: layers.to_vec(),
+        treatments: shader_treatments(treatments, plan.time),
+        output: plan.output,
+    };
+    if let Some(ground) = ground {
+        if stage.layers.is_empty() && stage.treatments.is_empty() {
+            return ground;
+        }
+        // The previous stage has the canvas in it. Put it below all
+        // remaining tracks, including another treatment on track zero.
+        stage.canvas = [0; 4];
+        for picture in &mut stage.layers {
+            picture.track += 1;
+        }
+        for treatment in &mut stage.treatments {
+            treatment.track += 1;
+        }
+        stage.layers.insert(0, ground_layer(ground));
+    }
+    compositor.render(&stage)
+}
+
+fn render_native_treatment(
+    compositor: &mut dyn Compositor,
+    plan: &FramePlan,
+    layer: &Treatment,
+    below: Frame,
+    preview: bool,
+) -> Result<Frame, String> {
+    let strength = layer.strength_at(plan.time);
+    let at = layer.fraction_at(plan.time);
+    let seconds = (plan.time - layer.start).as_f64();
+    let original = (strength < 1.0).then(|| below.clone());
+    let mut drawn = below;
+    for effect in layer.effects.iter().filter(|effect| effect.enabled) {
+        if let Some(id) = effect.id.strip_prefix("frei0r.") {
+            frei0r::apply_at(id, effect, at, seconds, &mut drawn, preview)?;
+            continue;
+        }
+        // In a mixed chain each shader acts on the result of the preceding
+        // effects. Blend the whole chain back at the layer's strength once.
+        let effects = Catalogue::builtin().shader_passes_at(std::slice::from_ref(effect), at, None);
+        if !effects.is_empty() {
+            drawn = compositor.render(&FramePlan {
+                time: plan.time,
+                width: plan.width,
+                height: plan.height,
+                canvas: [0; 4],
+                layers: vec![ground_layer(drawn)],
+                treatments: vec![PlannedTreatment {
+                    track: 1,
+                    effects,
+                    strength: 1.0,
+                    start: layer.start.as_f64(),
+                }],
+                output: plan.output,
+            });
+        }
+    }
+    Ok(match original {
+        Some(original) => mix(&original, &drawn, strength),
+        None => drawn,
+    })
 }
 
 /// `plan` carrying `planned`: borrowed as it is when neither has any.
@@ -3134,7 +3258,7 @@ impl Device<'_> {
         &mut self,
         index: i64,
         time: Rational,
-        mut draw: impl FnMut(&mut dyn Compositor) -> Frame,
+        mut draw: impl FnMut(&mut dyn Compositor) -> Result<Frame, String>,
     ) -> Result<Frame, String> {
         let mut frame = draw(&mut self.clock());
         while let Some(gpu) = self.compositor.gpu().filter(|gpu| gpu.lost()) {
@@ -3172,7 +3296,7 @@ impl Device<'_> {
                 time.as_f64()
             ));
         }
-        Ok(frame)
+        frame
     }
 
     /// The oldest frame on its way back, in order. A device lost under it
@@ -3200,7 +3324,7 @@ impl Device<'_> {
         }
         let mut frames = Vec::with_capacity(in_flight.len() + 1);
         for (index, plan) in std::iter::once(oldest).chain(in_flight.drain(..)) {
-            let frame = self.surviving(index, plan.time, |clock| clock.render(&plan))?;
+            let frame = self.surviving(index, plan.time, |clock| Ok(clock.render(&plan)))?;
             frames.push(Drawn::Rgba(frame));
         }
         Ok(frames)
@@ -3243,19 +3367,16 @@ fn dissolve_transition(
     compositor: &mut dyn Compositor,
     plan: &FramePlan,
     span: &TransitionSpan,
-    treatments: &[PlannedTreatment],
-) -> Frame {
-    let (below, over): (Vec<PlannedTreatment>, Vec<PlannedTreatment>) = treatments
-        .iter()
-        .cloned()
-        .partition(|treatment| treatment.track < span.track);
-    let (mut from_plan, mut to_plan) = transition_stages(plan, span);
-    from_plan.treatments = below.clone();
-    to_plan.treatments = below;
-    let from = compositor.render(&from_plan);
-    let to = compositor.render(&to_plan);
+    treatments: &[&Treatment],
+    preview: bool,
+) -> Result<Frame, String> {
+    let split = treatments.partition_point(|treatment| treatment.track < span.track);
+    let (below, over) = treatments.split_at(split);
+    let (from_plan, to_plan) = transition_stages(plan, span);
+    let from = render_treatment_stack(compositor, &from_plan, below, preview)?;
+    let to = render_treatment_stack(compositor, &to_plan, below, preview)?;
     let mixed = mix(&from, &to, span.progress(plan.time) as f32);
-    over_the_lane(compositor, plan, span, mixed, over)
+    over_the_lane(compositor, plan, span, mixed, over, preview)
 }
 
 /// `amount` of the way from `from` to `to`, pixel by pixel; `from` where
@@ -3296,8 +3417,9 @@ fn over_the_lane(
     plan: &FramePlan,
     span: &TransitionSpan,
     combined: Frame,
-    over: Vec<PlannedTreatment>,
-) -> Frame {
+    over: &[&Treatment],
+    preview: bool,
+) -> Result<Frame, String> {
     let above: Vec<PlannedLayer> = plan
         .layers
         .iter()
@@ -3305,19 +3427,20 @@ fn over_the_lane(
         .cloned()
         .collect();
     if above.is_empty() && over.is_empty() {
-        return combined;
+        return Ok(combined);
     }
     let mut layers = vec![ground_layer(combined)];
     layers.extend(above);
-    compositor.render(&FramePlan {
+    let plan = FramePlan {
         time: plan.time,
         width: plan.width,
         height: plan.height,
         canvas: plan.canvas,
         layers,
-        treatments: over,
+        treatments: Vec::new(),
         output: plan.output,
-    })
+    };
+    render_treatment_stack(compositor, &plan, over, preview)
 }
 
 /// The frame when a transition is live: its two pictures (see
@@ -3328,32 +3451,32 @@ fn combine_transition(
     compositor: &mut dyn Compositor,
     plan: &FramePlan,
     span: &TransitionSpan,
-    treatments: &[PlannedTreatment],
-) -> Option<Frame> {
-    let pass =
-        Catalogue::builtin().transition_pass(&span.id, &span.params, span.progress(plan.time))?;
-    // Nothing is ever on the transition's own lane while it runs: the lane
-    // is its, so each treatment is either side of it.
-    let (below, over): (Vec<PlannedTreatment>, Vec<PlannedTreatment>) = treatments
-        .iter()
-        .cloned()
-        .partition(|treatment| treatment.track < span.track);
-    let (mut from_plan, mut to_plan) = transition_stages(plan, span);
-    from_plan.treatments = below.clone();
-    to_plan.treatments = below;
-    let from = compositor.render(&from_plan);
-    let to = compositor.render(&to_plan);
-    let combined = compositor.combine(
+    treatments: &[&Treatment],
+    preview: bool,
+) -> Result<Option<Frame>, String> {
+    let Some(pass) =
+        Catalogue::builtin().transition_pass(&span.id, &span.params, span.progress(plan.time))
+    else {
+        return Ok(None);
+    };
+    // The transition owns its lane, so the rest grades either its inputs
+    // or the picture it produces.
+    let split = treatments.partition_point(|treatment| treatment.track < span.track);
+    let (below, over) = treatments.split_at(split);
+    let (from_plan, to_plan) = transition_stages(plan, span);
+    let from = render_treatment_stack(compositor, &from_plan, below, preview)?;
+    let to = render_treatment_stack(compositor, &to_plan, below, preview)?;
+    let Some(combined) = compositor.combine(
         plan.width,
         plan.height,
         plan.time.as_f64() as f32,
         &from,
         &to,
         &pass,
-    )?;
-    // Anything above the transition's lane draws over the combined
-    // picture, and a layer above it grades the lot.
-    Some(over_the_lane(compositor, plan, span, combined, over))
+    ) else {
+        return Ok(None);
+    };
+    over_the_lane(compositor, plan, span, combined, over, preview).map(Some)
 }
 
 /// One paused-monitor frame: the same clip list the exporter takes, one
@@ -3424,8 +3547,8 @@ pub fn preview_frame(
     // this is the API's and the command line's frame, on the shared
     // headless compositor.
     headless(true, |compositor| {
-        sources.composite(compositor).into_pixels()
-    })
+        sources.composite(compositor).map(Frame::into_pixels)
+    })?
 }
 
 /// The paused monitor's frame, described but not yet drawn: the plan
@@ -3462,6 +3585,10 @@ impl PreviewSources {
         self.transitions
             .iter()
             .any(|span| span.covers(self.plan.time))
+            || self
+                .treatments
+                .iter()
+                .any(|layer| layer.uses_frei0r(self.plan.time))
     }
 
     /// The instant, in seconds.
@@ -3470,8 +3597,8 @@ impl PreviewSources {
     }
 
     /// The frame, treatments and transitions included, drawn with `compositor`.
-    pub fn composite(&self, compositor: &mut dyn Compositor) -> Frame {
-        composite_treated(compositor, &self.plan, &self.treatments, &self.transitions)
+    pub fn composite(&self, compositor: &mut dyn Compositor) -> Result<Frame, String> {
+        composite_treated(compositor, &self.plan, &self.treatments, &self.transitions, true)
     }
 
     /// The frame as raw RGBA, drawn on the shared headless compositor: the
@@ -3480,8 +3607,8 @@ impl PreviewSources {
     /// [`headless`].
     pub fn pixels(&self, strict: bool) -> Result<Vec<u8>, String> {
         headless(strict, |compositor| {
-            self.composite(compositor).into_pixels()
-        })
+            self.composite(compositor).map(Frame::into_pixels)
+        })?
     }
 
     /// The frame drawn whole on the GPU and kept there, when what stops
@@ -3629,7 +3756,7 @@ pub fn preview_sources_of(
                 };
                 layers.push(filled(
                     layer,
-                    frei0r::apply(frame, chains.get(&layer.clip), timeline, layer, time)?,
+                    frei0r::apply(frame, chains.get(&layer.clip), timeline, layer, time, true)?,
                     tracks.get(&layer.clip).copied().unwrap_or(0),
                     passes_at(chains, reveal_maps, timeline, layer.clip, time),
                     geometry.get(&layer.clip),
@@ -3670,19 +3797,7 @@ pub fn preview_sources_of(
     };
     // Every live treatment goes into the plan now, so a caller drawing the
     // plan itself has them.
-    frame_plan.treatments = treatments
-        .iter()
-        .filter(|treatment| treatment.covers(time))
-        .map(|treatment| PlannedTreatment {
-            track: treatment.track,
-            effects: treatment.passes_at(time),
-            strength: treatment.strength_at(time),
-            start: treatment.start.as_f64(),
-        })
-        .collect();
-    frame_plan
-        .treatments
-        .sort_by_key(|treatment| treatment.track);
+    frame_plan.treatments = live_treatments(treatments, time);
     Ok(PreviewSources {
         plan: frame_plan,
         treatments: treatments.clone(),
@@ -4003,7 +4118,8 @@ mod tests {
             &stack(Rational::from_int(1)),
             std::slice::from_ref(&mono),
             &[],
-        );
+            true,
+        ).unwrap();
         // Red through Mono is grey where nothing sits on top...
         let grey = at_of(&out, 7, 7);
         assert!(
@@ -4018,7 +4134,7 @@ mod tests {
             strength: 0.5,
             ..mono.clone()
         };
-        let out = composite_treated(&mut compositor, &stack(Rational::from_int(1)), &[half], &[]);
+        let out = composite_treated(&mut compositor, &stack(Rational::from_int(1)), &[half], &[], true).unwrap();
         let pixel = at_of(&out, 7, 7);
         assert!(
             pixel[0] > pixel[1] + 60 && pixel[1] > grey[1] / 4 && pixel[0] < 255,
@@ -4031,7 +4147,8 @@ mod tests {
             &stack(Rational::from_int(20)),
             &[mono],
             &[],
-        );
+            true,
+        ).unwrap();
         assert_eq!(at_of(&out, 7, 7), [255, 0, 0]);
         fn at_of(frame: &Frame, x: usize, y: usize) -> [u8; 3] {
             let p = &frame.pixels()[(y * 8 + x) * 4..(y * 8 + x) * 4 + 3];
@@ -4113,13 +4230,14 @@ mod tests {
         let Some(mut gpu) = WgpuCompositor::new() else {
             return; // no renderer here
         };
-        let pushed = composite_treated(&mut gpu, &plan(), &[], std::slice::from_ref(&span));
+        let pushed = composite_treated(&mut gpu, &plan(), &[], std::slice::from_ref(&span), true).unwrap();
         let graded = composite_treated(
             &mut gpu,
             &plan(),
             std::slice::from_ref(&mono),
             std::slice::from_ref(&span),
-        );
+            true,
+        ).unwrap();
         let at = |frame: &Frame, x: usize| {
             let p = &frame.pixels()[(4 * 16 + x) * 4..(4 * 16 + x) * 4 + 3];
             [p[0], p[1], p[2]]
@@ -4299,6 +4417,29 @@ mod tests {
     }
 
     #[test]
+    fn missing_frei0r_is_rejected_at_export_only_when_the_effect_is_enabled_and_visible() {
+        let mut picture = clip("video", 0, 0.0, 1.0, 0.0);
+        let id = "kimi37-fixture-not-installed";
+        picture.effects.push(AppliedFilter::new(format!("frei0r.{id}")));
+        let mut request = blend_request(vec![picture]);
+        let error = frei0r::check_export(&request).expect_err("rejects active missing plugin");
+        assert!(error.contains(id) && error.contains("bypass"));
+
+        request.clips[0].effects[0].enabled = false;
+        frei0r::check_export(&request).expect("bypassed effect needs no plugin");
+        request.clips[0].effects[0].enabled = true;
+        request.clips[0].hidden = true;
+        frei0r::check_export(&request).expect("hidden video needs no plugin");
+
+        request.clips[0].kind = ClipKind::Layer;
+        request.clips[0].hidden = false;
+        let error = frei0r::check_export(&request).expect_err("rejects a missing layer filter");
+        assert!(error.contains(id) && error.contains("bypass"));
+        request.clips[0].effects[0].enabled = false;
+        frei0r::check_export(&request).expect("bypassed layer needs no plugin");
+    }
+
+    #[test]
     #[ignore = "requires BOBBYCAT_FREI0R_DIR and an installed test filter"]
     fn native_filter_changes_both_preview_and_export_pixels() {
         let temp = std::env::temp_dir();
@@ -4449,6 +4590,82 @@ mod tests {
                 "the encoded output must match the preview within codec rounding"
             );
         }
+
+        let preview_at = |clips, time| {
+            preview_frame(
+                &pool,
+                &PreviewFrameRequest {
+                    clips,
+                    time,
+                    width: 64,
+                    height: 64,
+                    rate_num: 30,
+                    rate_den: 1,
+                    color_space: ColorSpace::Sdr,
+                    canvas: request.canvas,
+                },
+            )
+        };
+        let unfiltered = |clips| preview_at(clips, 0.5);
+        let mut bypass = request.clips.clone();
+        bypass[0].effects[0].enabled = false;
+        let bypass = unfiltered(bypass).expect("bypasses an installed effect without deleting it");
+        assert!(bypass[centre].abs_diff(preview[centre]) >= 15);
+
+        // The effect card adds a layer, so it must treat the composite
+        // beneath it on both paths, and respect strength and time bounds.
+        let mut layered = request.clips.clone();
+        let mut layer = ExportClip::blank(ClipKind::Layer, 0.25, 0.5, 1);
+        layer.effects = std::mem::take(&mut layered[0].effects);
+        assert_eq!(unfiltered(layered.clone()).unwrap(), bypass);
+        layered.push(layer);
+        let visible = unfiltered(layered.clone()).expect("previews the layer");
+        assert!(bypass[centre].abs_diff(visible[centre]) >= 15);
+        layered[1].opacity = 0.5;
+        let half = unfiltered(layered.clone()).expect("previews half strength");
+        let half_difference = half[centre].abs_diff(bypass[centre]);
+        assert!(half_difference > 0 && half_difference < visible[centre].abs_diff(bypass[centre]));
+        layered[1].opacity = 1.0;
+        layered[1].effects[0].enabled = false;
+        assert!(unfiltered(layered.clone()).unwrap() == bypass);
+        layered[1].effects[0].enabled = true;
+        let outside = preview_at(layered.clone(), 0.9).expect("previews after the layer");
+        let original = preview_at(vec![layered[0].clone()], 0.9).expect("seeks the original frame");
+        assert!(outside == original, "the layer must end at its out point");
+
+        let mut above = layered[0].clone();
+        above.track = 2;
+        above.scale = 0.5;
+        let mut with_above = layered.clone();
+        with_above.push(above);
+        let covered = unfiltered(with_above).expect("previews footage above the layer");
+        let corner = (8 * 64 + 8) * 4;
+        assert!(covered[centre].abs_diff(bypass[centre]) <= 3);
+        assert!(covered[corner].abs_diff(bypass[corner]) >= 15);
+
+        let mut layer_request = blend_request(layered);
+        layer_request.width = 64;
+        layer_request.height = 64;
+        layer_request.output = dir.join("frei0r-layer.mp4").to_string_lossy().into_owned();
+        let layer_output = render_report_on(
+            &layer_request,
+            None,
+            Reporter { progress: &mut progress, cancel: &cancel },
+        ).expect("exports the adjustment layer");
+        let rendered_layer = pool.frame(&concat_media::FrameRequest::new(
+            &layer_output.path, Rational::new(1, 2), 64, 64,
+        )).expect("reads the exported layer frame");
+        assert!(visible[centre].abs_diff(rendered_layer.pixels()[centre]) <= 6);
+
+        let missing = dir.join("missing-effect.mp4");
+        request.output = missing.to_string_lossy().into_owned();
+        request.clips[0].effects[0].id = "frei0r.kimi37-fixture-not-installed".into();
+        let offline = unfiltered(request.clips.clone()).expect("previews the original with a missing effect");
+        assert_eq!(offline, bypass);
+        let error = render_report_on(&request, None, Reporter { progress: &mut progress, cancel: &cancel })
+            .expect_err("refuses export with an enabled missing effect");
+        assert!(error.contains("bypass"));
+        assert!(!missing.exists());
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -5311,7 +5528,7 @@ mod tests {
         let mut both = |clips: Vec<ExportClip>| -> (Frame, Frame) {
             let sources = preview_sources(&pool, &request(clips)).expect("previews");
             let monitor = gpu.render(sources.plan());
-            let export = sources.composite(&mut gpu);
+            let export = sources.composite(&mut gpu).unwrap();
             (monitor, export)
         };
         let furthest = |a: &Frame, b: &Frame| -> u8 {

@@ -97,6 +97,7 @@ pub struct Preferences {
     /// The parent folder of the last project created successfully.
     pub last_project_location: Option<String>,
     pub last_export_format: Option<ExportFormat>,
+    pub last_export_location: Option<String>,
     /// The accent, by the lower-cased name the theme lists it under —
     /// "lime", "sky", ... — or as "#rrggbb" for a colour picked by hand.
     /// `None`, or a name no longer on the list, is the first one, which is
@@ -402,6 +403,13 @@ impl Preferences {
     /// The remembered parent folder, if it is still a directory.
     pub fn project_location(&self) -> Option<&str> {
         self.last_project_location
+            .as_deref()
+            .filter(|location| std::path::Path::new(location).is_dir())
+    }
+
+    /// The remembered export folder, if it is still a directory.
+    pub fn export_location(&self) -> Option<&str> {
+        self.last_export_location
             .as_deref()
             .filter(|location| std::path::Path::new(location).is_dir())
     }
@@ -833,6 +841,24 @@ mod tests {
         std::fs::write(&location, "a file, not a folder").unwrap();
         assert_eq!(prefs.project_location(), None);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn export_folder_round_trips_in_preferences_and_missing_folders_fall_back() {
+        let root = tempfile::tempdir().unwrap();
+        let dirs = AppDirs::under(root.path());
+        let location = root.path().join("my exports");
+        let location = location.to_string_lossy().into_owned();
+        assert!(Preferences::load(&dirs).export_location().is_none());
+        std::fs::create_dir(&location).unwrap();
+        Preferences {
+            last_export_location: Some(location.clone()),
+            ..Preferences::default()
+        }.save(&dirs);
+        let loaded = Preferences::load(&dirs);
+        assert_eq!(loaded.export_location(), Some(location.as_str()));
+        std::fs::remove_dir(&location).unwrap();
+        assert_eq!(loaded.export_location(), None);
     }
 
     #[test]

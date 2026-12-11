@@ -154,7 +154,7 @@ fn resolve(timeline: &Timeline, selection: Selection<'_>) -> Result<Span, ShortE
     Ok(span)
 }
 
-fn crop(source: &Clip, span: Span, start: f64, end: f64) -> Clip {
+pub(crate) fn crop(source: &Clip, span: Span, start: f64, end: f64) -> Clip {
     let mut clip = source.clone();
     clip.start = start - span.start;
     if start == source.start && end == source.start + source.duration {

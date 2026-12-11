@@ -194,6 +194,9 @@ impl Studio {
                 }
                 self.close_series_design();
                 self.project_templates = Default::default();
+                self.dismiss_project_history();
+                self.storage = Default::default();
+                self.dismiss_clap_audio();
                 self.music_ducking = Default::default();
                 self.session = Some(session);
                 // The relink dialog belongs to the project that opened it;
@@ -212,6 +215,9 @@ impl Studio {
                 self.selection.clear();
                 self.transition_selected = None;
                 self.media.selected.clear();
+                self.media.filter = crate::ui::MediaFilter::All;
+                self.media.query.clear();
+                self.media.tag_editor = None;
                 self.playhead = 0.0;
                 self.handle(crate::panes::Msg::Timeline(
                     crate::panes::timeline::TimelineMsg::Reset,
@@ -366,23 +372,6 @@ impl Studio {
         self.relink.open != was_open || before != after
     }
 
-    /// Clears all cached artwork and waveforms from the current project.
-    pub fn clear_project_cache(&mut self) {
-        let Some(path) = self
-            .session
-            .as_ref()
-            .map(|session| session.path().to_string())
-        else {
-            return;
-        };
-        match concat_host::projects::clear_cache(&path) {
-            Ok(count) => self.notify(&format!("Cleared {count} cache files"), false),
-            Err(error) => self.notify(&format!("Cache clear failed: {error}"), true),
-        }
-        self.request_media_art();
-        self.request_preview();
-    }
-
     /// Saves, then closes the session and returns to the launch screen.
     ///
     /// A save that fails returns its reason and stops short of the close:
@@ -475,8 +464,13 @@ impl Studio {
         }
         self.close_series_design();
         self.project_templates = Default::default();
+        self.dismiss_project_history();
+        self.storage = Default::default();
+        self.dismiss_clap_audio();
         self.music_ducking = Default::default();
+        self.editorial = Default::default();
         self.session = None;
+        self.media.tag_editor = None;
         // Whatever a worker still brings back for this project is dropped
         // at delivery; the sheets that were waiting on one stop waiting.
         crate::host::next_project_epoch();

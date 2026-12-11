@@ -2,10 +2,10 @@
 
 //! Actions for the selected sentence's caption assistance controls.
 
-use crate::i18n::t;
+use crate::i18n::{t, tf};
 use crate::studio::Studio;
 use concat_project::Command;
-use concat_project::caption_layout::suggest;
+use concat_project::caption_layout::{recommended_hold, suggest_with_terms};
 use concat_project::caption_timing::{CaptionHighlight, TimingOrigin, highlight_intervals};
 use concat_project::commands::ClipPatch;
 use concat_project::model::{Clip, ClipKind, TextStyle};
@@ -103,7 +103,12 @@ fn text_patch(
     Ok((next != *style).then_some(next))
 }
 
-pub(crate) fn publish(studio: &Studio, track_id: Option<&str>, view: crate::ui::CaptionAssist<'_>) {
+pub(crate) fn publish(
+    studio: &Studio,
+    track_id: Option<&str>,
+    protected_terms: &[String],
+    view: crate::ui::CaptionAssist<'_>,
+) {
     let clip = selected(studio, track_id);
     let id = clip.map_or("", |clip| clip.id.as_str());
     let changed_selection = view.get_clip_id() != id;
@@ -164,12 +169,21 @@ pub(crate) fn publish(studio: &Studio, track_id: Option<&str>, view: crate::ui::
         };
         let line_height =
             (style.font_size * f64::from(video.height) * style.line_height).ceil() as u32;
-        let suggested = suggest(
+        let suggested = suggest_with_terms(
             &style.content,
             if portrait { 24 } else { 42 },
             safe_height,
             line_height,
+            protected_terms,
         );
+        if let Some(minimum) = recommended_hold(&style.content)
+            && clip.duration < minimum
+        {
+            let available = format!("{:.1}", clip.duration);
+            let recommended = format!("{minimum:.1}");
+            advice.push_str(&tf("captions.assistHold", &[&available, &recommended]));
+            advice.push('\n');
+        }
         if suggested.exceeds_safe_height {
             advice.push_str(&t("captions.assistHeight"));
             advice.push('\n');

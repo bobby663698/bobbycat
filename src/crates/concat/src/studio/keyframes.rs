@@ -1803,10 +1803,25 @@ impl Studio {
     }
 
     /// The menus, the dialogs, the bin and the engine lists.
+    pub(crate) fn keyboard_tag_media(&self) -> Option<String> {
+        if self.session.is_none() {
+            return None;
+        }
+        if self.media.selected.len() == 1 {
+            let id = self.media.selected.iter().next()?;
+            return self.project().media_by_id(id).map(|media| media.id.clone());
+        }
+        let [id] = self.selection.as_slice() else { return None; };
+        let clip = self.clip(id)?;
+        self.project().media_by_id(&clip.media_id).map(|media| media.id.clone())
+    }
+
     pub fn publish_chrome(&self, app: &App, models: &Models) {
         self.publish_series_design(app);
         self.publish_project_templates(app);
         app.set_music_ducking(self.music_ducking.data());
+        app.set_clip_attributes(self.clip_attribute_data());
+        app.set_clip_audio_review(self.clip_audio_review_data());
         let editor = app.global::<Editor>();
 
         // The language, when it changed: one property the whole tree
@@ -2008,6 +2023,12 @@ impl Studio {
         );
         editor.set_media_selected_count(self.media.selected.len() as i32);
         editor.set_media_filter(self.media.filter);
+        editor.set_media_query(self.media.query.as_str().into());
+        editor.set_media_sort(self.media.sort as i32);
+        let tags = self.media.tag_editor.as_deref().and_then(|id| self.project().media_by_id(id));
+        editor.set_media_tags_label(tags.map(|item| item.name.as_str()).unwrap_or_default().into());
+        editor.set_media_tags_text(tags.map(|item| item.tags().collect::<Vec<_>>().join(", ")).unwrap_or_default().into());
+        editor.set_media_tags_id(tags.map(|item| item.id.as_str()).unwrap_or_default().into());
         editor.set_media_jump_token(self.media_jump);
         editor.set_captions_jump_token(self.captions_jump);
         editor.set_importing(false);
@@ -2021,7 +2042,33 @@ impl Studio {
                 .position(|size| *size == (width as i32, height as i32))
                 .map_or(-1, |index| index as i32),
         );
-        editor.set_quality_index(self.quality_of() as i32);
+        let quality = self.quality_of();
+        editor.set_quality_index(quality as i32);
+        let (preview_width, preview_height) =
+            crate::panes::monitor::MonitorPane::frame_size(quality, (width, height));
+        editor.set_preview_dimensions(format!("{preview_width} × {preview_height}").into());
+        use concat_host::proxy::Status::{Failed, Pending, Ready};
+        let (ready, pending, failed) = if self.prefs.proxies {
+            self.proxied
+                .values()
+                .fold((0, 0, 0), |(ready, pending, failed), status| match status {
+                    Ready => (ready + 1, pending, failed),
+                    Pending => (ready, pending + 1, failed),
+                    Failed => (ready, pending, failed + 1),
+                    _ => (ready, pending, failed),
+                })
+        } else {
+            (0, 0, 0)
+        };
+        let total = ready + pending + failed;
+        let status = if failed > 0 {
+            crate::i18n::tf("previewPane.proxyFailures", &[&ready, &total, &failed])
+        } else if total > 0 {
+            crate::i18n::tf("previewPane.proxyReady", &[&ready, &total])
+        } else {
+            String::new()
+        };
+        editor.set_proxy_status(status.into());
 
         // The Details panel, and the sheet its Modify button opens. The
         // frame, rate and duration are the active timeline's, and the panel
@@ -2090,7 +2137,7 @@ impl Studio {
         // The AI sheet is redrawn whole: its offers are a model, and the
         // round that produced them is not something to compare field by
         // field on every publish.
-        app.set_ai(self.ai.data(self.edit_revision()));
+        app.set_ai(self.ai.data(self.edit_revision(), self.project()));
         app.set_pauses(self.pauses.data());
         app.set_confirm(self.confirm_data());
 
@@ -2301,6 +2348,41 @@ impl Studio {
                 &keymap::label(&self.prefs, "paste"),
                 !self.clipboard.is_empty(),
             ),
+            action(
+                "group-clips",
+                t("clipGroup.group"),
+                Glyph::None,
+                "",
+                self.selection.len() > 1 && self.selection.iter().any(|id| id == &clip.id),
+            ),
+            action(
+                "select-clip-group",
+                t("clipGroup.select"),
+                Glyph::None,
+                "",
+                concat_project::commands::clip_group(clip).is_some(),
+            ),
+            action(
+                "ungroup-clips",
+                t("clipGroup.ungroup"),
+                Glyph::None,
+                "",
+                concat_project::commands::clip_group(clip).is_some(),
+            ),
+            action(
+                "batch-clip-attributes",
+                t("clipAttributes.batch"),
+                Glyph::None,
+                "",
+                !locked && self.selection.len() > 1,
+            ),
+            action(
+                "paste-clip-attributes",
+                t("clipAttributes.paste"),
+                Glyph::None,
+                "",
+                !locked && self.clipboard.len() == 1,
+            ),
             rule(),
             action(
                 "split",
@@ -2412,7 +2494,16 @@ impl Studio {
         // A tracked box ends with the sheet closed. Its path stays on that
         // clip's mask, and this row on another clip rides it: the sticker
         // follows the target instead of sitting where it was first placed.
-        if self.track.last_mask.is_some() && clip.kind.is_visual() {
+        let tracking = crate::panes::tracking::tracked_mask_for(self, &clip.id, self.track.last_mask.as_ref());
+        if tracking.is_some() {
+            rows.push(action("track-correct", t("tracking.correctAtPlayhead"), Glyph::Frame, "", !locked));
+            rows.push(action("track-find-gap", t("tracking.findGap"), Glyph::Frame, "", true));
+        } else if clip.kind == model::ClipKind::Video && !locked {
+            rows.push(action("track-privacy", t("tracking.privacyOverlay"), Glyph::Frame, "", true));
+        }
+        if crate::panes::tracking::follow_mask(self).is_some()
+            && (clip.kind.is_visual() || matches!(clip.kind, model::ClipKind::Text | model::ClipKind::Shape))
+        {
             rows.push(action(
                 "ride-mask",
                 t("studio.rideTrackedBox"),
@@ -2428,12 +2519,27 @@ impl Studio {
         // mix's.
         if clip.kind == model::ClipKind::Audio || clip.kind == model::ClipKind::Video {
             rows.push(action(
+                "measure-clip-audio",
+                t("clipAudioReview.title"),
+                Glyph::Waveform,
+                "",
+                self.clip_has_sound(clip),
+            ));
+            rows.push(action(
                 "export-audio",
                 t("studio.exportAudio"),
                 Glyph::Waveform,
                 "",
                 self.clip_has_sound(clip),
             ));
+            if clip.kind == model::ClipKind::Audio && !crate::platform::phone() {
+                rows.push(action("clap-audio", t("clapAudio.title"), Glyph::Waveform, "",
+                    !locked && self.clap_source(&clip.id).is_some()));
+                if let Some(effect) = clip.clap_audio() {
+                    rows.push(check("clap-audio-bypass", &t("clapAudio.bypass"), "",
+                        effect.bypassed, !locked));
+                }
+            }
             // What is said in it, as titles on the timeline: the captions
             // sheet, opened on this clip. Here so the transcriber is found
             // where the sound is, not only on the tray (#302). The captions
@@ -2540,6 +2646,8 @@ impl Studio {
         };
         let mut rows = vec![
             action("add", t("studio.addAtPlayhead"), Glyph::Plus, false),
+            action("favorite", t(if item.is_favorite() { "mediaPane.removeFavorite" } else { "mediaPane.addFavorite" }), Glyph::MaskStar, false),
+            action("edit-tags", t("mediaPane.editTags"), Glyph::Tag, false),
             rule(),
         ];
         if item.kind != model::MediaKind::Audio {
@@ -2584,6 +2692,13 @@ impl Studio {
         };
         match action {
             "add" => self.place_at_playhead(&format!("media:{row}")),
+            "favorite" => {
+                let favorite = self.project().media_by_id(id).is_some_and(|item| !item.is_favorite());
+                self.apply(Command::SetMediaOrganization {
+                    media_id: id.to_owned(), favorite: Some(favorite), tags: None,
+                });
+            }
+            "edit-tags" => self.media.tag_editor = Some(id.to_owned()),
             "remove" => self.handle(crate::panes::Msg::Media(
                 crate::panes::media_bin::MediaMsg::Remove(row),
             )),
@@ -2733,11 +2848,24 @@ impl Studio {
                 ),
                 row(
                     "series-design",
-                    t("seriesDesign.title"), Glyph::None, "", self.session.is_some(),
+                    t("seriesDesign.title"),
+                    Glyph::None,
+                    "",
+                    self.session.is_some(),
                 ),
                 row(
                     "series-kit",
-                    t("series.brandKitTitle"), Glyph::None, "", self.session.is_some(),
+                    t("series.brandKitTitle"),
+                    Glyph::None,
+                    "",
+                    self.session.is_some(),
+                ),
+                row(
+                    "project-history",
+                    t("projectHistory.title"),
+                    Glyph::None,
+                    "",
+                    self.session.is_some(),
                 ),
                 row(
                     "archive-project",
@@ -2748,10 +2876,10 @@ impl Studio {
                 ),
                 row(
                     "clear-cache",
-                    t("studio.clearProjectCache"),
+                    t("storage.title"),
                     Glyph::None,
                     "",
-                    true,
+                    self.session.is_some(),
                 ),
                 rule(),
                 row(
@@ -2817,6 +2945,19 @@ impl Studio {
                     Glyph::Redo,
                     &keymap::label(&self.prefs, "redo"),
                     can_redo,
+                ),
+                rule(),
+                row(
+                    "keyboard-batch-attributes",
+                    t("clipAttributes.batch"), Glyph::None, "", selected > 1,
+                ),
+                row(
+                    "keyboard-paste-attributes",
+                    t("clipAttributes.paste"), Glyph::None, "", selected > 0 && self.clipboard.len() == 1,
+                ),
+                row(
+                    "keyboard-media-tags",
+                    t("mediaPane.editTags"), Glyph::Tag, "", self.keyboard_tag_media().is_some(),
                 ),
                 rule(),
                 row(
@@ -2893,6 +3034,20 @@ impl Studio {
                 ),
                 rule(),
                 row(
+                    "editorial-find",
+                    t("editorial.title"),
+                    Glyph::None,
+                    "",
+                    self.session.is_some(),
+                ),
+                row(
+                    "multicam",
+                    t("multicam.title"),
+                    Glyph::None,
+                    "",
+                    self.session.is_some(),
+                ),
+                row(
                     "save-bookmarked-short",
                     t("short.saveBookmarked"),
                     Glyph::Export,
@@ -2901,12 +3056,25 @@ impl Studio {
                 ),
                 rule(),
                 row(
+                    "replace-clip-file",
+                    t("relink.replaceClipFile"),
+                    Glyph::None,
+                    "",
+                    self.can_replace_clip_file(),
+                ),
+                row(
                     "design-logo",
-                    t("seriesDesign.replaceLogo"), Glyph::None, "", self.can_replace_design_logo(),
+                    t("seriesDesign.replaceLogo"),
+                    Glyph::None,
+                    "",
+                    self.can_replace_design_logo(),
                 ),
                 row(
                     "ducking",
-                    t("ducking.title"), Glyph::None, "", self.session.is_some(),
+                    t("ducking.title"),
+                    Glyph::None,
+                    "",
+                    self.session.is_some(),
                 ),
                 row(
                     "track-reframe",

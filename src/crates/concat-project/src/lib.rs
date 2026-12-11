@@ -26,6 +26,8 @@ pub mod capcut;
 /// Editable subtitle token timing and frame styling.
 pub mod caption_timing;
 pub mod commands;
+pub mod editorial;
+pub mod multicam;
 #[cfg(test)]
 mod consolidate_tests;
 pub mod doc;
@@ -2108,6 +2110,32 @@ mod tests {
         let clip = editor.project().active().clip(&clip_id).expect("clip");
         assert_eq!(clip.source_start, 0.0, "the copy starts at its own zero");
         assert_eq!(clip.duration, 8.0, "the length is kept");
+    }
+
+    #[test]
+    fn media_labels_survive_save_and_undo_without_altering_the_edit() {
+        let (mut editor, media_id, clip_id) = fixture();
+        let before = editor.project().active().clip(&clip_id).unwrap().clone();
+        let command = Command::SetMediaOrganization {
+            media_id: media_id.clone(),
+            favorite: Some(true),
+            tags: Some(vec![" Product ".into(), "product".into(), "开箱".into(), "".into()]),
+        };
+
+        assert!(editor.apply(command.clone()).unwrap().applied);
+        assert!(!editor.apply(command).unwrap().applied);
+        let saved = editor.to_document(&settings());
+        let reopened = Editor::from_document(&saved).unwrap();
+        let item = reopened.project().media_by_id(&media_id).unwrap();
+        assert!(item.is_favorite());
+        assert_eq!(item.tags().collect::<Vec<_>>(), ["Product", "开箱"]);
+        assert_eq!(*reopened.project().active().clip(&clip_id).unwrap(), before);
+
+        assert!(editor.undo());
+        let item = editor.project().media_by_id(&media_id).unwrap();
+        assert!(!item.is_favorite());
+        assert_eq!(item.tags().count(), 0);
+        assert_eq!(*editor.project().active().clip(&clip_id).unwrap(), before);
     }
 
     #[test]

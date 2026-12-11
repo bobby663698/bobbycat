@@ -17,6 +17,7 @@
 
 use std::path::Path;
 
+use concat_agent::Flavour;
 use concat_autoedit::{
     Brief, Change, ChangeAction, ChangeKind, Offered, Recipe, Session, Stage, Verdict,
 };
@@ -41,6 +42,16 @@ pub enum AiMsg {
     Ask,
     /// Probe a model list or the local MCP service.
     Diagnose(bool),
+    /// Show or hide the desktop model settings.
+    ModelSetup(bool),
+    /// Save model settings without contacting the endpoint.
+    SaveModel {
+        base: String,
+        model: String,
+        key: String,
+        key_env: String,
+        protocol: i32,
+    },
     /// The round came back, whatever it came to.
     Asked(Box<Session>),
     /// Take the candidate at this index.
@@ -64,6 +75,8 @@ impl std::fmt::Debug for AiMsg {
             Self::RecipePicked(_) => "AiMsg::RecipePicked",
             Self::Ask => "AiMsg::Ask",
             Self::Diagnose(_) => "AiMsg::Diagnose",
+            Self::ModelSetup(_) => "AiMsg::ModelSetup",
+            Self::SaveModel { .. } => "AiMsg::SaveModel",
             Self::Asked(_) => "AiMsg::Asked",
             Self::Adopt(_) => "AiMsg::Adopt",
             Self::Preview(_) => "AiMsg::Preview",
@@ -92,13 +105,25 @@ pub struct AiPane {
     adoption_revision: Option<u64>,
     model_checking: bool,
     model_status: String,
+    model_setup_open: bool,
+    model_setup_base: String,
+    model_setup_model: String,
+    model_setup_protocol: i32,
+    model_setup_error: String,
     mcp_checking: bool,
     mcp_status: String,
 }
 
 impl AiPane {
     /// The pane's state, as Slint reads it.
-    pub fn data(&self, revision: u64) -> AiData {
+    pub fn data(&self, revision: u64, project: &concat_project::Project) -> AiData {
+        let material_status = if !self.open {
+            String::new()
+        } else if concat_autoedit::has_local_text(project) {
+            t("ai.currentTimelineMaterial")
+        } else {
+            t("ai.localCaptionsNeeded")
+        };
         let mut stage = 0;
         let mut status = if self
             .adoption_revision
@@ -132,7 +157,11 @@ impl AiPane {
                 }
                 Stage::Failed(why) => {
                     stage = 3;
-                    status = why.clone();
+                    status = if why == concat_autoedit::director::INVALID_PLAN_NOTICE {
+                        t("ai.invalidPlanRetry")
+                    } else {
+                        why.clone()
+                    };
                 }
                 Stage::Idle => {}
             }
@@ -153,6 +182,7 @@ impl AiPane {
             previewing: self.previewing,
             restore_preview_focus: self.restore_preview_focus,
             prompt: self.prompt.as_str().into(),
+            material_status: material_status.into(),
             style: self
                 .recipe
                 .as_ref()
@@ -167,6 +197,12 @@ impl AiPane {
             busy: self.busy,
             model_checking: self.model_checking,
             model_status: self.model_status.as_str().into(),
+            model_setup_open: self.model_setup_open,
+            model_setup_base: self.model_setup_base.as_str().into(),
+            model_setup_model: self.model_setup_model.as_str().into(),
+            model_setup_protocol: self.model_setup_protocol,
+            model_setup_error: self.model_setup_error.as_str().into(),
+            model_setup_secure_key: cfg!(windows),
             mcp_checking: self.mcp_checking,
             mcp_status: self.mcp_status.as_str().into(),
             stage,
@@ -194,6 +230,7 @@ impl AiPane {
             AiMsg::Close => {
                 self.open = false;
                 self.restore_preview_focus = false;
+                self.model_setup_open = false;
             }
             AiMsg::PromptEdited(text) => self.prompt = text,
             AiMsg::RecipePicked(name) => {
@@ -205,6 +242,10 @@ impl AiPane {
             }
             AiMsg::Ask => self.ask(studio),
             AiMsg::Diagnose(model) => self.diagnose(model),
+            AiMsg::ModelSetup(open) => self.model_setup(open),
+            AiMsg::SaveModel { base, model, key, key_env, protocol } => {
+                self.save_model(&base, &model, &key, &key_env, protocol);
+            }
             AiMsg::Asked(session) => {
                 self.busy = false;
                 self.session = Some(*session);
@@ -254,7 +295,7 @@ impl AiPane {
         // unsaved state names ids the file does not hold, and an id the
         // project does not hold is the silent no-op this pipeline exists to
         // avoid.
-        let Ok(timeline) = concat_autoedit::timeline_of(Path::new(&path)) else {
+        let Ok(timeline) = concat_autoedit::active_material_of(Path::new(&path), &studio.timeline().id) else {
             self.adoption_revision = None;
             self.notice = t("ai.noProject");
             return;
@@ -281,6 +322,67 @@ impl AiPane {
         );
     }
 
+    fn model_setup(&mut self, open: bool) {
+        if self.busy || self.model_checking {
+            return;
+        }
+        self.model_setup_open = open;
+        self.model_setup_error.clear();
+        if open {
+            match concat_agent::Config::load() {
+                Ok(config) => {
+                    let active = config.active_endpoint();
+                    self.model_setup_base = active.map_or(String::new(), |ep| ep.base.clone());
+                    self.model_setup_model = active.map_or(String::new(), |ep| ep.model.clone());
+                    self.model_setup_protocol = match active.map(|ep| ep.flavour) {
+                        Some(Flavour::Anthropic) => 1,
+                        Some(Flavour::OpenAi) | None => 0,
+                    };
+                }
+                Err(_) => {
+                    self.model_setup_base.clear();
+                    self.model_setup_model.clear();
+                    self.model_setup_protocol = 0;
+                    self.model_setup_error = t("ai.modelSetupConfigError");
+                }
+            }
+        }
+    }
+
+    fn save_model(&mut self, base: &str, model: &str, key: &str, key_env: &str, protocol: i32) {
+        use concat_agent::DesktopEndpointError;
+        if !self.model_setup_open || self.busy || self.model_checking {
+            return;
+        }
+        let flavour = match protocol {
+            0 => Flavour::OpenAi,
+            1 => Flavour::Anthropic,
+            _ => {
+                self.model_setup_error = t("ai.modelSetupConfigError");
+                return;
+            }
+        };
+        match concat_agent::Config::save_desktop_endpoint(base, model, key, key_env, flavour) {
+            Ok(()) => {
+                self.model_setup_open = false;
+                self.model_setup_error.clear();
+                self.model_status = t("ai.modelSetupSaved");
+            }
+            Err(error) => {
+                let message = match error {
+                    DesktopEndpointError::InvalidAddress => "ai.modelSetupAddressError",
+                    DesktopEndpointError::MissingModel => "ai.modelSetupModelError",
+                    DesktopEndpointError::InvalidEnv => "ai.modelSetupEnvError",
+                    DesktopEndpointError::ConflictingKey => "ai.modelSetupConflict",
+                    DesktopEndpointError::InvalidKey => "ai.modelSetupKeyError",
+                    DesktopEndpointError::CredentialStore => "ai.modelSetupStoreError",
+                    DesktopEndpointError::Config => "ai.modelSetupConfigError",
+                };
+                self.model_setup_error = t(message);
+            }
+        }
+    }
+
     fn diagnose(&mut self, model: bool) {
         if model {
             if self.model_checking {
@@ -304,6 +406,7 @@ impl AiPane {
                             && current.flavour == endpoint.flavour
                             && current.key == endpoint.key
                             && current.key_env == endpoint.key_env
+                            && current.credential_ref == endpoint.credential_ref
                     }) {
                         model_diagnostic_status(result)
                     } else {

@@ -239,16 +239,25 @@ impl Treatment {
         self.start <= time && time < self.end
     }
 
-    /// The shader passes at `time`, each keyed knob at its value there. A
-    /// layer is never a title, so it never carries a reveal map.
-    pub(crate) fn passes_at(&self, time: Rational) -> Vec<ShaderPass> {
+    /// Position within the layer for its effect keyframes.
+    pub(crate) fn fraction_at(&self, time: Rational) -> f64 {
         let span = (self.end - self.start).as_f64();
-        let at = if span > 0.0 {
-            ((time - self.start).as_f64() / span).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        Catalogue::builtin().shader_passes_at(&self.effects, at, None)
+        ((time - self.start).as_f64() / span).clamp(0.0, 1.0)
+    }
+
+    /// Whether this frame needs the native host rather than only shaders.
+    pub(crate) fn uses_frei0r(&self, time: Rational) -> bool {
+        self.covers(time)
+            && self.strength_at(time) > 0.0
+            && self
+                .effects
+                .iter()
+                .any(|effect| effect.enabled && effect.id.starts_with("frei0r."))
+    }
+
+    /// Shader effects do not use a text reveal map on a treatment layer.
+    pub(crate) fn passes_at(&self, time: Rational) -> Vec<ShaderPass> {
+        Catalogue::builtin().shader_passes_at(&self.effects, self.fraction_at(time), None)
     }
 
     /// How hard the treatment is applied at `time`: the strength, eased in

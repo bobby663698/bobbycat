@@ -10,12 +10,12 @@
 //! larger than HD gets one, written on the scheduler's proxy lane - one
 //! at a time, on two threads, so the machine stays usable meanwhile - and
 //! adopted into the reader pool as the file's stand-in. A request that
-//! asks for the proxy reads it; the paused monitor and the export never
-//! do, and see the original. The copy is named after the file's path,
+//! asks for the proxy reads it; an exact paused preview and an export read
+//! the original. The copy is named after the file's path,
 //! size and modification time, so a file replaced on disk gets a fresh
 //! one and the old copy is swept with the rest of the cache.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -95,11 +95,24 @@ pub fn existing(project: &Path, media: &str, range: Option<ColorRange>) -> Optio
         .find(|path| path.is_file())
 }
 
-/// Sees to it that `media` - `width` by `height`, read as `range` - has
-/// a proxy when it is worth one: an existing copy is adopted into the
-/// reader pool at once; otherwise one is queued to be written on the
-/// proxy lane and adopted when done. Asking again while it is being
-/// written is free. Returns whether the file has, or will have, a proxy.
+/// Where a requested proxy is in its preparation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// The source does not need a proxy or is not available.
+    Unavailable,
+    /// A compatible proxy is already in the reader pool.
+    Ready,
+    /// A generation job is waiting or writing.
+    Pending,
+    /// A generation job attempted the source and failed.
+    Failed,
+}
+
+type ProxyFinished = Box<dyn FnOnce(Status) + Send + 'static>;
+type ProxyJobs = HashMap<PathBuf, Vec<ProxyFinished>>;
+
+/// Adopts an existing proxy or schedules its generation. When the result is
+/// pending, `finished` observes completion even if another request queued it.
 pub fn ensure(
     project: &Path,
     media: &str,
@@ -107,54 +120,69 @@ pub fn ensure(
     height: u32,
     range: Option<ColorRange>,
     hdr: bool,
-) -> bool {
+    finished: impl FnOnce(Status) + Send + 'static,
+) -> Status {
     if !wanted(width, height) {
-        return false;
+        return Status::Unavailable;
     }
     let Some(target) = path_for(project, media, range, hdr) else {
-        return false;
+        return Status::Unavailable;
     };
     let pool = crate::scheduler().pool();
     if target.is_file() {
         if pool.proxy_of(Path::new(media)).as_deref() != Some(target.as_path()) {
             pool.adopt_proxy(Path::new(media), target);
         }
-        return true;
+        return Status::Ready;
     }
-    let writing = writing();
+    let jobs = writing();
     {
-        let mut writing = writing
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if !writing.insert(target.clone()) {
-            return true;
+        let mut jobs = jobs.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(listeners) = jobs.get_mut(&target) {
+            listeners.push(Box::new(finished));
+            return Status::Pending;
         }
+        // Completion may have written the file while this request waited
+        // for the lock. Only enqueue if it is still not on disk.
+        if target.is_file() {
+            drop(jobs);
+            pool.adopt_proxy(Path::new(media), target);
+            return Status::Ready;
+        }
+        jobs.insert(target.clone(), vec![Box::new(finished)]);
     }
     let source = media.to_owned();
     let size = size_for(width, height);
     crate::scheduler().submit(Priority::Proxy, move || {
-        match write(&source, &target, size, range) {
+        let status = match write(&source, &target, size, range) {
             Ok(()) => {
                 crate::scheduler()
                     .pool()
                     .adopt_proxy(Path::new(&source), target.clone());
                 log::info!("{source}: proxy written to {}", target.display());
+                Status::Ready
             }
-            Err(error) => log::warn!("{source}: no proxy: {error}"),
-        }
-        writing
+            Err(error) => {
+                log::warn!("{source}: no proxy: {error}");
+                Status::Failed
+            }
+        };
+        let listeners = jobs
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&target);
+            .remove(&target)
+            .unwrap_or_default();
+        for listener in listeners {
+            listener(status);
+        }
     });
-    true
+    Status::Pending
 }
 
-/// The proxies being written now, by target, so one is never queued
-/// twice and a sweep leaves it for its writer to finish.
-fn writing() -> &'static Mutex<HashSet<PathBuf>> {
-    static WRITING: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
-    WRITING.get_or_init(|| Mutex::new(HashSet::new()))
+/// Active writers and callbacks, also shared with artifact cleanup.
+fn writing() -> &'static Mutex<ProxyJobs> {
+    static WRITING: OnceLock<Mutex<ProxyJobs>> = OnceLock::new();
+    WRITING.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 /// Removes the proxies under `project` that `keep` does not name: the
@@ -176,7 +204,7 @@ pub fn sweep(project: &Path, keep: &HashSet<PathBuf>) -> usize {
         let path = entry.path();
         if path.extension().is_some_and(|extension| extension == "mp4")
             && !keep.contains(&path)
-            && !writing.contains(&path)
+            && !writing.contains_key(&path)
             && std::fs::remove_file(&path).is_ok()
         {
             removed += 1;
@@ -403,11 +431,16 @@ mod tests {
         }
         let project = dir.join("project");
         let source = media.to_string_lossy().into_owned();
-        assert!(
-            ensure(&project, &source, 2560, 1440, None, false),
-            "worth a proxy"
+        let (finished, status) = std::sync::mpsc::channel();
+        assert_eq!(
+            ensure(&project, &source, 2560, 1440, None, false, move |result| {
+                finished.send(result).expect("callback result");
+            }),
+            Status::Pending,
+            "a new proxy is scheduled"
         );
         crate::scheduler().drain();
+        assert_eq!(status.try_recv().expect("reports completion"), Status::Ready);
         let proxy = existing(&project, &source, None).expect("the proxy was written");
         let info = concat_media::probe(&proxy).expect("probes");
         let video = info.video.expect("has pictures");
@@ -418,7 +451,10 @@ mod tests {
             Some(proxy.as_path())
         );
         // Second time round: nothing to write, still adopted.
-        assert!(ensure(&project, &source, 2560, 1440, None, false));
+        assert_eq!(
+            ensure(&project, &source, 2560, 1440, None, false, |_| {}),
+            Status::Ready
+        );
         let time = FrameRate::THIRTY.time_of_frame(2);
         let moving = pool
             .frame(&concat_media::FrameRequest::new(&source, time, 480, 270).from_proxy(true))
@@ -429,7 +465,10 @@ mod tests {
             .expect("reads the original");
         assert_eq!((paused.width(), paused.height()), (480, 270));
         // A file not worth a proxy is left alone.
-        assert!(!ensure(&project, &source, 1280, 720, None, false));
+        assert_eq!(
+            ensure(&project, &source, 1280, 720, None, false, |_| {}),
+            Status::Unavailable
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -484,7 +523,7 @@ mod tests {
         writing()
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(busy.clone());
+            .insert(busy.clone(), Vec::new());
         let keep: HashSet<PathBuf> = [kept.clone()].into_iter().collect();
         assert_eq!(sweep(&scratch, &keep), 1);
         assert!(kept.is_file() && busy.is_file() && partial.is_file());

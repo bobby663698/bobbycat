@@ -24,6 +24,14 @@ impl Studio {
 
     /// Saves the selected clips or bookmarked section as an editable project.
     pub(crate) fn save_short(&mut self, bookmarked: bool) {
+        self.save_short_window(bookmarked, None);
+    }
+
+    pub(super) fn save_short_window(
+        &mut self,
+        bookmarked: bool,
+        range: Option<concat_project::shorts::Span>,
+    ) {
         use concat_project::shorts::{Selection, extract};
         use std::path::PathBuf;
 
@@ -31,7 +39,9 @@ impl Studio {
         let Some(session) = self.session.as_ref() else {
             return;
         };
-        let selection = if bookmarked {
+        let selection = if let Some(range) = range {
+            Selection::Range(range)
+        } else if bookmarked {
             let Some((start, end)) = self.short_bookmarks() else {
                 return;
             };
@@ -77,23 +87,66 @@ impl Studio {
             },
         );
     }
+    pub fn linked_menu_selection(&self, id: &str) -> Vec<String> {
+        let picked = if self.selection.iter().any(|clip| clip == id) {
+            self.selection.clone()
+        } else {
+            vec![id.to_owned()]
+        };
+        concat_project::commands::linked_clip_ids(self.timeline(), &picked)
+    }
+
+    pub fn select_clip_group(&mut self, id: &str) {
+        self.flush_commit();
+        self.selection = self.linked_menu_selection(id);
+        self.transition_selected = None;
+    }
+
+    pub fn set_clip_group(&mut self, id: &str, grouped: bool) {
+        let clip_ids = self.linked_menu_selection(id);
+        if clip_ids
+            .iter()
+            .filter_map(|id| self.clip(id))
+            .any(|clip| self.locked(&clip.track_id))
+        {
+            self.notify(&t("clipGroup.locked"), true);
+            return;
+        }
+        self.apply(Command::SetClipGroup {
+            clip_ids: clip_ids.clone(),
+            grouped,
+        });
+        if grouped {
+            self.selection = clip_ids;
+            self.transition_selected = None;
+        }
+    }
+
     /// Split at `at`: every selected clip the instant runs through, or every
     /// clip at all when nothing is selected.
     pub fn split_at(&mut self, at: f32, only_selected: bool) {
-        let selection = self.selection.clone();
+        let selection = concat_project::commands::linked_clip_ids(self.timeline(), &self.selection);
         let at = f64::from(at);
-        let victims: Vec<String> = self
-            .timeline()
-            .clips
-            .iter()
-            .filter(|clip| {
-                clip.start + f64::from(MIN_DURATION) < at
-                    && at < clip.start + clip.duration - f64::from(MIN_DURATION)
-                    && (!only_selected || selection.is_empty() || selection.contains(&clip.id))
-                    && !self.locked(&clip.track_id)
-            })
-            .map(|clip| clip.id.clone())
-            .collect();
+        let mut victims = Vec::new();
+        for clip in &self.timeline().clips {
+            let selected = !only_selected || selection.is_empty() || selection.contains(&clip.id);
+            let crosses_cut = clip.start + f64::from(MIN_DURATION) < at
+                && at < clip.start + clip.duration - f64::from(MIN_DURATION);
+            if !selected || !crosses_cut {
+                continue;
+            }
+            if self.locked(&clip.track_id) {
+                if only_selected
+                    && !selection.is_empty()
+                    && concat_project::commands::clip_group(clip).is_some()
+                {
+                    self.notify(&t("clipGroup.locked"), true);
+                    return;
+                }
+            } else {
+                victims.push(clip.id.clone());
+            }
+        }
         if !victims.is_empty() {
             self.apply(Command::SplitClips {
                 clip_ids: victims,

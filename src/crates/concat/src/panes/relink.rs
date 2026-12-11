@@ -28,15 +28,33 @@ pub enum RelinkMsg {
     RelinkAll,
     /// The folder the picker answered with: look inside it.
     RelinkIn(PathBuf),
+    FolderScanned {
+        scan_id: u64,
+        review_empty: bool,
+        index: HashMap<String, FolderMatch>,
+    },
     /// Pick one missing file by hand.
     Locate(String),
     /// The file the picker answered with for that one: it, whatever it
     /// is called now, and its folder searched for the rest.
     Located(String, PathBuf),
+    ManualChecked(String, String, PathBuf, Result<MediaKind, String>),
     /// Take one missing file out of the project, with the clips that use
     /// it, so it is never asked after again. One undo brings both back.
     Remove(String),
     Dismiss,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FolderMatch {
+    Found(PathBuf),
+    Ambiguous,
+}
+
+struct RelinkCandidate {
+    id: String,
+    original: String,
+    found: FolderMatch,
 }
 
 /// The relink dialog's state.
@@ -47,6 +65,9 @@ pub struct RelinkPane {
     /// The media whose dialog the user closed: no dialog mentions them
     /// again until they come back and go missing anew.
     dismissed: HashSet<String>,
+    scan_id: u64,
+    searching: bool,
+    review: Option<Vec<RelinkCandidate>>,
 }
 
 impl RelinkPane {
@@ -68,6 +89,13 @@ impl RelinkPane {
             // The picker runs with the studio unborrowed and answers as a
             // message of its own; see `host::after_dialog`.
             RelinkMsg::RelinkAll => {
+                if self.searching {
+                    return;
+                }
+                if self.review_ready() {
+                    self.apply_review(studio);
+                    return;
+                }
                 let title = t("relink.selectFolderContainingMedia");
                 crate::host::after_dialog(
                     move || platform::pick_folder(&title, ""),
@@ -76,7 +104,18 @@ impl RelinkPane {
                     },
                 );
             }
-            RelinkMsg::RelinkIn(folder) => self.relink_in(studio, folder),
+            RelinkMsg::RelinkIn(folder) => self.search_folder(folder, true),
+            RelinkMsg::FolderScanned {
+                scan_id,
+                review_empty,
+                index,
+            } => {
+                if self.open && self.searching && self.scan_id == scan_id {
+                    self.searching = false;
+                    let candidates = self.matches(&index);
+                    self.review = (review_empty || !candidates.is_empty()).then_some(candidates);
+                }
+            }
             RelinkMsg::Locate(id) => {
                 let Some(item) = self.items.iter().find(|item| item.id == id) else {
                     return;
@@ -88,7 +127,29 @@ impl RelinkPane {
                     }
                 });
             }
-            RelinkMsg::Located(id, path) => self.located(studio, &id, path),
+            RelinkMsg::Located(id, path) => {
+                let Some(original) = self.items.iter().find(|item| item.id == id).map(|item| item.path.clone()) else { return; };
+                crate::host::spawn_long_in_project(
+                    move || {
+                        let result = concat_host::media::probe(&path.to_string_lossy()).map(|media| media.kind);
+                        (id, original, path, result)
+                    },
+                    |studio, _, _, (id, original, path, result)| {
+                        studio.handle(crate::panes::Msg::Relink(RelinkMsg::ManualChecked(id, original, path, result)));
+                    },
+                );
+            }
+            RelinkMsg::ManualChecked(id, original, path, result) => {
+                if !self.open || !self.items.iter().any(|item| item.id == id && item.path == original) {
+                    return;
+                }
+                let Some(expected) = studio.project().media_by_id(&id).map(|media| media.kind) else { return; };
+                match result {
+                    Ok(kind) if kind == expected => self.located(studio, &id, path),
+                    Ok(_) => studio.notify(&t("relink.manualWrongKind"), true),
+                    Err(error) => studio.notify(&tf("relink.manualUnreadable", &[&error]), true),
+                }
+            }
             RelinkMsg::Remove(id) => self.remove(studio, &id),
             RelinkMsg::Dismiss => self.dismiss(),
         }
@@ -129,6 +190,8 @@ impl RelinkPane {
         self.open = true;
         self.items = items;
         self.dismissed.clear();
+        self.searching = false;
+        self.review = None;
     }
 
     /// Applies a check made while the project is open - on a return to the
@@ -142,6 +205,10 @@ impl RelinkPane {
             .filter(|item| !self.dismissed.contains(&item.id))
             .collect();
         self.open = !self.items.is_empty();
+        if !self.open {
+            self.searching = false;
+            self.review = None;
+        }
     }
 
     /// Writes the scan's answer onto the media items so the bin and the
@@ -174,91 +241,132 @@ impl RelinkPane {
         self.dismissed
             .extend(self.items.iter().map(|item| item.id.clone()));
         self.open = false;
+        self.searching = false;
+        self.review = None;
     }
 
-    /// Relinks missing media by searching `folder` (recursively) for files
-    /// whose basename matches: each missing item looks for its own filename
-    /// inside it. Successful relinks go through the editor as
-    /// `UpdateMediaPath`, so undo covers the whole batch.
-    fn relink_in(&mut self, studio: &mut Studio, folder: PathBuf) {
-        let total = self.items.len();
-        if total == 0 {
-            self.open = false;
+    fn search_folder(&mut self, folder: PathBuf, deep: bool) {
+        if !self.open || self.items.is_empty() || self.searching {
             return;
         }
-        let index = index_folder(&folder, true);
-        let commands = self.matches(&index, None);
-        let found = commands.len();
-        self.apply(studio, commands);
-        if found == 0 {
-            let shown = shorten(&folder.to_string_lossy());
-            studio.notify(&tf("relink.notInFolder", &[&shown]), false);
-        } else {
-            studio.notify(&tf("relink.found", &[&found, &total]), false);
-        }
+        let names = self
+            .items
+            .iter()
+            .filter_map(|item| file_key(Path::new(&item.path)))
+            .collect();
+        self.scan_id = self.scan_id.wrapping_add(1);
+        let scan_id = self.scan_id;
+        self.searching = true;
+        self.review = None;
+        crate::host::spawn_long_in_project(
+            move || index_folder(&folder, deep, &names),
+            move |studio, _, _, index| {
+                studio.handle(crate::panes::Msg::Relink(RelinkMsg::FolderScanned {
+                    scan_id,
+                    review_empty: deep,
+                    index,
+                }));
+            },
+        );
     }
 
-    /// One file picked by hand for `id`, whatever it is called now. Missing
-    /// files are usually missing together - a folder moved, a drive
-    /// renamed - so the folder it was found in is looked in, at its own
-    /// level, for the rest, as the folder search would.
+    /// A manual selection is explicit. Offer a review of other matches beside it.
     fn located(&mut self, studio: &mut Studio, id: &str, path: PathBuf) {
-        if !self.items.iter().any(|item| item.id == id) {
+        let Some(item) = self.items.iter().find(|item| item.id == id) else {
             return;
-        }
-        let total = self.items.len();
-        let mut commands = vec![Command::UpdateMediaPath {
-            media_id: id.to_owned(),
-            new_path: path.to_string_lossy().to_string(),
-        }];
+        };
+        let candidate = RelinkCandidate {
+            id: item.id.clone(),
+            original: item.path.clone(),
+            found: FolderMatch::Found(path.clone()),
+        };
+        self.apply(studio, vec![candidate]);
+        self.searching = false;
+        self.review = None;
         if let Some(folder) = path.parent() {
-            commands.extend(self.matches(&index_folder(folder, false), Some(id)));
-        }
-        let found = commands.len();
-        self.apply(studio, commands);
-        if found > 1 {
-            studio.notify(&tf("relink.found", &[&found, &total]), false);
+            self.search_folder(folder.to_path_buf(), false);
         }
     }
 
-    /// An `UpdateMediaPath` for every missing file but `skip` whose name
-    /// is in `index`.
-    fn matches(&self, index: &HashMap<String, PathBuf>, skip: Option<&str>) -> Vec<Command> {
+    fn matches(&self, index: &HashMap<String, FolderMatch>) -> Vec<RelinkCandidate> {
+        let mut counts = HashMap::new();
+        for item in &self.items {
+            if let Some(name) = file_key(Path::new(&item.path)) {
+                *counts.entry(name).or_insert(0) += 1;
+            }
+        }
         self.items
             .iter()
-            .filter(|item| Some(item.id.as_str()) != skip)
             .filter_map(|item| {
-                let name = Path::new(&item.path).file_name()?.to_str()?;
-                let found = index.get(name)?;
-                Some(Command::UpdateMediaPath {
-                    media_id: item.id.clone(),
-                    new_path: found.to_string_lossy().to_string(),
+                let name = file_key(Path::new(&item.path))?;
+                let candidate = index.get(&name)?;
+                let found = if counts[&name] > 1 {
+                    FolderMatch::Ambiguous
+                } else {
+                    candidate.clone()
+                };
+                Some(RelinkCandidate {
+                    id: item.id.clone(),
+                    original: item.path.clone(),
+                    found,
                 })
             })
             .collect()
     }
 
-    /// Applies relinks as one undo, then shows what is still missing: often
-    /// nothing, and the dialog closes. A dismissal only outlives its file
-    /// while that file is missing - one relinked here and lost again is
-    /// news.
-    fn apply(&mut self, studio: &mut Studio, commands: Vec<Command>) {
+    fn review_ready(&self) -> bool {
+        self.review.as_ref().is_some_and(|items| {
+            items.iter().any(|item| {
+                matches!(item.found, FolderMatch::Found(_))
+                    && self
+                        .items
+                        .iter()
+                        .any(|media| media.id == item.id && media.path == item.original)
+            })
+        })
+    }
+
+    fn apply_review(&mut self, studio: &mut Studio) {
+        if let Some(candidates) = self.review.take() {
+            self.apply(studio, candidates);
+        }
+    }
+
+    /// Update the source and online flag in one undoable edit.
+    fn apply(&mut self, studio: &mut Studio, candidates: Vec<RelinkCandidate>) {
         if studio.session.is_none() {
             return;
         }
-        if !commands.is_empty() {
-            studio.apply(Command::Batch { commands });
+        let missing = studio.project().missing_media();
+        let mut commands = Vec::new();
+        for item in candidates {
+            let FolderMatch::Found(path) = item.found else {
+                continue;
+            };
+            if !path.is_file()
+                || !missing
+                    .iter()
+                    .any(|media| media.id == item.id && media.path == item.original)
+            {
+                continue;
+            }
+            commands.push(Command::UpdateMediaPath {
+                media_id: item.id.clone(),
+                new_path: path.to_string_lossy().into_owned(),
+            });
+            commands.push(Command::SetMediaMissing {
+                media_id: item.id,
+                missing: false,
+            });
         }
-        // A relinked file is online again. Clear the flag in the same breath
-        // as the path: the state follows the successful edit, and one undo
-        // brings back both the old path and the offline mark.
-        let remaining = studio.project().missing_media();
-        self.sync_flags(studio, &remaining);
-        let remaining = studio.project().missing_media();
-        let still: HashSet<&str> = remaining.iter().map(|item| item.id.as_str()).collect();
-        self.dismissed.retain(|id| still.contains(id.as_str()));
-        self.open = !remaining.is_empty();
-        self.items = remaining;
+        let count = commands.len() / 2;
+        if count > 0 {
+            studio.apply(Command::Batch { commands });
+            studio.notify(&tf("relink.found", &[&count, &missing.len()]), false);
+        } else {
+            studio.notify(&t("relink.noLongerAvailable"), false);
+        }
+        self.recheck(studio.project().missing_media());
         studio.request_media_art();
         studio.request_preview();
     }
@@ -300,6 +408,9 @@ impl RelinkPane {
         };
         RelinkData {
             open: self.open,
+            reviewing: self.review.is_some(),
+            searching: self.searching,
+            can_apply: self.review_ready(),
             items: slint::ModelRc::new(VecModel::from(
                 self.items
                     .iter()
@@ -311,6 +422,26 @@ impl RelinkPane {
                             .map(|folder| shorten(&folder.to_string_lossy()))
                             .unwrap_or_default()
                             .into(),
+                        candidate: self
+                            .review
+                            .as_ref()
+                            .map_or_else(String::new, |review| {
+                                match review
+                                    .iter()
+                                    .find(|row| row.id == item.id && row.original == item.path)
+                                {
+                                    Some(RelinkCandidate {
+                                        found: FolderMatch::Found(path),
+                                        ..
+                                    }) => shorten(&path.to_string_lossy()),
+                                    Some(RelinkCandidate {
+                                        found: FolderMatch::Ambiguous,
+                                        ..
+                                    }) => t("relink.ambiguous"),
+                                    None => t("relink.noMatch"),
+                                }
+                            })
+                            .into(),
                         kind: kind_of(&item.id),
                         clips: clips_of(&item.id),
                     })
@@ -320,25 +451,52 @@ impl RelinkPane {
     }
 }
 
-/// Every file under `folder` by name, the one nearest the top first when
-/// a name is there twice: the likeliest right copy. `deep` goes into the
-/// folders inside it; a folder found from one picked file is only looked
-/// at itself, since it may be the home folder.
-fn index_folder(folder: &Path, deep: bool) -> HashMap<String, PathBuf> {
-    let mut index: HashMap<String, PathBuf> = HashMap::new();
-    let mut queue = std::collections::VecDeque::from([folder.to_path_buf()]);
-    while let Some(dir) = queue.pop_front() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
+fn file_key(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    Some(if cfg!(windows) {
+        name.to_lowercase()
+    } else {
+        name.to_owned()
+    })
+}
+
+/// Index regular files without following links out of the chosen directory.
+fn index_folder(
+    folder: &Path,
+    deep: bool,
+    names: &HashSet<String>,
+) -> HashMap<String, FolderMatch> {
+    let mut index = HashMap::new();
+    let Ok(root) = folder.canonicalize() else {
+        return index;
+    };
+    let mut seen = HashSet::new();
+    let mut directories = vec![folder.to_path_buf()];
+    while let Some(directory) = directories.pop() {
+        let Ok(canonical) = directory.canonicalize() else {
             continue;
         };
-        for entry in entries.filter_map(|e| e.ok()) {
+        if !canonical.starts_with(&root) || !seen.insert(canonical) {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
             let path = entry.path();
-            if path.is_dir() {
-                if deep {
-                    queue.push_back(path);
-                }
-            } else if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                index.entry(name.to_owned()).or_insert(path);
+            if deep && kind.is_dir() {
+                directories.push(path);
+            } else if kind.is_file()
+                && let Some(name) = file_key(&path)
+                && names.contains(&name)
+            {
+                index
+                    .entry(name)
+                    .and_modify(|value| *value = FolderMatch::Ambiguous)
+                    .or_insert(FolderMatch::Found(path));
             }
         }
     }
@@ -369,6 +527,68 @@ mod tests {
             name: format!("{id}.mp4"),
             path: path.to_owned(),
         }
+    }
+
+    #[test]
+    fn recursive_search_marks_duplicate_matches_and_ignores_unrelated_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        std::fs::create_dir_all(root.join("nested/deeper")).unwrap();
+        for file in [
+            "same.mp4",
+            "nested/same.mp4",
+            "nested/deeper/unique.mp4",
+            "other.mp4",
+        ] {
+            std::fs::write(root.join(file), []).unwrap();
+        }
+        let names = HashSet::from(["same.mp4".to_owned(), "unique.mp4".to_owned()]);
+
+        let shallow = index_folder(root, false, &names);
+        assert_eq!(
+            shallow,
+            HashMap::from([(
+                "same.mp4".to_owned(),
+                FolderMatch::Found(root.join("same.mp4"))
+            )])
+        );
+
+        let deep = index_folder(root, true, &names);
+        assert_eq!(deep.len(), 2);
+        assert_eq!(deep["same.mp4"], FolderMatch::Ambiguous);
+        assert_eq!(
+            deep["unique.mp4"],
+            FolderMatch::Found(root.join("nested/deeper/unique.mp4"))
+        );
+    }
+
+    #[test]
+    fn review_skips_duplicate_original_names_and_invalidates_stale_rows() {
+        let mut pane = RelinkPane::default();
+        pane.show(vec![
+            missing("m1", "/gone/same.mp4"),
+            missing("m2", "/another/same.mp4"),
+        ]);
+        let index = HashMap::from([(
+            "same.mp4".to_owned(),
+            FolderMatch::Found(PathBuf::from("/found/same.mp4")),
+        )]);
+
+        let candidates = pane.matches(&index);
+        assert_eq!(candidates.len(), 2);
+        assert!(
+            candidates
+                .iter()
+                .all(|candidate| candidate.found == FolderMatch::Ambiguous)
+        );
+        pane.review = Some(candidates);
+        assert!(!pane.review_ready());
+
+        pane.recheck(vec![missing("m1", "/gone/same.mp4")]);
+        pane.review = Some(pane.matches(&index));
+        assert!(pane.review_ready());
+        pane.recheck(vec![missing("m1", "/moved/same.mp4")]);
+        assert!(!pane.review_ready());
     }
 
     #[test]

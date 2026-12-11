@@ -53,6 +53,7 @@ fn derives_three_independent_canvases_with_shared_media_and_local_links() {
         id: "bm5".into(),
         at: 2.0,
         label: "Beat".into(),
+        ..Bookmark::default()
     });
     let mut video = Clip::blank(
         "c10",

@@ -72,6 +72,7 @@ export global CaptionWorkbench {
     in property <[CaptionCorrectionRow]> corrections;
     callback correction-reset();
     callback correction-terms(table: string);
+    callback correction-terms-edited(table: string);
     callback correction-punctuation();
     callback correction-find(needle: string, replacement: string);
     callback correction-confirm(id: string, confirmed: bool);
@@ -375,7 +376,7 @@ export component CaptionWorkbenchForm inherits VerticalLayout {
                 color: Theme.fg;
                 single-line: false;
                 accessible-label: I18n.t("captions.termFormat");
-                edited => { CaptionWorkbench.correction-reset(); }
+                edited => { CaptionWorkbench.correction-terms-edited(self.text); }
             }
         }
         VerticalLayout {

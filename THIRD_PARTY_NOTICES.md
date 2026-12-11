@@ -35,6 +35,14 @@ FFmpeg source revision: https://github.com/FFmpeg/FFmpeg/commit/29e619e767
   by `src/scripts/ffmpeg-mobile.sh`, with the platform's codecs and nothing
   else, linked statically.
 
+## Frei0r v2.4.1
+
+Brightness, Contrast0r and Invert0r are bundled as dynamically loaded GPL
+plugins, in the `frei0r` folder beside the program.
+Upstream revision: 772d2e5edb96cd7368ed99fe9d510e781be7adf6.
+License, corresponding source and the Windows CMake build recipe are in
+`licenses/Frei0r`.
+
 ## whisper.cpp
 
 Transcription compiles whisper.cpp (https://github.com/ggml-org/whisper.cpp,
