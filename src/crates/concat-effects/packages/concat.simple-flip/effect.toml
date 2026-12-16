@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "concat.simple-flip"
+name = "Simple Flip"
+kind = "transition"
+category = "Spin"
+order = 30
+description = "The outgoing shot narrows to an edge, then opens into the incoming shot."
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"

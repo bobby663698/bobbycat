@@ -1,0 +1,227 @@
+{
+  "activeTimelineId": "TL1",
+  "concat": "0.1.0",
+  "fonts": [],
+  "media": [
+    {
+      "audioCodec": "aac",
+      "audioTracks": [
+        {
+          "index": 1,
+          "channels": 1,
+          "codec": "aac",
+          "sampleRate": 22050,
+          "language": "und"
+        }
+      ],
+      "duration": 4,
+      "frameRate": 30,
+      "frameRateFraction": "30/1",
+      "hasAudio": true,
+      "height": 360,
+      "id": "m10",
+      "kind": "video",
+      "name": "A 主持",
+      "path": "",
+      "videoCodec": "h264",
+      "width": 640,
+      "placeholder": true
+    },
+    {
+      "audioCodec": "aac",
+      "audioTracks": [
+        {
+          "index": 1,
+          "channels": 1,
+          "codec": "aac",
+          "sampleRate": 22050,
+          "language": "und"
+        }
+      ],
+      "duration": 4,
+      "frameRate": 30,
+      "frameRateFraction": "30/1",
+      "hasAudio": true,
+      "height": 360,
+      "id": "m11",
+      "kind": "video",
+      "name": "B 嘉宾",
+      "path": "",
+      "videoCodec": "h264",
+      "width": 640,
+      "placeholder": true
+    }
+  ],
+  "name": "两人访谈",
+  "timelines": [
+    {
+      "id": "TL1",
+      "name": "两人访谈",
+      "video": {
+        "height": 360,
+        "rateDen": 1,
+        "rateNum": 30,
+        "width": 640
+      },
+      "tracks": [
+        {
+          "id": "T1",
+          "muted": false,
+          "visible": true
+        },
+        {
+          "id": "T2",
+          "muted": false,
+          "visible": true
+        }
+      ],
+      "clips": [
+        {
+          "duration": 4,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "filters": [],
+          "id": "c100",
+          "kind": "video",
+          "mediaId": "m10",
+          "name": "A 主持",
+          "offsetX": 0.04,
+          "offsetY": 0,
+          "opacity": 1,
+          "preservePitch": true,
+          "rotation": 0,
+          "scale": 1.08,
+          "sourceStart": 0,
+          "speed": 1,
+          "start": 0,
+          "trackId": "T1",
+          "videoEffects": [],
+          "volume": 1
+        },
+        {
+          "duration": 4,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "filters": [],
+          "id": "c200",
+          "kind": "text",
+          "mediaId": "",
+          "name": "A 主持",
+          "offsetX": 0,
+          "offsetY": 0.19,
+          "opacity": 1,
+          "preservePitch": true,
+          "rotation": 0,
+          "scale": 1,
+          "sourceStart": 0,
+          "speed": 1,
+          "start": 0,
+          "text": {
+            "align": "center",
+            "background": "",
+            "backgroundPaddingX": 0.0315,
+            "backgroundPaddingY": 0.018,
+            "backgroundRadius": 0.0135,
+            "color": "#ffffff",
+            "content": "A 主持",
+            "fontFamily": "sans-serif",
+            "fontSize": 0.04,
+            "fontWeight": 700,
+            "italic": false,
+            "lineHeight": 1.2,
+            "maxHeight": 0,
+            "maxWidth": 0,
+            "opacity": 1,
+            "shadow": true,
+            "strikethrough": false,
+            "strokeColor": "#000000",
+            "strokeWidth": 0,
+            "textCase": "original",
+            "tracking": 0,
+            "underline": false
+          },
+          "trackId": "T2",
+          "videoEffects": [],
+          "volume": 1
+        },
+        {
+          "duration": 4,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "filters": [],
+          "id": "c101",
+          "kind": "video",
+          "mediaId": "m11",
+          "name": "B 嘉宾",
+          "offsetX": -0.04,
+          "offsetY": 0,
+          "opacity": 1,
+          "preservePitch": true,
+          "rotation": 0,
+          "scale": 1.08,
+          "sourceStart": 0,
+          "speed": 1,
+          "start": 4,
+          "trackId": "T1",
+          "videoEffects": [],
+          "volume": 1
+        },
+        {
+          "duration": 4,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "filters": [],
+          "id": "c201",
+          "kind": "text",
+          "mediaId": "",
+          "name": "B 嘉宾",
+          "offsetX": 0,
+          "offsetY": 0.23,
+          "opacity": 1,
+          "preservePitch": true,
+          "rotation": 0,
+          "scale": 1,
+          "sourceStart": 0,
+          "speed": 1,
+          "start": 4,
+          "text": {
+            "align": "center",
+            "background": "",
+            "backgroundPaddingX": 0.0315,
+            "backgroundPaddingY": 0.018,
+            "backgroundRadius": 0.0135,
+            "color": "#ffffff",
+            "content": "B 嘉宾",
+            "fontFamily": "sans-serif",
+            "fontSize": 0.04,
+            "fontWeight": 700,
+            "italic": false,
+            "lineHeight": 1.2,
+            "maxHeight": 0,
+            "maxWidth": 0,
+            "opacity": 1,
+            "shadow": true,
+            "strikethrough": false,
+            "strokeColor": "#000000",
+            "strokeWidth": 0,
+            "textCase": "original",
+            "tracking": 0,
+            "underline": false
+          },
+          "trackId": "T2",
+          "videoEffects": [],
+          "volume": 1
+        }
+      ],
+      "bookmarks": [],
+      "linkage": true
+    }
+  ],
+  "version": 2,
+  "video": {
+    "height": 360,
+    "rateDen": 1,
+    "rateNum": 30,
+    "width": 640
+  }
+}

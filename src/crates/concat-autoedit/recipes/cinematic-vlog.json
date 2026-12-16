@@ -1,0 +1,19 @@
+{
+  "name": "cinematic-vlog",
+  "title": "Cinematic Vlog",
+  "tone": "patient and filmic, letting a moment land before cutting away",
+  "target_seconds": 90,
+  "shot": { "min": 3.0, "max": 6.5 },
+  "transitions": {
+    "default": "cuts",
+    "on_scene_change": "a 0.6 s dissolve",
+    "avoid": ["glitch", "shake", "flash"]
+  },
+  "subtitles": { "font_size": 0.052, "max_chars_per_line": 14 },
+  "colour": { "preset": "warm filmic", "strength": 0.45 },
+  "music": "one continuous bed, never louder than the voice",
+  "avoid": [
+    "cut on every beat",
+    "crowd the frame with overlays"
+  ]
+}

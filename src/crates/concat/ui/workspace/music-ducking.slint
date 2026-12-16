@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { ListView } from "std-widgets.slint";
+import { Glyph } from "../icons.slint";
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Button, Modal } from "../primitives/modal.slint";
+import { FocusRing } from "../primitives/focus-ring.slint";
+import { Select } from "../primitives/select.slint";
+
+export enum DuckingAction {
+    open, close, voice, music, detect, parameter, set-range, locate, remove, preview, apply,
+    mode, target, toggle-cut
+}
+
+export struct DuckingRange { start: string, end: string, can-cut: bool, cut: bool }
+export struct DuckingData {
+    open: bool,
+    busy: bool,
+    clips: [string],
+    voices: [string],
+    videos: [string],
+    target: int,
+    beat-mode: bool,
+    beat-title: string,
+    beat-rows: [DuckingRange],
+    voice: int,
+    music: int,
+    can-detect: bool,
+    can-apply: bool,
+    status: string,
+    ranges: [DuckingRange],
+    inputs: [string],
+}
+
+component DuckerButton inherits Button {
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    FocusRing { active: keys.has-focus; }
+}
+
+component DuckerField inherits VerticalLayout {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in-out property <string> text <=> input.text;
+    callback edited(string);
+    callback accepted();
+    vertical-stretch: 0;
+    alignment: start;
+    spacing: 3px;
+
+    Text {
+        text: root.label;
+        color: Theme.fg-muted;
+        font-size: Theme.fs-sm;
+    }
+    Rectangle {
+        height: 27px;
+        background: Theme.field;
+        border-radius: Theme.r-sm;
+        border-width: 1px;
+        border-color: input.has-focus ? Theme.accent : Theme.line;
+        input := TextInput {
+            x: 6px;
+            width: parent.width - 12px;
+            height: parent.height;
+            font-size: Theme.fs;
+            color: Theme.fg;
+            vertical-alignment: center;
+            single-line: true;
+            read-only: !root.enabled;
+            accessible-label: root.label;
+            edited => { root.edited(self.text); }
+            accepted => { root.accepted(); }
+        }
+    }
+}
+
+export component MusicDuckingDialog inherits Modal {
+    in property <DuckingData> data;
+    callback action(DuckingAction, int, string);
+
+    open: root.data.open;
+    title: root.data.beat-mode ? root.data.beat-title : root.label("ducking.title", "Auto duck music");
+    surface-width: 560px;
+    surface-height: 456px;
+    dismissable: !root.data.busy;
+    closed => { root.action(DuckingAction.close, -1, ""); }
+
+    pure function label(key: string, english: string) -> string {
+        return I18n.t(key) == key ? english : I18n.t(key);
+    }
+    property <bool> dialog-open: root.data.open;
+    changed dialog-open => {
+        if (root.dialog-open && !root.data.busy) { voice.take-focus(); }
+    }
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 7px;
+
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            DuckerButton {
+                label: I18n.t("ducking.title");
+                primary: !root.data.beat-mode;
+                enabled: !root.data.busy && root.data.beat-mode;
+                clicked => { root.action(DuckingAction.mode, 0, ""); }
+            }
+            DuckerButton {
+                label: root.data.beat-title;
+                primary: root.data.beat-mode;
+                enabled: !root.data.busy && !root.data.beat-mode;
+                clicked => { root.action(DuckingAction.mode, 1, ""); }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout {
+                spacing: 3px;
+                Text { text: root.label("ducking.voice", "Narration"); color: Theme.fg-muted; font-size: Theme.fs-sm; }
+                voice := Select {
+                    current: root.data.voice + (root.data.beat-mode ? 1 : 0);
+                    options: root.data.voices;
+                    placeholder: root.label("ducking.voice", "Narration");
+                    enabled: !root.data.busy;
+                    changed(index) => { root.action(DuckingAction.voice, index - (root.data.beat-mode ? 1 : 0), ""); }
+                }
+            }
+            VerticalLayout {
+                spacing: 3px;
+                Text { text: root.label("ducking.music", "Music"); color: Theme.fg-muted; font-size: Theme.fs-sm; }
+                Select {
+                    current: root.data.music;
+                    options: root.data.clips;
+                    placeholder: root.label("ducking.music", "Music");
+                    enabled: !root.data.busy;
+                    changed(index) => { root.action(DuckingAction.music, index, ""); }
+                }
+            }
+            DuckerButton {
+                label: root.data.beat-mode ? I18n.t("pauses.detect") : root.label("ducking.detect", "Detect speech");
+                enabled: root.data.can-detect && !root.data.busy;
+                clicked => { root.action(DuckingAction.detect, -1, ""); }
+            }
+        }
+
+        if root.data.beat-mode: HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: I18n.t("common.video") + " · " + I18n.t("phone.split");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                vertical-alignment: center;
+            }
+            Select {
+                current: root.data.target;
+                options: root.data.videos;
+                enabled: !root.data.busy;
+                changed(index) => { root.action(DuckingAction.target, index - 1, ""); }
+            }
+        }
+
+        if !root.data.beat-mode: HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: 8px;
+            DuckerField {
+                label: root.label("ducking.reduction", "Reduction (dB)");
+                text: root.data.inputs.length == 4 ? root.data.inputs[0] : "12";
+                enabled: !root.data.busy;
+                edited(value) => { root.action(DuckingAction.parameter, 0, value); }
+            }
+            DuckerField {
+                label: root.label("ducking.attack", "Attack (s)");
+                text: root.data.inputs.length == 4 ? root.data.inputs[1] : "0.20";
+                enabled: !root.data.busy;
+                edited(value) => { root.action(DuckingAction.parameter, 1, value); }
+            }
+            DuckerField {
+                label: root.label("ducking.release", "Release (s)");
+                text: root.data.inputs.length == 4 ? root.data.inputs[2] : "0.50";
+                enabled: !root.data.busy;
+                edited(value) => { root.action(DuckingAction.parameter, 2, value); }
+            }
+            DuckerField {
+                label: root.label("ducking.gap", "Merge gap (s)");
+                text: root.data.inputs.length == 4 ? root.data.inputs[3] : "0.35";
+                enabled: !root.data.busy;
+                edited(value) => { root.action(DuckingAction.parameter, 3, value); }
+            }
+        }
+
+        Text {
+            text: root.data.status;
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+
+        if root.data.beat-mode: ListView {
+            vertical-stretch: 1;
+            min-height: 60px;
+            for beat[index] in root.data.beat-rows: Rectangle {
+                height: 38px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    padding: 3px;
+                    Text {
+                        text: I18n.t("editorial.marker") + "  " + beat.start + " s";
+                        color: Theme.fg;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    DuckerButton {
+                        label: I18n.t("phone.split");
+                        glyph: beat.cut ? Glyph.check : Glyph.none;
+                        primary: beat.cut;
+                        accessible-checkable: true;
+                        accessible-checked: beat.cut;
+                        enabled: beat.can-cut;
+                        clicked => { root.action(DuckingAction.toggle-cut, index, ""); }
+                    }
+                    DuckerButton {
+                        label: I18n.t("ducking.locate");
+                        clicked => { root.action(DuckingAction.locate, index, ""); }
+                    }
+                    DuckerButton {
+                        label: I18n.t("ducking.remove");
+                        clicked => { root.action(DuckingAction.remove, index, ""); }
+                    }
+                }
+            }
+        }
+
+        if !root.data.beat-mode: Flickable {
+            vertical-stretch: 1;
+            min-height: 60px;
+            viewport-width: self.width;
+            viewport-height: ranges.preferred-height;
+            ranges := VerticalLayout {
+                width: parent.width;
+                spacing: 5px;
+                for range[index] in root.data.ranges: HorizontalLayout {
+                    spacing: 5px;
+                    from := DuckerField {
+                        label: root.label("ducking.start", "Start (s)");
+                        text: range.start;
+                        accepted => { root.action(DuckingAction.set-range, index, self.text + "|" + to.text); }
+                    }
+                    to := DuckerField {
+                        label: root.label("ducking.end", "End (s)");
+                        text: range.end;
+                        accepted => { root.action(DuckingAction.set-range, index, from.text + "|" + self.text); }
+                    }
+                    DuckerButton {
+                        label: root.label("ducking.updateRange", "Update");
+                        enabled: from.text != range.start || to.text != range.end;
+                        clicked => { root.action(DuckingAction.set-range, index, from.text + "|" + to.text); }
+                    }
+                    DuckerButton {
+                        label: root.label("ducking.locate", "Locate");
+                        clicked => { root.action(DuckingAction.locate, index, ""); }
+                    }
+                    DuckerButton {
+                        label: root.label("ducking.remove", "Remove");
+                        clicked => { root.action(DuckingAction.remove, index, ""); }
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            DuckerButton {
+                label: root.data.beat-mode ? I18n.t("ai.preview") : root.label("ducking.preview", "Listen");
+                enabled: root.data.can-apply && !root.data.busy;
+                clicked => { root.action(DuckingAction.preview, -1, ""); }
+            }
+            DuckerButton {
+                label: root.label("ducking.apply", "Apply");
+                primary: true;
+                enabled: root.data.can-apply && !root.data.busy;
+                clicked => { root.action(DuckingAction.apply, -1, ""); }
+            }
+            DuckerButton {
+                label: I18n.t("ai.close");
+                enabled: !root.data.busy;
+                clicked => { root.action(DuckingAction.close, -1, ""); }
+            }
+        }
+    }
+}

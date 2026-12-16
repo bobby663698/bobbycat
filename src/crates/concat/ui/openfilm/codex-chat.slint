@@ -1,0 +1,1894 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah and BobbyCat contributors
+
+import { I18n } from "../i18n.slint";
+import { Glyph, Icon } from "../icons.slint";
+import { Button, CopyChip, FocusButton } from "../primitives/modal.slint";
+import { ThinScrollbar } from "../primitives/scrollbar.slint";
+import { Theme } from "../theme/theme.slint";
+import { Editor } from "../editor.slint";
+import { OpenFilm } from "contract.slint";
+
+export struct ChatTableRow { cells: [string] }
+export struct ChatBodyPart { text: string, file: bool, columns: int, rows: [ChatTableRow] }
+export struct ChatDropArea { left: length, top: length, width: length, height: length }
+
+export struct CodexChatMessage {
+    role: string,
+    kind: string,
+    icon: string,
+    stamp: string,
+    clip-id: string,
+    group-id: string,
+    group-label: string,
+    can-revert: bool,
+    reverted: bool,
+    text: string,
+    item-id: string,
+    detail: string,
+    status: int,
+}
+export struct CodexProgress { label: string, started: string, icon: string, elapsed: string }
+export struct CodexModel { id: string, label: string }
+export struct CodexAttachment { path: string, label: string }
+export struct CodexSession { id: string, title: string, updated: string, running: bool, archived: bool, unread: bool }
+/// A structured reference carried with a message, like OpenFilm's `@` chips.
+export struct ChatReference { kind: string, label: string, detail: string }
+
+export global CodexChat {
+    // Keep independent drafts; changing the project never forwards a Codex message.
+    in-out property <string> agent-id: "codex";
+    in-out property <string> agent-status;
+    in-out property <string> agent-draft;
+    in-out property <string> agent-reply;
+    in-out property <int> agent-phase;
+    callback pick-agent(string);
+    callback agent-request(int);
+    in-out property <bool> available: false;
+    in-out property <[CodexChatMessage]> messages;
+    in-out property <bool> show-process: true;
+    // `@` menu data from the editor plus the references chosen so far.
+    in-out property <string> reference-project;
+    in-out property <string> reference-time;
+    in-out property <[ChatReference]> references;
+    in-out property <string> reference-text;
+    callback reference-add(kind: string, label: string, detail: string);
+    callback reference-remove(index: int);
+    callback reference-clear();
+    // Slash commands advertised by the agent (`available_commands_update`).
+    in-out property <[string]> commands;
+    // Disconnected, connecting, ready, and error, in that order.
+    in-out property <int> connection: 0;
+    in-out property <int> editing-tool-state: 0;
+    in-out property <string> status-detail;
+    in-out property <bool> running;
+    in-out property <bool> script-turn;
+    in-out property <string> script-status;
+    in-out property <CodexProgress> progress;
+    in-out property <bool> full-args;
+    in-out property <string> opened-group;
+    in-out property <int> pane;
+    in-out property <int> log-tab;
+    in-out property <int> log-page;
+    in-out property <bool> more-log;
+    in-out property <string> journal-hint;
+    in-out property <[CodexChatMessage]> log-rows;
+    callback log-view(pane: int, tab: int, page: int);
+    callback change-action(index: string, revert: bool);
+    in-out property <bool> switching;
+    in-out property <string> pending-session-id;
+    // The thread the worker is talking to, and the approval card it is
+    // waiting on (empty id means no card).
+    in-out property <string> thread-id;
+    in-out property <string> approval-id;
+    in-out property <string> approval-label;
+    in-out property <string> approval-scope;
+    in-out property <[CodexModel]> grants;
+    in-out property <string> draft;
+    in-out property <ChatDropArea> drop-area;
+    // Keep the user's width when the panel is hidden or an editor is rebuilt.
+    in-out property <length> panel-width: 0px;
+    callback panel-resized(width: length);
+    pure callback body-parts(text: string) -> [ChatBodyPart];
+    callback switch-draft(next: string);
+    in-out property <[CodexAttachment]> attachments;
+    callback attach-files();
+    callback attach-pasted-files() -> bool;
+    callback attachment-remove(index: int);
+    callback ime-composing() -> bool;
+    callback attach-folder();
+    // Model picker, driven by `model/list` and applied to the next turn.
+    in-out property <[CodexModel]> models;
+    in-out property <string> model-id;
+    in-out property <string> model-label;
+    in-out property <[string]> efforts;
+    in-out property <string> effort;
+    in-out property <bool> fast;
+    in-out property <bool> model-stale;
+    callback model-stale-dismiss();
+    in-out property <[CodexSession]> sessions;
+    in-out property <string> active-session-id;
+    in-out property <string> active-session-title;
+    callback session-open(id: string);
+    callback session-prev();
+    callback session-next();
+    callback sessions-refresh();
+    callback session-new();
+    callback session-archive(id: string);
+    callback model-set(id: string, effort: string);
+    callback speed-set(fast: bool);
+    callback connect();
+    callback resume(string);
+    callback answer(string, int);
+    callback revoke(string);
+    callback send(string);
+    callback stop();
+}
+
+component ActivityIcon inherits Icon {
+    in property <string> type-name;
+    glyph: type-name == "select" ? Glyph.folder
+        : type-name == "frame" ? Glyph.image
+        : type-name == "edit" ? Glyph.razor
+        : type-name == "analyze" ? Glyph.film
+        : type-name == "thought" ? Glyph.sparkle
+        : type-name == "plan" ? Glyph.rows
+        : type-name == "text" ? Glyph.chat
+        : type-name == "undo" ? Glyph.undo
+        : type-name == "notice" ? Glyph.info : Glyph.clock;
+    width: 14px;
+    height: 14px;
+    tint: Theme.accent;
+}
+
+component ProcessCard inherits VerticalLayout {
+    in property <CodexChatMessage> message;
+    property <bool> thought: root.message.kind == "thought";
+    spacing: 3px;
+    HorizontalLayout {
+        spacing: 5px;
+        ActivityIcon { type-name: root.message.icon; }
+        Text {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            text: root.thought ? I18n.t(root.message.status == 0 ? "codexChat.thinking" : "codexChat.thinkingStep")
+                : root.message.text;
+            color: root.thought ? Theme.fg-muted : Theme.fg;
+            font-size: Theme.fs-sm;
+            overflow: elide;
+        }
+        if root.message.status == 1: Icon {
+            width: 14px;
+            height: 14px;
+            glyph: Glyph.check;
+            tint: Theme.green;
+        }
+        Text {
+            text: I18n.t(root.message.status == 2 ? "codexChat.processFailed"
+                : root.message.status == 3 ? "codexChat.processStopped"
+                : root.message.status == 1 ? "codexChat.processDone" : "codexChat.processRunning");
+            color: root.message.status == 2 ? Theme.danger : Theme.fg-muted;
+            font-size: Theme.fs-sm;
+        }
+    }
+    if root.message.detail != "": Text {
+        text: root.message.detail;
+        color: Theme.fg-muted;
+        font-size: Theme.fs-sm;
+        min-width: 0px;
+        wrap: CodexChat.full-args || root.message.kind == "plan" ? char-wrap : no-wrap;
+        overflow: CodexChat.full-args || root.message.kind == "plan" ? clip : elide;
+    }
+}
+
+component TurnLog inherits VerticalLayout {
+    property <bool> changes: CodexChat.pane == 2;
+    property <int> page: CodexChat.log-page;
+    property <int> tab: CodexChat.log-tab;
+    changed page => { list.content-y = 0px; }
+    changed tab => { list.content-y = 0px; }
+    changed changes => { list.content-y = 0px; }
+    HorizontalLayout {
+        padding-left: Theme.space-sm;
+        padding-right: Theme.space-sm;
+        if !root.changes: HorizontalLayout {
+            for title[i] in ["调用", "已发送", "事件"]: FocusButton {
+                label: title;
+                ghost: root.tab != i;
+                clicked => { CodexChat.log-view(1, i, 0); }
+            }
+        }
+        if root.changes: Text {
+            text: "当前工程 · 最新在前";
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        FocusButton {
+            glyph: Glyph.chevron-left;
+            label: "上一页";
+            square: true;
+            ghost: true;
+            enabled: root.page > 0;
+            clicked => { CodexChat.log-view(CodexChat.pane, root.tab, root.page - 1); }
+        }
+        Text {
+            text: root.page + 1;
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            vertical-alignment: center;
+        }
+        FocusButton {
+            glyph: Glyph.chevron-right;
+            label: "下一页";
+            square: true;
+            ghost: true;
+            enabled: CodexChat.more-log;
+            clicked => { CodexChat.log-view(CodexChat.pane, root.tab, root.page + 1); }
+        }
+    }
+    if CodexChat.journal-hint != "": Text {
+        text: CodexChat.journal-hint;
+        color: Theme.accent;
+        wrap: char-wrap;
+        font-size: Theme.fs-sm;
+        horizontal-alignment: center;
+    }
+    Rectangle {
+        vertical-stretch: 1;
+        min-height: 0px;
+        if CodexChat.log-rows.length == 0: Text {
+            text: root.changes ? "这个工程还没有工具记录" : "当前对话暂无记录";
+            color: Theme.fg-muted;
+            font-size: Theme.fs-input;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        list := Flickable {
+            width: parent.width;
+            height: parent.height;
+            content-width: self.width;
+            content-height: max(self.height, cards.preferred-height);
+            interactive: self.content-height > self.height;
+            cards := VerticalLayout {
+                y: 0px;
+                width: parent.width;
+                height: self.preferred-height;
+                padding: Theme.space;
+                spacing: Theme.space;
+                for item in CodexChat.log-rows: card := VerticalLayout {
+                    spacing: Theme.space-sm;
+                    property <bool> open: false;
+                    header := HorizontalLayout {
+                        spacing: 5px;
+                        ActivityIcon { type-name: item.icon; }
+                        Text {
+                            text: item.text;
+                            min-width: 0px;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                            font-size: Theme.fs-input;
+                            color: Theme.fg;
+                            font-weight: Theme.weight-title;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: item.status == 0 ? "开始" : item.status == 1 ? "完成" : item.status == 2 ? "失败" : "已停止";
+                            font-size: Theme.fs-sm;
+                            color: item.status == 2 ? Theme.danger : Theme.fg-muted;
+                            vertical-alignment: center;
+                        }
+                        FocusButton {
+                            label: "展开记录";
+                            square: true;
+                            ghost: true;
+                            glyph: card.open ? Glyph.chevron-up : Glyph.chevron-down;
+                            clicked => { card.open = !card.open; }
+                        }
+                    }
+                    Text {
+                        text: item.stamp;
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-xs;
+                    }
+                    body := Rectangle {
+                        min-height: content.preferred-height;
+                        content := Text {
+                            width: parent.width;
+                            height: self.preferred-height;
+                            text: item.detail;
+                            wrap: char-wrap;
+                            overflow: elide;
+                            max-lines: card.open || CodexChat.full-args ? 100000 : 3;
+                            font-size: Theme.fs-sm;
+                            color: Theme.fg-muted;
+                        }
+                        TouchArea {
+                            clicked => {
+                                if (root.changes && item.clip-id != "" && !CodexChat.running) {
+                                    CodexChat.change-action(item.item-id, false);
+                                } else { card.open = !card.open; }
+                            }
+                        }
+                    }
+                    if root.changes && (item.clip-id != "" || item.can-revert || item.reverted): HorizontalLayout {
+                        alignment: start;
+                        if item.clip-id != "": FocusButton {
+                            label: "定位 " + item.clip-id;
+                            glyph: Glyph.film;
+                            ghost: true;
+                            enabled: !CodexChat.running && !CodexChat.switching;
+                            clicked => { CodexChat.change-action(item.item-id, false); }
+                        }
+                        if item.can-revert || item.reverted: FocusButton {
+                            label: item.reverted ? "已撤销" : "单条撤销";
+                            glyph: Glyph.undo;
+                            enabled: item.can-revert && !CodexChat.running && !CodexChat.switching;
+                            clicked => { CodexChat.change-action(item.item-id, true); }
+                        }
+                    }
+                    Rectangle { height: 1px; background: Theme.line; }
+                }
+            }
+        }
+        ThinScrollbar {
+            x: parent.width - self.width - 1px;
+            height: parent.height;
+            viewport: list.height;
+            content: list.content-height;
+            offset: -list.content-y;
+            scrolled(to) => { list.content-y = -to; }
+        }
+    }
+}
+
+component ChatMessage inherits VerticalLayout {
+    in property <CodexChatMessage> message;
+    property <bool> sent: root.message.role == "user";
+
+    spacing: Theme.space-sm;
+
+    HorizontalLayout {
+        if root.sent: Rectangle { width: Theme.space-lg; }
+        Rectangle {
+            horizontal-stretch: 1;
+            min-height: body.preferred-height + 2 * Theme.space-sm;
+            preferred-height: self.min-height;
+            border-radius: root.sent ? Theme.r-lg : 0px;
+            background: root.sent ? Theme.field : transparent;
+            border-width: root.sent ? 0px : 0px;
+            border-color: transparent;
+
+            body := VerticalLayout {
+                x: root.sent ? Theme.space-sm : 0px;
+                y: Theme.space-sm;
+                width: root.sent ? max(0px, parent.width - 2 * Theme.space-sm) : parent.width;
+                height: self.preferred-height;
+                spacing: Theme.space-xs;
+                for part in CodexChat.body-parts(root.message.text == "" ? I18n.t("codexChat.replying") : root.message.text): VerticalLayout {
+                    min-width: 0px;
+                    if part.columns == 0: Rectangle {
+                        min-width: 0px;
+                        min-height: prose.preferred-height;
+                        preferred-height: self.min-height;
+                        prose := Text {
+                            width: body.width;
+                            height: self.preferred-height;
+                            text: part.text;
+                            wrap: char-wrap;
+                            font-size: part.file ? Theme.fs-sm : Theme.fs-input;
+                            font-family: part.file ? Theme.font-technical : Theme.font;
+                            color: part.file || root.message.text == "" ? Theme.fg-muted : Theme.fg;
+                            horizontal-alignment: root.sent ? right : left;
+                        }
+                    }
+                    if part.columns > 0: table-view := Flickable {
+                        min-width: 0px;
+                        min-height: grid.preferred-height;
+                        max-height: self.min-height;
+                        content-height: grid.preferred-height;
+                        content-width: max(self.width, part.columns * 84px);
+                        interactive: self.content-width > self.width;
+                        grid := VerticalLayout {
+                            width: table-view.content-width;
+                            height: self.preferred-height;
+                            for row[index] in part.rows: HorizontalLayout {
+                                for value in row.cells: Rectangle {
+                                    min-width: 0px;
+                                    preferred-width: 0px;
+                                    horizontal-stretch: 1;
+                                    min-height: cell.preferred-height + 12px;
+                                    background: index == 0 ? Theme.field : Theme.panel;
+                                    border-color: Theme.line;
+                                    border-width: 1px;
+                                    cell := Text {
+                                        x: 6px;
+                                        y: 6px;
+                                        width: max(0px, parent.width - 12px);
+                                        height: self.preferred-height;
+                                        text: value;
+                                        wrap: char-wrap;
+                                        font-size: Theme.fs-sm;
+                                        font-weight: index == 0 ? Theme.weight-title : Theme.weight-body;
+                                        color: Theme.fg;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !root.sent: Rectangle { width: Theme.space-lg; }
+    }
+    if !root.sent && root.message.text != "": HorizontalLayout {
+        alignment: start;
+        CopyChip { text: root.message.text; }
+    }
+}
+
+// Reference only coordinates from the displayed frame. No image is uploaded.
+component FramePoint inherits Rectangle {
+    callback picked(string);
+    height: 94px;
+    clip: true;
+    background: Theme.well;
+    property <float> aspect: Editor.preview-frame.width / max(1, Editor.preview-frame.height);
+    if Editor.preview-frame.width > 0: Image {
+        width: min(root.width, root.height * root.aspect);
+        height: self.width / max(0.01, root.aspect);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        source: Editor.preview-frame;
+        TouchArea {
+            clicked => {
+                let px = Math.round(100 * self.mouse-x / self.width);
+                let py = Math.round(100 * self.mouse-y / self.height);
+                root.picked("画面左上角为起点，横向 \{px}%、纵向 \{py}%");
+            }
+        }
+    }
+    if Editor.preview-frame.width == 0: Text {
+        text: "当前帧无预览";
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: Theme.fg-muted;
+        font-size: Theme.fs-sm;
+    }
+}
+
+component ModelAgentPane inherits FocusScope {
+    callback closed();
+    in property <string> clip-name;
+    in property <string> at-time;
+    property <bool> idle: CodexChat.agent-phase == 0;
+    property <bool> confirming: CodexChat.agent-phase == 1 || CodexChat.agent-phase == 3;
+    capture-key-pressed(event) => {
+        if (event.text == Key.Escape) {
+            if (question.has-focus && CodexChat.ime-composing()) { return reject; }
+            if (root.confirming) { CodexChat.agent-request(-1); }
+            else { root.closed(); }
+            return accept;
+        }
+        return reject;
+    }
+    VerticalLayout {
+        padding: Theme.space-sm;
+        spacing: Theme.space-sm;
+        HorizontalLayout {
+            spacing: Theme.space-xs;
+            Text {
+                text: "BobbyCat AI";
+                color: Theme.fg;
+                font-weight: Theme.weight-title;
+                font-size: Theme.fs;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            FocusButton {
+                label: "切到 Codex";
+                enabled: root.idle;
+                clicked => { CodexChat.pick-agent("codex"); }
+            }
+            FocusButton {
+                glyph: Glyph.close;
+                label: I18n.t("codexChat.close");
+                square: true;
+                ghost: true;
+                clicked => { root.closed(); }
+            }
+        }
+        Text {
+            text: "内置助手 · " + CodexChat.agent-status;
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: char-wrap;
+        }
+        Rectangle {
+            min-height: 0px;
+            vertical-stretch: 1;
+            clip: true;
+            background: Theme.field;
+            border-radius: Theme.r;
+            transcript := Flickable {
+                x: Theme.space-sm;
+                y: Theme.space-sm;
+                width: parent.width - 24px;
+                height: max(0px, parent.height - 16px);
+                content-width: self.width;
+                content-height: max(self.height, reply.preferred-height);
+                interactive: self.content-height > self.height;
+                reply := Text {
+                    width: parent.width;
+                    height: self.preferred-height;
+                    y: 0px;
+                    text: CodexChat.agent-reply == "" ? "使用 AI 剪辑中配置的模型。\n\n可以问我时间线上有几个片段，让我按秒切分指定片段，或撤销我最近一次切分。\n\n发送前请核对模型与发送内容。改片前需要再次确认。" : CodexChat.agent-reply;
+                    changed text => { transcript.content-y = 0px; }
+                    color: Theme.fg;
+                    font-size: Theme.fs;
+                    wrap: char-wrap;
+                }
+            }
+            ThinScrollbar {
+                x: parent.width - self.width;
+                height: transcript.height;
+                y: transcript.y;
+                viewport: transcript.height;
+                content: transcript.content-height;
+                offset: -transcript.content-y;
+                scrolled(to) => { transcript.content-y = -to; }
+            }
+        }
+        if root.idle: HorizontalLayout {
+            spacing: Theme.space-xs;
+            FocusButton {
+                block: true;
+                label: "片段";
+                enabled: root.clip-name != "";
+                clicked => { CodexChat.agent-draft = CodexChat.agent-draft + " [片段 " + root.clip-name + "]"; }
+            }
+            FocusButton {
+                block: true;
+                label: "时间";
+                clicked => { CodexChat.agent-draft = CodexChat.agent-draft + " [" + root.at-time + "]"; }
+            }
+            FocusButton {
+                block: true;
+                label: "画面位置";
+                clicked => { point-menu.show(); }
+            }
+        }
+        Rectangle {
+            height: root.height > 500px ? 84px : 48px;
+            border-radius: Theme.r;
+            background: Theme.well;
+            border-width: 1px;
+            border-color: question.has-focus ? Theme.accent : Theme.line;
+            clip: true;
+            question-scroll := Flickable {
+                x: 8px;
+                y: 6px;
+                width: parent.width - 16px;
+                height: parent.height - 12px;
+                content-width: self.width;
+                content-height: max(self.height, question.preferred-height);
+                question := TextInput {
+                    y: 0px;
+                    width: parent.width;
+                    height: max(question-scroll.height, self.preferred-height);
+                    read-only: !root.idle;
+                    text <=> CodexChat.agent-draft;
+                    accessible-label: "剪辑要求";
+                    color: Theme.fg;
+                    font-size: Theme.fs-input;
+                    single-line: false;
+                    wrap: char-wrap;
+                    cursor-position-changed(at) => {
+                        if (at.y + question-scroll.content-y < 0px) { question-scroll.content-y = -at.y; }
+                        else if (at.y + question-scroll.content-y + 20px > question-scroll.height) {
+                            question-scroll.content-y = max(question-scroll.height - question-scroll.content-height, question-scroll.height - at.y - 20px);
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-xs;
+            if root.confirming: FocusButton {
+                block: true;
+                label: "取消";
+                clicked => { CodexChat.agent-request(-1); }
+            }
+            FocusButton {
+                block: true;
+                primary: true;
+                enabled: root.confirming || (root.idle && CodexChat.agent-draft != "");
+                label: root.idle ? "核对发送内容" : CodexChat.agent-phase == 1 ? "确认发送"
+                    : CodexChat.agent-phase == 2 ? "等待模型…" : "确认改片";
+                clicked => { CodexChat.agent-request(root.idle ? 0 : 1); }
+            }
+        }
+    }
+    point-menu := PopupWindow {
+        x: Theme.space-sm;
+        y: max(0px, root.height - 252px);
+        height: 94px;
+        width: root.width - Theme.space-sm * 2;
+        close-policy: close-on-click-outside;
+        FramePoint {
+            picked(value) => {
+                CodexChat.agent-draft = CodexChat.agent-draft + " [" + root.at-time + " · " + value + "]";
+                point-menu.close();
+            }
+        }
+    }
+}
+
+export component CodexChatPanel inherits Rectangle {
+    in-out property <string> resume-id;
+    in property <bool> active;
+    in property <bool> overlay;
+    in property <bool> rail-visible: true;
+    callback closed();
+    callback agent-settings();
+
+    property <bool> own-model: CodexChat.agent-id == "custom";
+    property <ChatDropArea> drop-area: {
+        left: root.absolute-position.x, top: root.absolute-position.y,
+        width: root.active && !root.own-model ? root.width : 0px, height: root.active && !root.own-model ? root.height : 0px,
+    };
+    init => { CodexChat.drop-area = root.drop-area; }
+    changed drop-area => { CodexChat.drop-area = root.drop-area; }
+
+    property <bool> advanced;
+    property <string> compact-model-label: (CodexChat.model-label == ""
+        ? I18n.t("codexChat.model") : CodexChat.model-label)
+        + " · " + (CodexChat.effort == "" ? I18n.t("codexChat.reasoning") : OpenFilm.effort-label(CodexChat.effort));
+    property <string> picker-label: (CodexChat.model-label == ""
+        ? I18n.t("codexChat.model") : CodexChat.model-label)
+        + " · " + (CodexChat.effort == "" ? I18n.t("codexChat.reasoning") : OpenFilm.effort-label(CodexChat.effort))
+        + " · " + (CodexChat.fast ? I18n.t("codexChat.speedOn") : I18n.t("codexChat.speedOff"));
+    property <bool> short-panel: root.height < 480px;
+    property <bool> ready: !root.own-model && CodexChat.connection == 2;
+    property <bool> connecting: CodexChat.connection == 1;
+    property <bool> failed: CodexChat.connection == 3;
+    property <bool> idle: root.ready && !CodexChat.running && !CodexChat.switching;
+    property <string> progress: CodexChat.progress.label != "" ? CodexChat.progress.label
+        : I18n.lang == "zh-Hans" ? "正在连接模型" : I18n.t("openFilm.chatRunning");
+    property <string> approval-id: CodexChat.approval-id;
+    property <string> answered-id;
+    property <bool> awaiting-answer: root.approval-id != "" && root.approval-id != root.answered-id;
+    changed approval-id => {
+        root.answered-id = "";
+        request-scroll.content-y = 0px;
+    }
+    property <bool> can-remember: CodexChat.approval-scope != "";
+    property <bool> grants-open;
+    property <int> grant-selection;
+    property <int> grant-index: max(0, min(root.grant-selection, CodexChat.grants.length - 1));
+    property <string> grant-id: CodexChat.grants.length > 0 ? CodexChat.grants[root.grant-index].id : "";
+    changed grant-id => {
+        grant-scroll.content-y = 0px;
+        if (root.grant-id == "") { root.grants-open = false; root.grant-selection = 0; }
+    }
+    function answer-request(scope: int) {
+        if (root.awaiting-answer) {
+            root.answered-id = root.approval-id;
+            CodexChat.answer(root.approval-id, scope);
+        }
+    }
+    property <bool> can-send: root.idle && (CodexChat.draft != "" || CodexChat.attachments.length > 0);
+    property <string> notice: CodexChat.status-detail == "cli-unavailable" ? I18n.t("codexChat.cliUnavailable")
+        : CodexChat.status-detail == "launch-failed" ? I18n.t("codexChat.launchFailed")
+        : CodexChat.status-detail == "auth-required" ? I18n.t("codexChat.authRequired")
+        : CodexChat.status-detail == "connection-timeout" ? I18n.t("codexChat.connectionTimeout")
+        : CodexChat.status-detail == "disconnected" ? I18n.t("codexChat.sessionDisconnected")
+        : CodexChat.status-detail == "configuration-blocked" ? I18n.t("codexChat.configurationBlocked")
+        : CodexChat.status-detail == "request-failed" ? I18n.t("codexChat.requestFailed")
+        : CodexChat.status-detail == "reply-failed" ? I18n.t("codexChat.replyFailed")
+        : CodexChat.status-detail == "resume-failed" || CodexChat.status-detail == "history-failed"
+            ? I18n.t("codexChat.resumeFailed")
+        : CodexChat.status-detail == "new-session-failed" ? I18n.t("codexChat.newFailed")
+        : CodexChat.status-detail == "archive-failed" ? I18n.t("codexChat.archiveFailed")
+        : CodexChat.status-detail == "stopped" ? I18n.t("codexChat.stopped")
+        : CodexChat.status-detail != "" ? I18n.t("codexChat.connectionError") : "";
+    property <length> last-end: 0px;
+    property <length> transcript-end: min(0px, transcript.height - transcript.content-height);
+    visible: root.active;
+    border-radius: Theme.r;
+    border-width: 1px;
+    border-color: root.overlay ? Theme.line-strong : Theme.line;
+    background: Theme.panel;
+    clip: true;
+
+    // A model that vanished from `model/list` must not silently fall back.
+    if CodexChat.model-stale: Rectangle {
+        height: 34px;
+        background: Theme.accent-soft;
+        border-radius: Theme.r-sm;
+        HorizontalLayout {
+            padding-left: Theme.space-sm;
+            padding-right: Theme.space-sm;
+            spacing: Theme.space-sm;
+            Text { text: I18n.t("codexChat.modelStale"); color: Theme.fg; font-size: Theme.fs-sm; horizontal-stretch: 1; vertical-alignment: center; }
+            FocusButton { glyph: Glyph.close; square: true; ghost: true; clicked => { CodexChat.model-stale-dismiss(); } }
+        }
+    }
+
+    // Bridge editor state into the chat global for `@` references.
+    property <string> editor-clip: Editor.preview-clip-name;
+    property <float> editor-playhead: Editor.playhead;
+    property <string> time-label: Math.round(root.editor-playhead * 100) / 100 + "s";
+    changed editor-clip => { CodexChat.reference-project = root.editor-clip; }
+    changed editor-playhead => { CodexChat.reference-time = root.time-label; }
+
+    function submit() {
+        if (root.can-send) {
+            CodexChat.send(CodexChat.draft + CodexChat.reference-text);
+            if (CodexChat.running) { editor-scroll.content-y = 0px; }
+            composer.focus();
+        }
+    }
+
+    changed active => {
+        if (root.active && !root.own-model) {
+            if (root.ready) { composer.focus(); }
+            else if (!root.connecting) { connect-button.take-focus(); }
+            else { close-button.take-focus(); }
+        }
+    }
+
+    property <bool> switching: CodexChat.switching;
+    changed switching => {
+        if (root.active && !root.switching && root.ready) { composer.focus(); }
+    }
+
+    changed ready => {
+        if (root.active && root.ready) { composer.focus(); }
+    }
+
+    // Keep reading where the user scrolled to; follow new text only at the end.
+    changed transcript-end => {
+        if (transcript.content-y <= root.last-end + 24px) {
+            transcript.content-y = root.transcript-end;
+        } else {
+            transcript.content-y = max(root.transcript-end, min(0px, transcript.content-y));
+        }
+        root.last-end = root.transcript-end;
+    }
+
+    if root.overlay: TouchArea { }
+
+    if root.own-model: ModelAgentPane {
+        width: parent.width;
+        height: parent.height;
+        clip-name: root.editor-clip;
+        at-time: root.time-label;
+        closed => { root.closed(); }
+    }
+
+    FocusScope {
+        visible: !root.own-model;
+        width: parent.width;
+        height: parent.height;
+        focus-on-tab-navigation: false;
+        focus-on-click: false;
+        capture-key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                if (composer.has-focus && CodexChat.ime-composing()) { return reject; }
+                root.closed();
+                return accept;
+            }
+            if (event.text == "u" && (event.modifiers.control || event.modifiers.meta)
+                && composer.has-focus && root.idle) {
+                CodexChat.attach-files();
+                return accept;
+            }
+            if ((event.text == "v" || event.text == "V")
+                && (event.modifiers.control || event.modifiers.meta)
+                && composer.has-focus && !event.modifiers.alt) {
+                if (CodexChat.attach-pasted-files()) { return accept; }
+            }
+            if (event.text == Key.Return && composer.has-focus && !event.modifiers.shift
+                && !event.modifiers.alt && root.can-send) {
+                if (CodexChat.ime-composing()) { return reject; }
+                root.submit();
+                return accept;
+            }
+            if (root.overlay && (event.text == Key.Tab || event.text == Key.Backtab)) {
+                let backwards = event.modifiers.shift || event.text == Key.Backtab;
+                if (close-button.keyboard-focused) {
+                    if (root.ready && backwards && turn-button.enabled) { turn-button.take-focus(); }
+                    else if (!backwards && root.grant-id != "") { grant-toggle.take-focus(); }
+                    else if (root.awaiting-answer && !backwards) { allow-button.take-focus(); }
+                    else if (root.ready) { composer.focus(); }
+                    else if (!root.connecting && !backwards) { connect-button.take-focus(); }
+                    else { composer.focus(); }
+                } else if (connect-button.keyboard-focused && !backwards) {
+                    composer.focus();
+                } else if (composer.has-focus && backwards && root.awaiting-answer) {
+                    deny-button.take-focus();
+                } else if (composer.has-focus && backwards && root.grant-id != "") {
+                    if (root.grants-open) { grant-revoke.take-focus(); }
+                    else { grant-toggle.take-focus(); }
+                } else if (grant-toggle.keyboard-focused) {
+                    if (backwards) { close-button.take-focus(); }
+                    else if (root.grants-open && grant-next.enabled) { grant-next.take-focus(); }
+                    else if (root.grants-open) { grant-revoke.take-focus(); }
+                    else if (root.awaiting-answer) { allow-button.take-focus(); }
+                    else { composer.focus(); }
+                } else if (grant-next.keyboard-focused) {
+                    if (backwards) { grant-toggle.take-focus(); }
+                    else { grant-revoke.take-focus(); }
+                } else if (grant-revoke.keyboard-focused) {
+                    if (backwards && grant-next.enabled) { grant-next.take-focus(); }
+                    else if (backwards) { grant-toggle.take-focus(); }
+                    else if (root.awaiting-answer) { allow-button.take-focus(); }
+                    else { composer.focus(); }
+                } else if (allow-button.keyboard-focused) {
+                    if (backwards && root.grant-id != "" && root.grants-open) { grant-revoke.take-focus(); }
+                    else if (backwards && root.grant-id != "") { grant-toggle.take-focus(); }
+                    else if (backwards) { close-button.take-focus(); }
+                    else if (root.can-remember) { task-button.take-focus(); }
+                    else { deny-button.take-focus(); }
+                } else if (task-button.keyboard-focused) {
+                    if (backwards) { allow-button.take-focus(); }
+                    else { project-button.take-focus(); }
+                } else if (project-button.keyboard-focused) {
+                    if (backwards) { task-button.take-focus(); }
+                    else { deny-button.take-focus(); }
+                } else if (deny-button.keyboard-focused) {
+                    if (backwards && root.can-remember) { project-button.take-focus(); }
+                    else if (backwards) { allow-button.take-focus(); }
+                    else { composer.focus(); }
+                } else if (composer.has-focus && backwards && connect-button.enabled) {
+                    connect-button.take-focus();
+                } else if (composer.has-focus && !backwards && turn-button.enabled) {
+                    turn-button.take-focus();
+                } else if (turn-button.keyboard-focused && backwards) {
+                    composer.focus();
+                } else {
+                    close-button.take-focus();
+                }
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+
+            HorizontalLayout {
+                height: root.short-panel ? 44px : 54px;
+                padding-left: Theme.space-sm;
+                padding-right: Theme.space-sm;
+                spacing: 2px;
+
+                HorizontalLayout {
+                    spacing: 0px;
+                    padding-top: root.short-panel ? 8px : 13px;
+                    FocusButton {
+                        label: I18n.t("codexChat.previous");
+                        glyph: Glyph.chevron-left;
+                        square: true;
+                        ghost: true;
+                        enabled: root.idle && CodexChat.sessions.length > 0;
+                        clicked => { CodexChat.session-prev(); }
+                    }
+                    FocusButton {
+                        label: I18n.t("codexChat.next");
+                        glyph: Glyph.chevron-right;
+                        square: true;
+                        ghost: true;
+                        enabled: root.idle && CodexChat.sessions.length > 0;
+                        clicked => { CodexChat.session-next(); }
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: CodexChat.active-session-title == "" ? I18n.t("sessionRail.newSession")
+                            : CodexChat.active-session-title;
+                        color: Theme.fg;
+                        font-size: Theme.fs-input;
+                        font-weight: Theme.weight-title;
+                        min-width: 0px;
+                        wrap: no-wrap;
+                        overflow: elide;
+                    }
+                    HorizontalLayout {
+                        spacing: 5px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 6px;
+                                height: 6px;
+                                border-radius: 3px;
+                                background: root.failed ? Theme.danger
+                                    : root.connecting ? Theme.warn
+                                    : root.ready && CodexChat.editing-tool-state == 1 ? Theme.green
+                                    : root.ready ? Theme.warn : Theme.fg-dim;
+                            }
+                        }
+                        if CodexChat.running: ActivityIcon { type-name: CodexChat.progress.icon; }
+                        status-line := Text {
+                            horizontal-stretch: 1;
+                            text: CodexChat.running ? root.progress
+                                : (root.connecting ? I18n.t("codexChat.connecting")
+                                : root.failed ? I18n.t("codexChat.connectionError")
+                                : CodexChat.switching ? I18n.t("codexChat.switching")
+                                : CodexChat.script-status != "" ? CodexChat.script-status
+                                : root.ready ? (root.width < 390px ? "" : I18n.t("codexChat.connected") + " · ")
+                                    + (CodexChat.editing-tool-state == 1 ? I18n.t("codexChat.editingToolsReady")
+                                    : CodexChat.editing-tool-state == 2 ? I18n.t("codexChat.editingToolsUnavailable")
+                                    : CodexChat.editing-tool-state == 3 ? (I18n.lang == "zh-Hans" ? "仅确认可读时间线"
+                                        : I18n.lang == "zh-TW" ? "僅確認可讀時間軸" : "Only timeline reading confirmed")
+                                    : I18n.t("codexChat.editingToolsUnverified"))
+                                : I18n.t("codexChat.disconnected"));
+                            color: root.failed ? Theme.danger : Theme.fg-muted;
+                            font-size: Theme.fs-sm;
+                            min-width: 0px;
+                            overflow: elide;
+                        }
+                        if CodexChat.running: Text {
+                            text: CodexChat.progress.elapsed;
+                            color: Theme.fg-muted;
+                            font-size: Theme.fs-sm;
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-top: root.short-panel ? 8px : 13px;
+                    FocusButton {
+                        glyph: Glyph.sparkle;
+                        label: "切换到 BobbyCat AI";
+                        square: true;
+                        ghost: true;
+                        enabled: !CodexChat.running && !CodexChat.switching;
+                        clicked => { CodexChat.pick-agent("custom"); }
+                    }
+                    if !root.rail-visible: FocusButton {
+                        label: I18n.t("sessionRail.newSession");
+                        glyph: Glyph.plus;
+                        square: true;
+                        ghost: true;
+                        enabled: root.idle;
+                        clicked => { CodexChat.session-new(); }
+                    }
+                    FocusButton {
+                        label: I18n.t("sessionRail.openSettings");
+                        glyph: Glyph.settings;
+                        square: true;
+                        ghost: true;
+                        clicked => { root.agent-settings(); }
+                    }
+                    close-button := FocusButton {
+                        label: I18n.t("codexChat.close");
+                        glyph: Glyph.close;
+                        square: true;
+                        ghost: true;
+                        clicked => { root.closed(); }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                padding-left: Theme.space-sm;
+                alignment: start;
+                spacing: 2px;
+                for tab[i] in ["对话", "原始事件", "AI 做了什么"]: FocusButton {
+                    label: tab;
+                    ghost: CodexChat.pane != i;
+                    clicked => { CodexChat.log-view(i, 0, 0); }
+                }
+            }
+            if CodexChat.pane == 0: HorizontalLayout {
+                padding-left: Theme.space-sm;
+                alignment: start;
+                FocusButton {
+                    label: I18n.t("codexChat.showProcess");
+                    glyph: CodexChat.show-process ? Glyph.check : Glyph.none;
+                    ghost: !CodexChat.show-process;
+                    clicked => { CodexChat.show-process = !CodexChat.show-process; }
+                }
+                FocusButton {
+                    label: "展开完整参数";
+                    glyph: CodexChat.full-args ? Glyph.check : Glyph.none;
+                    ghost: !CodexChat.full-args;
+                    clicked => { CodexChat.full-args = !CodexChat.full-args; }
+                }
+            }
+
+            // Each entry is an explicit local consent. Revoke by immutable id,
+            // even if another grant expires while the card is open.
+            Rectangle {
+                visible: root.grant-id != "";
+                height: !self.visible ? 0px : root.grants-open ? 86px : 32px;
+                min-width: 0px;
+                background: Theme.field;
+                clip: true;
+                HorizontalLayout {
+                    x: Theme.space-sm;
+                    y: 2px;
+                    width: parent.width - Theme.space-sm * 2;
+                    height: 28px;
+                    spacing: Theme.space-xs;
+                    grant-toggle := FocusButton {
+                        block: true;
+                        ghost: true;
+                        glyph: root.grants-open ? Glyph.chevron-up : Glyph.chevron-down;
+                        label: (I18n.lang == "zh-Hans" ? "当前授权 " : I18n.lang == "zh-TW" ? "目前授權 " : "Grants ")
+                            + (root.grants-open ? "\{root.grant-index + 1}/" : "") + "\{CodexChat.grants.length}";
+                        clicked => { root.grants-open = !root.grants-open; }
+                    }
+                    grant-next := FocusButton {
+                        visible: root.grants-open && CodexChat.grants.length > 1;
+                        enabled: self.visible;
+                        square: true;
+                        glyph: Glyph.chevron-right;
+                        label: I18n.t("codexChat.next");
+                        clicked => {
+                            root.grant-selection = root.grant-index + 1 < CodexChat.grants.length ? root.grant-index + 1 : 0;
+                        }
+                    }
+                    grant-revoke := FocusButton {
+                        visible: root.grants-open;
+                        enabled: self.visible && root.grant-id != "";
+                        danger: true;
+                        label: I18n.lang == "zh-Hans" || I18n.lang == "zh-TW" ? "撤回" : "Revoke";
+                        clicked => {
+                            grant-toggle.take-focus();
+                            CodexChat.revoke(root.grant-id);
+                        }
+                    }
+                }
+                grant-scroll := Flickable {
+                    visible: root.grants-open;
+                    x: Theme.space-sm;
+                    y: 32px;
+                    width: parent.width - Theme.space-sm * 2 - 10px;
+                    height: 50px;
+                    content-width: self.width;
+                    content-height: max(self.height, grant-text.preferred-height);
+                    interactive: self.content-height > self.height;
+                    grant-text := Text {
+                        y: 0px;
+                        width: parent.width;
+                        height: self.preferred-height;
+                        text: root.grant-id == "" ? "" : CodexChat.grants[root.grant-index].label;
+                        color: Theme.fg;
+                        font-size: Theme.fs-sm;
+                        wrap: char-wrap;
+                    }
+                }
+                ThinScrollbar {
+                    visible: root.grants-open;
+                    x: parent.width - self.width - Theme.space-xs;
+                    y: grant-scroll.y;
+                    height: grant-scroll.height;
+                    viewport: grant-scroll.height;
+                    content: grant-scroll.content-height;
+                    offset: -grant-scroll.content-y;
+                    scrolled(to) => { grant-scroll.content-y = -to; }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.line; }
+
+            Rectangle {
+                min-height: 0px;
+                vertical-stretch: 1;
+
+                if CodexChat.pane != 0: TurnLog {
+                    width: parent.width;
+                    height: parent.height;
+                }
+                transcript := Flickable {
+                    visible: CodexChat.pane == 0;
+                    width: parent.width;
+                    height: parent.height;
+                    content-width: self.width;
+                    content-height: max(self.height, thread.preferred-height);
+                    interactive: thread.preferred-height > self.height;
+
+                    thread := VerticalLayout {
+                        y: 0px;
+                        width: parent.width;
+                        height: self.preferred-height;
+                        padding: Theme.space;
+                        spacing: 0px;
+
+                        for message in CodexChat.messages: entry := VerticalLayout {
+                            property <bool> process: message.kind == "act" || message.kind == "thought" || message.kind == "plan";
+                            property <bool> unfolded: message.group-id == "" || message.group-id == CodexChat.opened-group;
+                            spacing: Theme.space-sm;
+                            padding-bottom: entry.visible ? Theme.space-sm : 0px;
+                            visible: !entry.process || (CodexChat.show-process && (entry.unfolded || message.group-label != ""));
+                            if entry.process && CodexChat.show-process && message.group-label != "": FocusButton {
+                                label: message.group-label;
+                                glyph: entry.unfolded ? Glyph.chevron-down : Glyph.chevron-right;
+                                clicked => { CodexChat.opened-group = entry.unfolded ? "" : message.group-id; }
+                            }
+                            if entry.process && entry.unfolded && CodexChat.show-process: ProcessCard { message: message; }
+                            if !entry.process: ChatMessage { message: message; }
+                        }
+                    }
+                }
+
+                if CodexChat.pane == 0 && CodexChat.messages.length == 0 && root.ready: VerticalLayout {
+                    alignment: center;
+                    padding: Theme.pad;
+                    spacing: Theme.space;
+                    HorizontalLayout {
+                        alignment: center;
+                        Icon { glyph: Glyph.chat; size: 22px; tint: Theme.fg-muted; }
+                    }
+                    Text {
+                        text: I18n.t("codexChat.readyHint");
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-input;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+
+                if CodexChat.pane == 0: ThinScrollbar {
+                    x: parent.width - self.width - 1px;
+                    height: parent.height;
+                    viewport: transcript.height;
+                    content: transcript.content-height;
+                    offset: -transcript.content-y;
+                    scrolled(to) => { transcript.content-y = -to; }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.line; }
+
+            VerticalLayout {
+                padding: root.short-panel ? 4px : Theme.space;
+                padding-bottom: 0px;
+                spacing: root.short-panel ? 4px : Theme.space-sm;
+
+                if root.notice != "" && (root.ready || !root.short-panel): Text {
+                    text: root.notice;
+                    color: root.failed ? Theme.danger : Theme.fg-muted;
+                    font-size: Theme.fs;
+                    wrap: word-wrap;
+                }
+
+                if !root.ready && !root.short-panel: Text {
+                    text: I18n.t("codexChat.localHint");
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    height: root.ready ? 0px : root.short-panel ? 28px : 34px;
+                    spacing: 4px;
+                    if !root.ready && root.short-panel: Text {
+                        text: root.notice != "" ? root.notice : I18n.t("codexChat.localHint");
+                        color: root.failed ? Theme.danger : Theme.fg-muted;
+                        font-size: Theme.fs-sm;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        overflow: elide;
+                    }
+                    connect-button := FocusButton {
+                        visible: !root.ready;
+                        min-height: root.ready ? 0px : root.short-panel ? 28px : 34px;
+                        max-height: self.min-height;
+                        label: root.connecting ? I18n.t("codexChat.connecting")
+                            : root.failed ? I18n.t("codexChat.retry") : I18n.t("codexChat.connect");
+                        enabled: !root.ready && !root.connecting;
+                        primary: true;
+                        block: !root.short-panel;
+                        large: !root.short-panel;
+                        clicked => {
+                            close-button.take-focus();
+                            CodexChat.connect();
+                        }
+                    }
+                }
+
+                // Approval card: the runtime asks, the person answers.
+                Rectangle {
+                    visible: root.approval-id != "";
+                    height: self.visible ? min(190px, max(122px, root.height * 0.31))
+                        + (root.can-remember ? 34px : 0px) : 0px;
+                    min-width: 0px;
+                    clip: true;
+                    border-radius: Theme.r;
+                    border-width: 1px;
+                    border-color: Theme.accent;
+                    background: Theme.raised;
+
+                    VerticalLayout {
+                        padding: Theme.space-sm;
+                        spacing: Theme.space-xs;
+                        Text {
+                            text: I18n.t("codexChat.approvalTitle");
+                            color: Theme.fg;
+                            font-weight: Theme.weight-title;
+                            font-size: Theme.fs;
+                        }
+                        Rectangle {
+                            vertical-stretch: 1;
+                            min-height: 0px;
+                            clip: true;
+                            request-scroll := Flickable {
+                                width: parent.width - 10px;
+                                height: parent.height;
+                                content-width: self.width;
+                                content-height: max(self.height, request-text.preferred-height);
+                                interactive: self.content-height > self.height;
+                                request-text := Text {
+                                    y: 0px;
+                                    width: parent.width;
+                                    height: self.preferred-height;
+                                    text: CodexChat.approval-label + (root.can-remember
+                                        ? "\n\n" + CodexChat.approval-scope + "\n本任务到本轮结束。本项目到关闭项目或断开连接。" : "");
+                                    color: Theme.fg;
+                                    font-size: Theme.fs-sm;
+                                    wrap: char-wrap;
+                                }
+                            }
+                            ThinScrollbar {
+                                x: parent.width - self.width;
+                                height: parent.height;
+                                viewport: request-scroll.height;
+                                content: request-scroll.content-height;
+                                offset: -request-scroll.content-y;
+                                scrolled(to) => { request-scroll.content-y = -to; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.space-sm;
+                            allow-button := FocusButton {
+                                block: true;
+                                enabled: root.awaiting-answer;
+                                label: I18n.lang == "zh-Hans" ? "仅本次允许"
+                                    : I18n.lang == "zh-TW" ? "僅本次允許" : "Allow once";
+                                primary: true;
+                                clicked => { root.answer-request(1); }
+                            }
+                            deny-button := FocusButton {
+                                block: true;
+                                enabled: root.awaiting-answer;
+                                label: I18n.t("codexChat.deny");
+                                ghost: true;
+                                clicked => { root.answer-request(0); }
+                            }
+                        }
+                        Rectangle {
+                            visible: root.can-remember;
+                            height: self.visible ? 28px : 0px;
+                            clip: true;
+                            HorizontalLayout {
+                                spacing: Theme.space-sm;
+                                task-button := FocusButton {
+                                    block: true;
+                                    enabled: root.awaiting-answer && root.can-remember;
+                                    label: I18n.lang == "zh-Hans" ? "本任务允许"
+                                        : I18n.lang == "zh-TW" ? "本任務允許" : "This turn";
+                                    clicked => { root.answer-request(2); }
+                                }
+                                project-button := FocusButton {
+                                    block: true;
+                                    enabled: root.awaiting-answer && root.can-remember;
+                                    label: I18n.lang == "zh-Hans" ? "本项目允许"
+                                        : I18n.lang == "zh-TW" ? "本專案允許" : "This project";
+                                    clicked => { root.answer-request(3); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Session details stay folded away until asked for.
+                if root.ready && root.advanced: VerticalLayout {
+                    spacing: Theme.space-xs;
+                    Text {
+                        text: CodexChat.thread-id == "" ? I18n.t("codexChat.noThread")
+                            : I18n.t1("codexChat.thread", CodexChat.thread-id);
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-sm;
+                        overflow: elide;
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.space-sm;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 30px;
+                            border-radius: Theme.r-sm;
+                            border-width: 1px;
+                            border-color: Theme.line;
+                            background: Theme.well;
+                            TextInput {
+                                x: Theme.space-sm;
+                                width: parent.width - 2 * Theme.space-sm;
+                                height: parent.height;
+                                text <=> root.resume-id;
+                                font-size: Theme.fs-sm;
+                                color: Theme.fg;
+                                single-line: true;
+                                accessible-label: I18n.t("codexChat.resumeHint");
+                            }
+                        }
+                        Button {
+                            label: I18n.t("codexChat.resume");
+                            enabled: root.resume-id != "" && root.idle;
+                            clicked => { CodexChat.resume(root.resume-id); }
+                        }
+                    }
+                }
+
+                // Bound the list so long references never displace the editor.
+                if CodexChat.references.length > 0: refs := Flickable {
+                    height: min(64px, 32px * CodexChat.references.length);
+                    content-width: self.width;
+                    content-height: 32px * CodexChat.references.length;
+                    VerticalLayout {
+                        width: refs.width;
+                        for ref[i] in CodexChat.references: Rectangle {
+                            height: 32px;
+                            border-radius: Theme.r-sm;
+                            background: Theme.accent-soft;
+                            HorizontalLayout {
+                                padding-left: Theme.space-sm;
+                                padding-right: Theme.space-xs;
+                                spacing: Theme.space-sm;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Icon { glyph: Glyph.link; size: 12px; tint: Theme.accent; }
+                                }
+                                Text {
+                                    text: ref.label + (ref.detail == "" ? "" : " · " + ref.detail);
+                                    color: Theme.fg;
+                                    font-size: Theme.fs;
+                                    min-width: 0px;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    FocusButton {
+                                        label: I18n.t("codexChat.removeRef");
+                                        glyph: Glyph.close;
+                                        square: true;
+                                        ghost: true;
+                                        clicked => { CodexChat.reference-remove(i); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if CodexChat.attachments.length > 0: attached := Flickable {
+                    height: min(64px, 32px * CodexChat.attachments.length);
+                    content-width: self.width;
+                    content-height: 32px * CodexChat.attachments.length;
+                    VerticalLayout {
+                        width: attached.width;
+                        for file[i] in CodexChat.attachments: Rectangle {
+                            height: 32px;
+                            border-radius: Theme.r-sm;
+                            background: Theme.accent-soft;
+                            HorizontalLayout {
+                                padding-left: Theme.space-sm;
+                                padding-right: Theme.space-xs;
+                                spacing: Theme.space-sm;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Icon { glyph: Glyph.link; size: 12px; tint: Theme.accent; }
+                                }
+                                Text {
+                                    text: file.label;
+                                    color: Theme.fg;
+                                    font-size: Theme.fs;
+                                    min-width: 0px;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    FocusButton {
+                                        label: I18n.t("codexChat.removeRef");
+                                        glyph: Glyph.close;
+                                        square: true;
+                                        ghost: true;
+                                        enabled: !root.switching;
+                                        clicked => { CodexChat.attachment-remove(i); composer.focus(); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Keep the attachment control and send arrow in the same row.
+                composer-row := Rectangle {
+                    height: 52px;
+                    clip: true;
+                    border-radius: Theme.r;
+                    border-width: 1px;
+                    border-color: composer.has-focus ? Theme.accent : Theme.line;
+                    background: Theme.well;
+
+                    HorizontalLayout {
+                        padding-left: Theme.space-sm;
+                        padding-right: Theme.space-sm;
+                        spacing: Theme.space-sm;
+                        alignment: stretch;
+
+                        VerticalLayout {
+                            alignment: center;
+                            attach-button := FocusButton {
+                                label: I18n.t("codexChat.attachFiles");
+                                glyph: Glyph.plus;
+                                square: true;
+                                ghost: true;
+                                enabled: root.idle;
+                                clicked => { attach-choices.show(); }
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            min-width: 64px;
+                            clip: true;
+                            // Clicking the empty part of the field focuses the
+                            // editor, so the whole row is a target, not the
+                            // 14px text baseline.
+                            TouchArea {
+                                width: parent.width;
+                                height: parent.height;
+                                clicked => { composer.focus(); }
+                            }
+                            if CodexChat.draft == "": Text {
+                                x: 0px;
+                                y: (parent.height - self.preferred-height) / 2;
+                                // Without an explicit width `elide` has nothing
+                                // to elide against and the text is clipped raw.
+                                width: parent.width;
+                                text: I18n.t("codexChat.placeholder");
+                                color: Theme.fg-muted;
+                                font-size: Theme.fs-input;
+                                overflow: elide;
+                            }
+                            ContextMenuArea {
+                                width: parent.width;
+                                height: parent.height;
+                                Menu {
+                                    MenuItem {
+                                        title: I18n.t("codexChat.cutText");
+                                        enabled: CodexChat.draft != "";
+                                        activated => { composer.cut(); }
+                                    }
+                                    MenuItem {
+                                        title: I18n.t("common.copy");
+                                        enabled: CodexChat.draft != "";
+                                        activated => { composer.copy(); }
+                                    }
+                                    MenuItem {
+                                        title: I18n.t("studio.paste");
+                                        activated => {
+                                            if (!CodexChat.attach-pasted-files()) { composer.paste(); }
+                                            composer.focus();
+                                        }
+                                    }
+                                    MenuItem {
+                                        title: I18n.t("shortcuts.selectAll");
+                                        enabled: CodexChat.draft != "";
+                                        activated => { composer.focus(); composer.select-all(); }
+                                    }
+                                    MenuItem {
+                                        title: I18n.t("studio.undo");
+                                        activated => { composer.focus(); composer.undo(); }
+                                    }
+                                }
+                                editor-scroll := Flickable {
+                                    x: 0px;
+                                    y: 6px;
+                                    width: parent.width;
+                                    height: parent.height - 12px;
+                                    content-width: self.width;
+                                    content-height: max(self.height, composer.preferred-height);
+                                    composer := TextInput {
+                                        width: parent.width;
+                                        height: max(editor-scroll.height, self.preferred-height);
+                                        vertical-alignment: center;
+                                        text <=> CodexChat.draft;
+                                        read-only: root.switching;
+                                        accessible-label: I18n.t("codexChat.placeholder");
+                                        font-size: Theme.fs-input;
+                                        color: Theme.fg;
+                                        single-line: false;
+                                        wrap: char-wrap;
+                                        selection-background-color: Theme.accent;
+                                        selection-foreground-color: Theme.on-accent;
+                                        cursor-position-changed(at) => {
+                                            if (at.y + editor-scroll.content-y < 0px) {
+                                                editor-scroll.content-y = -at.y;
+                                            } else if (at.y + editor-scroll.content-y + 20px > editor-scroll.height) {
+                                                editor-scroll.content-y = max(editor-scroll.height
+                                                    - editor-scroll.content-height, editor-scroll.height - at.y - 20px);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            turn-button := FocusButton {
+                                label: CodexChat.running ? I18n.t("codexChat.stop") : I18n.t("codexChat.send");
+                                glyph: CodexChat.running ? Glyph.stop : Glyph.arrow-up-right;
+                                square: true;
+                                primary: !CodexChat.running;
+                                enabled: root.ready && (CodexChat.running || root.can-send);
+                                clicked => {
+                                    if (CodexChat.running) { CodexChat.stop(); }
+                                    else { root.submit(); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Both the label and chevron open the same menu.
+                HorizontalLayout {
+                    spacing: 0px;
+                    model-button := FocusButton {
+                        label: root.compact-model-label;
+                        glyph: Glyph.sparkle;
+                        ghost: true;
+                        block: true;
+                        min-height: root.short-panel ? 28px : 40px;
+                        max-height: self.min-height;
+                        enabled: root.idle;
+                        clicked => { choices.show(); }
+                    }
+                    FocusButton {
+                        label: root.compact-model-label;
+                        glyph: Glyph.chevron-up;
+                        square: true;
+                        ghost: true;
+                        min-height: root.short-panel ? 28px : 40px;
+                        max-height: self.min-height;
+                        enabled: root.idle;
+                        clicked => { choices.show(); }
+                    }
+                }
+            }
+            attach-choices := PopupWindow {
+                x: Theme.space;
+                y: max(0px, composer-row.absolute-position.y - root.absolute-position.y - self.height - 6px);
+                width: Math.min(root.width - 2 * Theme.space, 264px);
+                height: attach-menu.preferred-height;
+                close-policy: close-on-click-outside;
+
+                Rectangle {
+                    background: Theme.bg-overlay;
+                    border-radius: Theme.radius-popup;
+                    border-color: Theme.line-strong;
+                    border-width: 1px;
+                    clip: true;
+
+                    attach-menu := VerticalLayout {
+                        padding: 6px;
+                        spacing: 2px;
+
+                        Button {
+                            label: I18n.t("codexChat.attachFiles");
+                            glyph: Glyph.plus;
+                            ghost: true;
+                            block: true;
+                            enabled: root.idle;
+                            clicked => {
+                                attach-choices.close();
+                                CodexChat.attach-files();
+                            }
+                        }
+                        Text {
+                            text: "Ctrl+U";
+                            color: Theme.fg-muted;
+                            font-size: Theme.fs-sm;
+                            horizontal-alignment: right;
+                        }
+                        Button {
+                            label: I18n.t("codexChat.attachFolder");
+                            glyph: Glyph.folder;
+                            ghost: true;
+                            block: true;
+                            enabled: root.idle;
+                            clicked => {
+                                attach-choices.close();
+                                CodexChat.attach-folder();
+                            }
+                        }
+                        Button {
+                            label: I18n.t("codexChat.skills");
+                            glyph: Glyph.book;
+                            ghost: true;
+                            block: true;
+                            clicked => {
+                                attach-choices.close();
+                                slash-choices.show();
+                            }
+                        }
+                        Button {
+                            label: I18n.t("codexChat.reference");
+                            glyph: Glyph.link;
+                            ghost: true;
+                            block: true;
+                            clicked => {
+                                attach-choices.close();
+                                ref-choices.show();
+                            }
+                        }
+                    }
+                }
+            }
+
+            slash-choices := PopupWindow {
+                x: Theme.space;
+                y: max(0px, composer-row.absolute-position.y - root.absolute-position.y - self.height - 6px);
+                width: Math.min(root.width - 2 * Theme.space, 300px);
+                height: Math.min(280px, slash-menu.preferred-height);
+                close-policy: close-on-click-outside;
+                Rectangle {
+                    background: Theme.bg-overlay;
+                    border-radius: Theme.radius-popup;
+                    border-color: Theme.line-strong;
+                    border-width: 1px;
+                    clip: true;
+                    slash-menu := VerticalLayout {
+                        padding: 6px;
+                        spacing: 2px;
+                        Text {
+                            text: I18n.t("codexChat.skills");
+                            color: Theme.fg-muted;
+                            font-size: Theme.fs-sm;
+                            font-weight: Theme.weight-title;
+                        }
+                        for cmd in CodexChat.commands: Button {
+                            label: "/" + cmd;
+                            glyph: Glyph.book;
+                            ghost: true;
+                            block: true;
+                            clicked => {
+                                slash-choices.close();
+                                CodexChat.draft = CodexChat.draft + "/" + cmd + " ";
+                                composer.focus();
+                            }
+                        }
+                        if CodexChat.commands.length == 0: Text {
+                            text: I18n.t("codexChat.noCommands");
+                            color: Theme.fg-muted;
+                            font-size: Theme.fs-sm;
+                        }
+                    }
+                }
+            }
+
+            ref-choices := PopupWindow {
+                x: Theme.space;
+                y: max(0px, composer-row.absolute-position.y - root.absolute-position.y - self.height - 6px);
+                width: Math.min(root.width - 2 * Theme.space, 320px);
+                height: Math.min(360px, ref-menu.preferred-height);
+                close-policy: close-on-click-outside;
+                Rectangle {
+                    background: Theme.bg-overlay;
+                    border-radius: Theme.radius-popup;
+                    border-color: Theme.line-strong;
+                    border-width: 1px;
+                    clip: true;
+                    ref-menu := VerticalLayout {
+                        padding: 6px;
+                        spacing: 2px;
+                        Text {
+                            text: I18n.t("codexChat.reference");
+                            color: Theme.fg-muted;
+                            font-size: Theme.fs-sm;
+                            font-weight: Theme.weight-title;
+                        }
+                        Button {
+                            label: I18n.t("codexChat.refCurrentTime") + " · " + root.time-label;
+                            glyph: Glyph.clock;
+                            ghost: true;
+                            block: true;
+                            clicked => {
+                                CodexChat.reference-add("time", I18n.t("codexChat.refCurrentTime"), root.time-label);
+                                ref-choices.close();
+                            }
+                        }
+                        Button {
+                            label: CodexChat.reference-project;
+                            glyph: Glyph.film;
+                            ghost: true;
+                            block: true;
+                            enabled: CodexChat.reference-project != "";
+                            clicked => {
+                                CodexChat.reference-add("clip", CodexChat.reference-project, "");
+                                ref-choices.close();
+                            }
+                        }
+                        Text {
+                            text: "点选画面位置 · 仅引用坐标";
+                            color: Theme.fg-muted;
+                            font-size: Theme.fs-sm;
+                        }
+                        FramePoint {
+                            picked(value) => {
+                                CodexChat.reference-add("position", root.time-label, value);
+                                ref-choices.close();
+                            }
+                        }
+                        Button {
+                            label: I18n.t("codexChat.attachFiles");
+                            glyph: Glyph.plus;
+                            ghost: true;
+                            block: true;
+                            clicked => {
+                                ref-choices.close();
+                                CodexChat.attach-files();
+                            }
+                        }
+                    }
+                }
+            }
+
+            choices := PopupWindow {
+                x: Theme.space;
+                y: max(0px, model-button.absolute-position.y - root.absolute-position.y - self.height - 6px);
+                width: Math.min(root.width - 2 * Theme.space, 300px);
+                height: min(420px, picker-list.preferred-height, max(0px, model-button.absolute-position.y - root.absolute-position.y - 6px));
+                close-policy: close-on-click-outside;
+
+                Rectangle {
+                    background: Theme.bg-overlay;
+                    border-radius: Theme.radius-popup;
+                    border-color: Theme.line-strong;
+                    border-width: 1px;
+                    clip: true;
+
+                    picker-view := Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        content-width: self.width;
+                        content-height: picker-list.preferred-height;
+                        interactive: picker-list.preferred-height > self.height;
+
+                        picker-list := VerticalLayout {
+                            width: picker-view.width;
+                            padding: 10px;
+                            spacing: 4px;
+
+                            Text {
+                                text: I18n.t("openFilm.agent");
+                                color: Theme.fg-muted;
+                                font-size: Theme.fs-sm;
+                                font-weight: Theme.weight-title;
+                            }
+                            Button {
+                                label: I18n.t("codexChat.advanced");
+                                glyph: root.advanced ? Glyph.chevron-up : Glyph.chevron-down;
+                                ghost: true;
+                                block: true;
+                                clicked => {
+                                    choices.close();
+                                    root.advanced = !root.advanced;
+                                }
+                            }
+                            Button {
+                                label: "Codex";
+                                glyph: Glyph.check;
+                                ghost: true;
+                                block: true;
+                                clicked => { choices.close(); }
+                            }
+                            Button {
+                                label: "Claude Code · " + (I18n.lang == "zh-Hans" ? "当前对话不支持"
+                                    : I18n.lang == "zh-Hant" ? "目前對話不支援" : "Unavailable in this chat");
+                                glyph: Glyph.none;
+                                ghost: true;
+                                block: true;
+                                enabled: false;
+                            }
+                            Button {
+                                label: I18n.t("settings.agents");
+                                glyph: Glyph.none;
+                                ghost: true;
+                                block: true;
+                                clicked => {
+                                    choices.close();
+                                    root.agent-settings();
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.line; }
+                            Text {
+                                text: I18n.t("codexChat.model");
+                                color: Theme.fg-muted;
+                                font-size: Theme.fs-sm;
+                                font-weight: Theme.weight-title;
+                            }
+                            for m in CodexChat.models: Button {
+                                label: m.label;
+                                glyph: m.id == CodexChat.model-id ? Glyph.check : Glyph.none;
+                                ghost: true;
+                                block: true;
+                                clicked => {
+                                    CodexChat.model-set(m.id, CodexChat.effort);
+                                    choices.close();
+                                }
+                            }
+                            if CodexChat.models.length == 0: Text {
+                                text: I18n.t("codexChat.modelDefault");
+                                color: Theme.fg-muted;
+                                font-size: Theme.fs-sm;
+                            }
+
+                            Rectangle { height: 1px; background: Theme.line; }
+                            Text {
+                                text: I18n.t("codexChat.reasoning");
+                                color: Theme.fg-muted;
+                                font-size: Theme.fs-sm;
+                                font-weight: Theme.weight-title;
+                            }
+                            for e in CodexChat.efforts: Button {
+                                label: OpenFilm.effort-label(e);
+                                glyph: e == CodexChat.effort ? Glyph.check : Glyph.none;
+                                ghost: true;
+                                block: true;
+                                clicked => {
+                                    CodexChat.model-set(CodexChat.model-id, e);
+                                    choices.close();
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.line; }
+                            Text {
+                                text: I18n.t("codexChat.speed");
+                                color: Theme.fg-muted;
+                                font-size: Theme.fs-sm;
+                                font-weight: Theme.weight-title;
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Button {
+                                    label: I18n.t("codexChat.speedOff");
+                                    glyph: !CodexChat.fast ? Glyph.check : Glyph.none;
+                                    ghost: true;
+                                    horizontal-stretch: 1;
+                                    clicked => { CodexChat.speed-set(false); }
+                                }
+                                Button {
+                                    label: I18n.t("codexChat.speedOn");
+                                    glyph: CodexChat.fast ? Glyph.check : Glyph.none;
+                                    ghost: true;
+                                    horizontal-stretch: 1;
+                                    clicked => { CodexChat.speed-set(true); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

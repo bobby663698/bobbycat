@@ -1,0 +1,18 @@
+[package]
+name = "concat-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Time, arenas, frames and the timeline model shared by every other Concat crate."
+
+# Keep the default core std-only. The document layer opts into serialization.
+[dependencies]
+concat-eval.workspace = true
+serde = { version = "1", features = ["derive"], optional = true }
+
+[features]
+serde = ["dep:serde"]
+
+[lints]
+workspace = true

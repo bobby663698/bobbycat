@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 BobbyCat contributors
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Field, FocusButton, Modal } from "../primitives/modal.slint";
+import { Select } from "../primitives/select.slint";
+
+export struct ClapParamData { name: string, value: string, range: string }
+export struct ClapAudioData {
+    open: bool,
+    busy: bool,
+    configurable: bool,
+    has-render: bool,
+    has-saved: bool,
+    bypassed: bool,
+    can-apply: bool,
+    failed: bool,
+    title: string,
+    plugin-name: string,
+    status: string,
+    selected: int,
+    plugins: [string],
+    params: [ClapParamData],
+}
+
+export component ClapAudioDialog inherits Modal {
+    in property <ClapAudioData> data;
+    callback choose();
+    callback select(index: int);
+    callback parameter(index: int, value: string);
+    callback run(original: bool, adopt: bool);
+    callback bypass(bypassed: bool);
+    callback stop();
+    callback dismiss();
+
+    open: root.data.open;
+    title: I18n.t("clapAudio.title");
+    note: root.data.title;
+    surface-width: 590px;
+    closed => { root.dismiss(); }
+    changed open => { if (root.open) { chooser.take-focus(); } }
+
+    FocusScope {
+        min-height: body.min-height;
+        preferred-height: body.preferred-height;
+        capture-key-pressed(event) => {
+            if (event.text == Key.Escape || event.text == Key.Back) {
+                root.dismiss();
+                return accept;
+            }
+            return reject;
+        }
+
+        body := VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            Text {
+                text: I18n.t("clapAudio.trust");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                chooser := FocusButton {
+                    label: I18n.t("clapAudio.choose");
+                    enabled: !root.data.busy;
+                    clicked => { root.choose(); }
+                }
+                if root.data.plugins.length > 1: Select {
+                    options: root.data.plugins;
+                    current: root.data.selected;
+                    enabled: !root.data.busy;
+                    changed(index) => { root.select(index); }
+                }
+                if root.data.plugins.length <= 1: Text {
+                    horizontal-stretch: 1;
+                    text: root.data.plugin-name;
+                    color: Theme.fg;
+                    font-size: Theme.fs;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            if root.data.params.length > 0: Flickable {
+                height: min(190px, parameters.preferred-height);
+                content-height: parameters.preferred-height;
+
+                parameters := VerticalLayout {
+                    spacing: 4px;
+                    for param[index] in root.data.params: HorizontalLayout {
+                        property <string> draft: param.value;
+                        spacing: 8px;
+                        min-height: 32px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: param.range == "" ? param.name : param.name + " · " + param.range;
+                            color: Theme.fg;
+                            font-size: Theme.fs-sm;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        if root.data.configurable && !root.data.busy: Field {
+                            width: 95px;
+                            field-label: param.name;
+                            value: draft;
+                            technical: true;
+                            edited(value) => { draft = value; }
+                        }
+                        if !root.data.configurable || root.data.busy: Text {
+                            text: param.value;
+                            color: Theme.fg-muted;
+                            font-size: Theme.fs-sm;
+                            vertical-alignment: center;
+                        }
+                        if root.data.configurable && !root.data.busy: FocusButton {
+                            label: I18n.t("clapAudio.setParam");
+                            enabled: draft != param.value;
+                            clicked => { root.parameter(index, draft); }
+                        }
+                    }
+                }
+            }
+            if root.data.has-saved || root.data.status != "" || root.data.busy: Text {
+                text: root.data.busy ? I18n.t("clapAudio.working") : root.data.status != ""
+                    ? root.data.status : root.data.bypassed ? I18n.t("clapAudio.bypassed")
+                    : I18n.t("clapAudio.applied");
+                wrap: word-wrap;
+                color: root.data.failed ? Theme.danger : Theme.fg-muted;
+                font-size: Theme.fs-sm;
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                FocusButton {
+                    label: I18n.t("clapAudio.original");
+                    enabled: !root.data.busy;
+                    clicked => { root.run(true, false); }
+                }
+                FocusButton {
+                    label: I18n.t("clapAudio.processed");
+                    enabled: !root.data.busy && (root.data.can-apply || root.data.has-render);
+                    clicked => { root.run(false, false); }
+                }
+                FocusButton {
+                    label: I18n.t("clapAudio.stop");
+                    clicked => { root.stop(); }
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                if root.data.has-saved: FocusButton {
+                    label: I18n.t(root.data.bypassed ? "clapAudio.resume" : "clapAudio.bypass");
+                    enabled: !root.data.busy && (root.data.has-render || !root.data.bypassed);
+                    clicked => { root.bypass(!root.data.bypassed); }
+                }
+                FocusButton {
+                    label: I18n.t("storage.close");
+                    clicked => { root.dismiss(); }
+                }
+                FocusButton {
+                    label: I18n.t("clapAudio.apply");
+                    primary: true;
+                    enabled: !root.data.busy && root.data.can-apply;
+                    clicked => { root.run(false, true); }
+                }
+            }
+        }
+    }
+}

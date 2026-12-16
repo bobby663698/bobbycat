@@ -1,0 +1,611 @@
+Inno Setup 6 Command-Line Compiler
+Copyright (C) 1997-2026 Jordan Russell. All rights reserved.
+Portions Copyright (C) 2000-2026 Martijn Laan. All rights reserved.
+Portions Copyright (C) 2001-2004 Alex Yackimoff. All rights reserved.
+https://www.innosetup.com
+
+Compiler engine version: Inno Setup 6.7.3
+Non-commercial use only
+
+Preprocessing
+   Reading file: E:\bobbycat\tools\inno-final\ISPPBuiltins.iss
+Parsing [Setup] section, line 35
+Parsing [Setup] section, line 36
+Parsing [Setup] section, line 37
+Parsing [Setup] section, line 38
+Parsing [Setup] section, line 39
+Parsing [Setup] section, line 40
+Parsing [Setup] section, line 41
+Parsing [Setup] section, line 42
+Parsing [Setup] section, line 43
+Parsing [Setup] section, line 44
+Parsing [Setup] section, line 45
+Parsing [Setup] section, line 46
+Parsing [Setup] section, line 47
+Parsing [Setup] section, line 48
+Parsing [Setup] section, line 49
+Parsing [Setup] section, line 50
+Parsing [Setup] section, line 51
+Parsing [Setup] section, line 52
+Parsing [Setup] section, line 53
+Parsing [Setup] section, line 54
+Parsing [Setup] section, line 55
+Parsing [Setup] section, line 56
+Parsing [Setup] section, line 59
+Parsing [Setup] section, line 60
+Parsing [Setup] section, line 63
+Reading file (LicenseFile)
+Reading file (WizardImageFile)
+Reading file (WizardSmallImageFile)
+Preparing Setup program executable
+   Verification successful
+   Updating icons (Setup.e32)
+   Updating version info (Setup.e32)
+Determining language code pages
+Parsing [Languages] section, line 77
+   Reading file: E:\bobbycat\tools\inno-final\Default.isl
+Parsing [Languages] section, line 78
+   Reading file: E:\bobbycat\tools\inno-final\Languages\German.isl
+Parsing [Languages] section, line 79
+   Reading file: E:\bobbycat\tools\inno-final\Languages\Spanish.isl
+Parsing [Languages] section, line 80
+   Reading file: E:\bobbycat\tools\inno-final\Languages\French.isl
+Parsing [Languages] section, line 81
+   Reading file: E:\bobbycat\tools\inno-final\Languages\Italian.isl
+Parsing [Languages] section, line 82
+   Reading file: E:\bobbycat\tools\inno-final\Languages\Japanese.isl
+Parsing [Languages] section, line 83
+   Reading file: E:\bobbycat\tools\inno-final\Languages\BrazilianPortuguese.isl
+Parsing [Languages] section, line 84
+   Reading file: E:\bobbycat\tools\inno-final\Languages\Russian.isl
+Parsing [Languages] section, line 85
+   Reading file: E:\bobbycat\tools\inno-final\Languages\Turkish.isl
+Parsing [Languages] section, line 86
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\ChineseSimplified.isl
+Parsing [Languages] section, line 87
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\ChineseTraditional.isl
+Parsing [Languages] section, line 88
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Korean.isl
+Parsing [Languages] section, line 89
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Croatian.isl
+Parsing [Languages] section, line 90
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Farsi.isl
+Parsing [Languages] section, line 91
+   Reading file: E:\bobbycat\tools\inno-final\Languages\Dutch.isl
+Parsing [Languages] section, line 92
+   Reading file: E:\bobbycat\tools\inno-final\Languages\Hebrew.isl
+Parsing [Languages] section, line 93
+   Reading file: E:\bobbycat\tools\inno-final\Languages\Polish.isl
+Parsing [Languages] section, line 94
+   Reading file: E:\bobbycat\tools\inno-final\Languages\Ukrainian.isl
+Parsing [Languages] section, line 95
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Arabic.isl
+Parsing [Languages] section, line 96
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Thai.isl
+Parsing [Languages] section, line 97
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Bengali.islu
+Parsing [Languages] section, line 98
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Hindi.islu
+Parsing [Languages] section, line 99
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Indonesian.isl
+Parsing [Languages] section, line 100
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Urdu.isl
+Parsing [Languages] section, line 101
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Vietnamese.isl
+   Messages in script file
+Reading default messages from Default.isl
+Parsing [Languages] section, line 77
+   Reading file: E:\bobbycat\tools\inno-final\Default.isl
+Parsing [Languages] section, line 78
+   Reading file: E:\bobbycat\tools\inno-final\Languages\German.isl
+Parsing [Languages] section, line 79
+   Reading file: E:\bobbycat\tools\inno-final\Languages\Spanish.isl
+Parsing [Languages] section, line 80
+   Reading file: E:\bobbycat\tools\inno-final\Languages\French.isl
+Parsing [Languages] section, line 81
+   Reading file: E:\bobbycat\tools\inno-final\Languages\Italian.isl
+Parsing [Languages] section, line 82
+   Reading file: E:\bobbycat\tools\inno-final\Languages\Japanese.isl
+Parsing [Languages] section, line 83
+   Reading file: E:\bobbycat\tools\inno-final\Languages\BrazilianPortuguese.isl
+Parsing [Languages] section, line 84
+   Reading file: E:\bobbycat\tools\inno-final\Languages\Russian.isl
+Parsing [Languages] section, line 85
+   Reading file: E:\bobbycat\tools\inno-final\Languages\Turkish.isl
+Parsing [Languages] section, line 86
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\ChineseSimplified.isl
+Parsing [Languages] section, line 87
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\ChineseTraditional.isl
+Parsing [Languages] section, line 88
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Korean.isl
+Parsing [Languages] section, line 89
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Croatian.isl
+Parsing [Languages] section, line 90
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Farsi.isl
+Parsing [Languages] section, line 91
+   Reading file: E:\bobbycat\tools\inno-final\Languages\Dutch.isl
+Parsing [Languages] section, line 92
+   Reading file: E:\bobbycat\tools\inno-final\Languages\Hebrew.isl
+Parsing [Languages] section, line 93
+   Reading file: E:\bobbycat\tools\inno-final\Languages\Polish.isl
+Parsing [Languages] section, line 94
+   Reading file: E:\bobbycat\tools\inno-final\Languages\Ukrainian.isl
+Parsing [Languages] section, line 95
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Arabic.isl
+Parsing [Languages] section, line 96
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Thai.isl
+Parsing [Languages] section, line 97
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Bengali.islu
+Parsing [Languages] section, line 98
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Hindi.islu
+Parsing [Languages] section, line 99
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Indonesian.isl
+Parsing [Languages] section, line 100
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Urdu.isl
+Parsing [Languages] section, line 101
+   Reading file: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Vietnamese.isl
+Parsing [LangOptions], [Messages], and [CustomMessages] sections
+   Messages in script file
+Reading [Code] section
+Parsing [Tasks] section, line 104
+Parsing [Icons] section, line 111
+Parsing [Icons] section, line 114
+Parsing [Icons] section, line 115
+Parsing [Run] section, line 118
+Parsing [Files] section, line 107
+Parsing [Files] section, line 108
+Creating setup files
+   Verification successful
+   Updating icons (Setup.exe)
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\avcodec-62.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\avdevice-62.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\avfilter-11.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\avformat-62.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\avutil-60.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\bobbycat.exe
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\concrt140.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\DirectML.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\ggml-base.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\ggml-cpu-alderlake.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\ggml-cpu-cannonlake.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\ggml-cpu-cascadelake.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\ggml-cpu-haswell.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\ggml-cpu-icelake.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\ggml-cpu-sandybridge.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\ggml-cpu-skylakex.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\ggml-cpu-sse42.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\ggml-cpu-x64.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\ggml.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\LICENSE
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\msvcp140.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\msvcp140_1.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\msvcp140_2.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\msvcp140_atomic_wait.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\msvcp140_codecvt_ids.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\onnxruntime.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\onnxruntime_providers_shared.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\swresample-6.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\swscale-9.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\THIRD_PARTY_NOTICES.md
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\vccorlib140.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\vcruntime140.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\vcruntime140_1.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\vcruntime140_threads.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\whisper.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\frei0r\brightness.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\frei0r\contrast0r.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\frei0r\invert0r.dll
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\GL-Transitions.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\FFmpeg\DLL-SHA256.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\FFmpeg\FFmpeg-LGPL-3.0.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\FFmpeg\ffmpeg-version.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\FFmpeg\GPL-3.0.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-AbrilFatface.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-Anton.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-ArchivoBlack.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-AtomicAge.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-Bangers.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-BebasNeue.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-BlackOpsOne.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-BungeeHairline.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-CaveatBrush.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-DMSerifDisplay.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-EmilysCandy.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-Frijole.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-FusionPixel-ArkPixel.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-FusionPixel-Cubic11.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-FusionPixel-Galmuri.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-FusionPixel.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-GermaniaOne.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-GoogleSansCode.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-HammersmithOne.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-HankenGrotesk.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-Iansui.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-Inter.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-KosugiMaru.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-Lobster.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-LondrinaSolid.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-LongCang.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-LXGWWenKaiTC.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-MaShanZheng.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-Montserrat.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-MysteryQuest.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-NotoSansArabicUI.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-NotoSansBengali.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-NotoSansCJK.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-NotoSansDevanagari.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-NotoSansHebrew.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-NotoSansThai.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-Pacifico.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-PermanentMarker.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-PixelifySans.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-RubikScribble.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-SecularOne.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-ShadowsIntoLightTwo.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-SmileySans.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-SourceHanSerif.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-SpaceGrotesk.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-Staatliches.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-ZCOOLKuaiLe.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-ZCOOLQingKeHuangYou.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-ZCOOLXiaoWei.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\fonts\LICENSE-ZenTokyoZoo.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\Frei0r\CMakeLists.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\Frei0r\COPYING
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\Frei0r\Frei0r-v2.4.1-鎻掍欢婧愮爜.zip
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\鍏朵粬杩愯搴揬DirectML-LICENSE-CODE.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\鍏朵粬杩愯搴揬DirectML-LICENSE.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\鍏朵粬杩愯搴揬DirectML-ThirdPartyNotices.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\鍏朵粬杩愯搴揬key.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\鍏朵粬杩愯搴揬ONNX-candidate.tsv
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\鍏朵粬杩愯搴揬ONNXRuntime-LICENSE
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\鍏朵粬杩愯搴揬ONNXRuntime-ThirdPartyNotices.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\鍏朵粬杩愯搴揬Skia-LICENSE_SKIA
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\鍏朵粬杩愯搴揬tag.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\licenses\鍏朵粬杩愯搴揬whisper.cpp-LICENSE
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\labels.zh-Hans.tsv
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\LICENSE-Fluent-Emoji.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\LICENSE-Kitbitz.md
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\LICENSE-Tabler-Icons.txt
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\README.md
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\SOURCES.json
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\alert-circle.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\alert-triangle.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\arrow-down-right.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\arrow-down.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\arrow-left.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\arrow-loop-right.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\arrow-right.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\arrow-up-right.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\arrow-up.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\arrow-wave-right-up.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\arrows-move.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\check.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\circle-arrow-right.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\circle-check.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\circle-x.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\crosshair.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\flag.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\focus.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\hand-click.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\highlight.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\info-circle.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\map-pin.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\pointer.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\question-mark.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\star.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\annotations\x.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\illustrations\alien.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\illustrations\apple-tree.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\illustrations\apple.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\illustrations\birthday-cake.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\illustrations\burger.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\illustrations\cactus.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\illustrations\candy-cane.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\illustrations\cloud.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\illustrations\coffee-mug.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\illustrations\croissant.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\illustrations\cupcake.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\illustrations\fern.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\illustrations\flower.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\illustrations\lunar-crater.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\illustrations\mountain.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\illustrations\mushroom.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\illustrations\penguin.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\illustrations\sled.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\illustrations\snowy-pine.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\illustrations\space-crystal.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\angry-face.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\beaming-face-with-smiling-eyes.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\clapping-hands.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\confetti-ball.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\exploding-head.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\face-screaming-in-fear.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\face-with-open-mouth.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\face-with-peeking-eye.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\face-with-raised-eyebrow.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\face-with-tears-of-joy.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\fire.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\folded-hands.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\grinning-face.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\loudly-crying-face.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\party-popper.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\pleading-face.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\red-heart.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\rolling-on-the-floor-laughing.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\shushing-face.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\smiling-face-with-heart-eyes.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\smiling-face-with-hearts.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\smiling-face-with-sunglasses.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\sparkles.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\sparkling-heart.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\star-struck.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\thinking-face.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\thumbs-down.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\thumbs-up.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\waving-hand.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\batch1\reactions\winking-face.png
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\brain-1F9E0.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\camera-flash-1F4F8.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\check-mark-2705.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\clapper-board-1F3AC.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\clock-1F552.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\collision-1F4A5.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\cross-mark-274C.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\crying-1F622.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\exclamation-2757.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\eyes-1F440.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\fire-1F525.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\headphones-1F3A7.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\heart-eyes-1F60D.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\laughing-1F602.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\light-bulb-1F4A1.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\location-pin-1F4CD.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\microphone-1F3A4.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\money-bag-1F4B0.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\party-popper-1F389.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\pile-of-poo-1F4A9.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\question-2753.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\README.md
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\rocket-1F680.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\screaming-1F631.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\sparkles-2728.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\speech-bubble-1F4AC.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\star-2B50.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\target-1F3AF.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\thinking-1F914.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\thumbs-down-1F44E.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\thumbs-up-1F44D.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\trophy-1F3C6.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64\stickers\openmoji\warning-26A0.svg
+   Compressing: E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\..\icons\bobbycat.ico
+   Compressing Setup program executable
+   Updating version info (Setup.exe)
+   Updating manifest (Setup.exe)
+
+Warning: Message name "DownloadingLabel" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\ChineseTraditional.isl" is not recognized by this version of Inno Setup. Ignoring.
+Warning: Message name "ErrorFileHash1" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\ChineseTraditional.isl" is not recognized by this version of Inno Setup. Ignoring.
+Warning: Message name "ErrorFileHash2" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\ChineseTraditional.isl" is not recognized by this version of Inno Setup. Ignoring.
+Warning: The [LangOptions] section directive "TitleFontSize" is obsolete and ignored in this version of Inno Setup.
+Warning: The [LangOptions] section directive "CopyrightFontSize" is obsolete and ignored in this version of Inno Setup.
+Warning: Message name "MissingWOW64APIs" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Bengali.islu" is not recognized by this version of Inno Setup. Ignoring.
+Warning: Message name "EntryAbortRetryIgnore" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Bengali.islu" is not recognized by this version of Inno Setup. Ignoring.
+Warning: Message name "FileAbortRetryIgnore" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Bengali.islu" is not recognized by this version of Inno Setup. Ignoring.
+Warning: Message name "FileAbortRetryIgnore2" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Bengali.islu" is not recognized by this version of Inno Setup. Ignoring.
+Warning: Message name "ExistingFileReadOnly" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Bengali.islu" is not recognized by this version of Inno Setup. Ignoring.
+Warning: Message name "FileExists" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Bengali.islu" is not recognized by this version of Inno Setup. Ignoring.
+Warning: Message name "ExistingFileNewer" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Bengali.islu" is not recognized by this version of Inno Setup. Ignoring.
+Warning: Message name "MissingWOW64APIs" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Hindi.islu" is not recognized by this version of Inno Setup. Ignoring.
+Warning: Message name "EntryAbortRetryIgnore" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Hindi.islu" is not recognized by this version of Inno Setup. Ignoring.
+Warning: Message name "FileAbortRetryIgnore" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Hindi.islu" is not recognized by this version of Inno Setup. Ignoring.
+Warning: Message name "FileAbortRetryIgnore2" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Hindi.islu" is not recognized by this version of Inno Setup. Ignoring.
+Warning: Message name "ExistingFileReadOnly" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Hindi.islu" is not recognized by this version of Inno Setup. Ignoring.
+Warning: Message name "FileExists" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Hindi.islu" is not recognized by this version of Inno Setup. Ignoring.
+Warning: Message name "ExistingFileNewer" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Hindi.islu" is not recognized by this version of Inno Setup. Ignoring.
+Warning: Message name "DownloadingLabel" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Indonesian.isl" is not recognized by this version of Inno Setup. Ignoring.
+Warning: Message name "ErrorFileHash1" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Indonesian.isl" is not recognized by this version of Inno Setup. Ignoring.
+Warning: Message name "ErrorFileHash2" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Indonesian.isl" is not recognized by this version of Inno Setup. Ignoring.
+Warning: Message name "ExtractionLabel" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Indonesian.isl" is not recognized by this version of Inno Setup. Ignoring.
+Warning: Message name "DownloadingLabel" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Urdu.isl" is not recognized by this version of Inno Setup. Ignoring.
+Warning: Message name "ErrorFileHash1" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Urdu.isl" is not recognized by this version of Inno Setup. Ignoring.
+Warning: Message name "ErrorFileHash2" in "E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\assets\windows\languages\Urdu.isl" is not recognized by this version of Inno Setup. Ignoring.
+Warning: A message named "ArchiveIncorrectPassword" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "ArchiveIsCorrupted" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "ArchiveUnsupportedFormat" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "ButtonStopExtraction" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "DownloadingLabel2" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorDownloading" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorExtracting" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorExtractionAborted" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorExtractionFailed" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "ExtractingLabel" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "RetryCancelCancel" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "RetryCancelRetry" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "RetryCancelSelectAction" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "SourceVerificationFailed" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "StatusDownloadFiles" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "StopExtraction" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationFileHashIncorrect" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationFileNameIncorrect" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationFileSizeIncorrect" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationFileTagIncorrect" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationKeyNotFound" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationSignatureDoesntExist" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationSignatureInvalid" has not been defined for the "chinesetraditional" language. Will use the English message from Default.isl.
+Warning: A message named "AbortRetryIgnoreCancel" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "AbortRetryIgnoreSelectAction" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "AbortRetryIgnoreIgnore" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "AbortRetryIgnoreRetry" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ArchiveIncorrectPassword" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ArchiveIsCorrupted" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ArchiveUnsupportedFormat" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ButtonStopDownload" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ButtonStopExtraction" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ComponentsDiskSpaceGBLabel" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "DiskSpaceGBLabel" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "DownloadingLabel2" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorDownloadAborted" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorDownloadFailed" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorDownloading" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorDownloadSizeFailed" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorExtracting" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorExtractionAborted" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorExtractionFailed" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorFileSize" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorProgress" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ExistingFileNewerSelectAction" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ExistingFileNewer2" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ExistingFileNewerOverwriteExisting" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ExistingFileNewerKeepExisting" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ExistingFileNewerOverwriteOrKeepAll" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ExistingFileReadOnly2" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ExistingFileReadOnlyRetry" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ExistingFileReadOnlyKeepExisting" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "ExtractingLabel" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "FileAbortRetryIgnoreSkipNotRecommended" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "FileAbortRetryIgnoreIgnoreNotRecommended" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "FileExistsSelectAction" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "FileExists2" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "FileExistsOverwriteExisting" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "FileExistsKeepExisting" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "FileExistsOverwriteOrKeepAll" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "PrepareToInstallNeedsRestart" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "PrivilegesRequiredOverrideTitle" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "PrivilegesRequiredOverrideInstruction" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "PrivilegesRequiredOverrideText1" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "PrivilegesRequiredOverrideText2" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "PrivilegesRequiredOverrideAllUsers" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "PrivilegesRequiredOverrideAllUsersRecommended" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "PrivilegesRequiredOverrideCurrentUser" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "PrivilegesRequiredOverrideCurrentUserRecommended" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "RetryCancelCancel" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "RetryCancelRetry" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "RetryCancelSelectAction" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "SourceVerificationFailed" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "StatusDownloadFiles" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "StopDownload" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "StopExtraction" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "UninstallDisplayNameMark" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "UninstallDisplayNameMarks" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "UninstallDisplayNameMark32Bit" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "UninstallDisplayNameMark64Bit" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "UninstallDisplayNameMarkAllUsers" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "UninstallDisplayNameMarkCurrentUser" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationFileHashIncorrect" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationFileNameIncorrect" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationFileSizeIncorrect" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationFileTagIncorrect" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationKeyNotFound" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationSignatureDoesntExist" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationSignatureInvalid" has not been defined for the "bengali" language. Will use the English message from Default.isl.
+Warning: A message named "AbortRetryIgnoreCancel" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "AbortRetryIgnoreSelectAction" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "AbortRetryIgnoreIgnore" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "AbortRetryIgnoreRetry" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ArchiveIncorrectPassword" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ArchiveIsCorrupted" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ArchiveUnsupportedFormat" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ButtonStopDownload" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ButtonStopExtraction" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ComponentsDiskSpaceGBLabel" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "DiskSpaceGBLabel" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "DownloadingLabel2" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorDownloadAborted" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorDownloadFailed" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorDownloading" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorDownloadSizeFailed" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorExtracting" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorExtractionAborted" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorExtractionFailed" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorFileSize" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorProgress" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ExistingFileNewerSelectAction" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ExistingFileNewer2" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ExistingFileNewerOverwriteExisting" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ExistingFileNewerKeepExisting" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ExistingFileNewerOverwriteOrKeepAll" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ExistingFileReadOnly2" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ExistingFileReadOnlyRetry" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ExistingFileReadOnlyKeepExisting" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ExtractingLabel" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "FileAbortRetryIgnoreSkipNotRecommended" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "FileAbortRetryIgnoreIgnoreNotRecommended" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "FileExistsSelectAction" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "FileExists2" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "FileExistsOverwriteExisting" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "FileExistsKeepExisting" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "FileExistsOverwriteOrKeepAll" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "PrepareToInstallNeedsRestart" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "PrivilegesRequiredOverrideTitle" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "PrivilegesRequiredOverrideInstruction" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "PrivilegesRequiredOverrideText1" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "PrivilegesRequiredOverrideText2" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "PrivilegesRequiredOverrideAllUsers" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "PrivilegesRequiredOverrideAllUsersRecommended" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "PrivilegesRequiredOverrideCurrentUser" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "PrivilegesRequiredOverrideCurrentUserRecommended" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "RetryCancelCancel" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "RetryCancelRetry" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "RetryCancelSelectAction" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "SourceVerificationFailed" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "StatusDownloadFiles" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "StopDownload" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "StopExtraction" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "UninstallDisplayNameMark" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "UninstallDisplayNameMarks" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "UninstallDisplayNameMark32Bit" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "UninstallDisplayNameMark64Bit" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "UninstallDisplayNameMarkAllUsers" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "UninstallDisplayNameMarkCurrentUser" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationFileHashIncorrect" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationFileNameIncorrect" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationFileSizeIncorrect" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationFileTagIncorrect" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationKeyNotFound" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationSignatureDoesntExist" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationSignatureInvalid" has not been defined for the "hindi" language. Will use the English message from Default.isl.
+Warning: A message named "ArchiveIncorrectPassword" has not been defined for the "indonesian" language. Will use the English message from Default.isl.
+Warning: A message named "ArchiveIsCorrupted" has not been defined for the "indonesian" language. Will use the English message from Default.isl.
+Warning: A message named "ArchiveUnsupportedFormat" has not been defined for the "indonesian" language. Will use the English message from Default.isl.
+Warning: A message named "DownloadingLabel2" has not been defined for the "indonesian" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorDownloading" has not been defined for the "indonesian" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorExtracting" has not been defined for the "indonesian" language. Will use the English message from Default.isl.
+Warning: A message named "ExtractingLabel" has not been defined for the "indonesian" language. Will use the English message from Default.isl.
+Warning: A message named "RetryCancelCancel" has not been defined for the "indonesian" language. Will use the English message from Default.isl.
+Warning: A message named "RetryCancelRetry" has not been defined for the "indonesian" language. Will use the English message from Default.isl.
+Warning: A message named "RetryCancelSelectAction" has not been defined for the "indonesian" language. Will use the English message from Default.isl.
+Warning: A message named "SourceVerificationFailed" has not been defined for the "indonesian" language. Will use the English message from Default.isl.
+Warning: A message named "StatusDownloadFiles" has not been defined for the "indonesian" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationFileHashIncorrect" has not been defined for the "indonesian" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationFileNameIncorrect" has not been defined for the "indonesian" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationFileSizeIncorrect" has not been defined for the "indonesian" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationFileTagIncorrect" has not been defined for the "indonesian" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationKeyNotFound" has not been defined for the "indonesian" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationSignatureDoesntExist" has not been defined for the "indonesian" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationSignatureInvalid" has not been defined for the "indonesian" language. Will use the English message from Default.isl.
+Warning: A message named "ArchiveIncorrectPassword" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+Warning: A message named "ArchiveIsCorrupted" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+Warning: A message named "ArchiveUnsupportedFormat" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+Warning: A message named "ButtonStopExtraction" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+Warning: A message named "DownloadingLabel2" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorDownloading" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorExtracting" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorExtractionAborted" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+Warning: A message named "ErrorExtractionFailed" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+Warning: A message named "ExtractingLabel" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+Warning: A message named "RetryCancelCancel" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+Warning: A message named "RetryCancelRetry" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+Warning: A message named "RetryCancelSelectAction" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+Warning: A message named "SourceVerificationFailed" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+Warning: A message named "StatusDownloadFiles" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+Warning: A message named "StopExtraction" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationFileHashIncorrect" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationFileNameIncorrect" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationFileSizeIncorrect" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationFileTagIncorrect" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationKeyNotFound" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationSignatureDoesntExist" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+Warning: A message named "VerificationSignatureInvalid" has not been defined for the "urdu" language. Will use the English message from Default.isl.
+
+Successful compile (136.625 sec). Resulting Setup program filename is:
+E:\bobbycat\Codex宸ヤ綔鍖篭integrate-kimi05-final-9e4a2396\stage\BobbyCat-0.2.23-windows-x86_64-setup.exe

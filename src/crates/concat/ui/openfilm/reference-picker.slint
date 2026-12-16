@@ -1,0 +1,268 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { LineEdit } from "std-widgets.slint";
+import { I18n } from "../i18n.slint";
+import { Glyph } from "../icons.slint";
+import { Button } from "../primitives/modal.slint";
+import { Theme } from "../theme/theme.slint";
+import { OpenFilm } from "contract.slint";
+
+component ReferenceFrame inherits VerticalLayout {
+    in property <string> caption;
+    in property <image> picture;
+    horizontal-stretch: 1;
+    spacing: 4px;
+    Rectangle {
+        height: 106px;
+        background: Theme.bg-overlay;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            image-fit: contain;
+            source: root.picture;
+        }
+    }
+    Text {
+        text: root.caption;
+        color: Theme.fg-muted;
+        font-size: Theme.fs-sm;
+        wrap: word-wrap;
+    }
+}
+
+export component ReferencePicker inherits VerticalLayout {
+    in property <bool> active;
+    in property <string> path: OpenFilm.reference-path;
+    in property <int> state: OpenFilm.reference-state;
+    property <bool> planner;
+    property <bool> rhythm;
+    property <bool> subtitles;
+    property <bool> composition;
+    property <string> own-length: "6";
+    changed own-length => { OpenFilm.shot-reset(); }
+    // Resetting the comparison already clears the scan. Clearing its checkboxes
+    // must not discard the newly published timeline confirmation.
+    changed rhythm => { if (root.state == 2) { OpenFilm.shot-reset(); } }
+    changed subtitles => { if (root.state == 2) { OpenFilm.shot-reset(); } }
+    changed composition => { if (root.state == 2) { OpenFilm.shot-reset(); } }
+    changed state => {
+        if (root.state != 2) {
+            root.rhythm = false;
+            root.subtitles = false;
+            root.composition = false;
+        }
+    }
+    changed active => {
+        if (!root.active) { OpenFilm.reference-reset(); }
+    }
+
+    spacing: 6px;
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        Button {
+            glyph: Glyph.folder;
+            label: I18n.t("openFilm.reference");
+            enabled: root.state != 1;
+            clicked => { OpenFilm.reference-pick(); }
+        }
+        Button {
+            label: root.planner ? "收起选镜" : "自动选镜";
+            enabled: root.state != 1;
+            clicked => {
+                root.planner = !root.planner;
+                if (!root.planner) { OpenFilm.shot-reset(); }
+            }
+        }
+        if root.path != "": Button {
+            label: I18n.t("openFilm.compare");
+            enabled: root.state != 1;
+            clicked => {
+                OpenFilm.reference-analyze(root.path, reference-start.text, timeline-start.text, duration.text);
+            }
+        }
+    }
+    if root.path != "": Text {
+        text: root.path;
+        color: Theme.fg-muted;
+        font-size: Theme.fs-sm;
+        wrap: char-wrap;
+    }
+
+    HorizontalLayout {
+        visible: root.path != "";
+        spacing: 8px;
+        VerticalLayout {
+            spacing: 3px;
+            Text {
+                text: I18n.t("openFilm.referenceStart");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                wrap: word-wrap;
+            }
+            reference-start := LineEdit {
+                text: "0";
+                enabled: root.state != 1;
+                changed text => { OpenFilm.reference-reset(); }
+            }
+        }
+        VerticalLayout {
+            spacing: 3px;
+            Text {
+                text: I18n.t("openFilm.timelineStart");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                wrap: word-wrap;
+            }
+            timeline-start := LineEdit {
+                text: "0";
+                enabled: root.state != 1;
+                changed text => { OpenFilm.reference-reset(); }
+            }
+        }
+        VerticalLayout {
+            spacing: 3px;
+            Text {
+                text: I18n.t("openFilm.compareDuration");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                wrap: word-wrap;
+            }
+            duration := LineEdit {
+                text: "1";
+                enabled: root.state != 1;
+                changed text => { OpenFilm.reference-reset(); }
+            }
+        }
+    }
+    if root.state == 1: Text {
+        text: I18n.t("openFilm.comparing");
+        color: Theme.fg-muted;
+        wrap: word-wrap;
+    }
+    if root.state == 4: Text {
+        text: OpenFilm.reference-failure-reason;
+        color: Theme.danger;
+        wrap: word-wrap;
+    }
+
+    for pair in OpenFilm.reference-pairs: HorizontalLayout {
+        spacing: 8px;
+        ReferenceFrame { caption: pair.reference-label; picture: pair.reference-image; }
+        ReferenceFrame { caption: pair.timeline-label; picture: pair.timeline-image; }
+    }
+
+    if root.planner: VerticalLayout {
+        spacing: Theme.space-sm;
+        Text {
+            text: root.state == 2 ? "选择片头要参考的部分" : "选镜只读取授权目录本层的视频与同名 SRT。对比参考片后，可选择沿用的部分。";
+            color: Theme.fg;
+            font-size: Theme.fs;
+            wrap: word-wrap;
+        }
+        if root.path == "": HorizontalLayout {
+            spacing: Theme.space-sm;
+            Text {
+                text: "片头时长（秒）";
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                vertical-alignment: center;
+            }
+            LineEdit { text <=> root.own-length; }
+        }
+        if root.state == 2: HorizontalLayout {
+            spacing: Theme.space-xs;
+            Button {
+                block: true;
+                primary: root.rhythm;
+                label: "节奏";
+                clicked => { root.rhythm = !root.rhythm; }
+            }
+            Button {
+                block: true;
+                primary: root.subtitles;
+                label: "字幕时间";
+                clicked => { root.subtitles = !root.subtitles; }
+            }
+            Button {
+                block: true;
+                primary: root.composition;
+                label: "构图";
+                clicked => { root.composition = !root.composition; }
+            }
+        }
+        if root.state == 2: Text {
+            text: "节奏和构图按抽样估计。选「构图」会居中裁切并铺满画布。字幕只取参考 SRT 时间，文字用自己的。";
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+        goal := LineEdit {
+            placeholder-text: "输入文件名或对白关键词，用空格分开";
+            changed text => { OpenFilm.shot-reset(); }
+        }
+        Button {
+            block: true;
+            enabled: root.state != 1;
+            label: OpenFilm.shot-busy ? "停止选镜" : "授权素材目录并生成候选";
+            clicked => {
+                if (OpenFilm.shot-busy) { OpenFilm.shot-reset(); }
+                else {
+                    OpenFilm.shot-scan(goal.text, reference-start.text,
+                        root.path == "" ? root.own-length : duration.text,
+                        root.rhythm, root.subtitles, root.composition);
+                }
+            }
+        }
+        if OpenFilm.shot-status != "": Text {
+            text: OpenFilm.shot-status;
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: char-wrap;
+        }
+        for option[index] in OpenFilm.shot-choices: VerticalLayout {
+            spacing: Theme.space-xs;
+            Text {
+                text: option.title;
+                color: Theme.fg;
+                font-size: Theme.fs;
+                font-weight: Theme.weight-title;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: Theme.space-sm;
+                if option.reference.width > 0: ReferenceFrame {
+                    caption: "参考片";
+                    picture: option.reference;
+                }
+                ReferenceFrame { caption: "我的候选"; picture: option.own; }
+            }
+            Text {
+                text: option.evidence;
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                wrap: char-wrap;
+            }
+            if option.replaceable: HorizontalLayout {
+                spacing: Theme.space-sm;
+                Button {
+                    block: true;
+                    label: "上一个镜头";
+                    clicked => { OpenFilm.shot-replace(index, -1); }
+                }
+                Button {
+                    block: true;
+                    label: "下一个镜头";
+                    clicked => { OpenFilm.shot-replace(index, 1); }
+                }
+            }
+        }
+        if OpenFilm.shot-choices.length > 0: Button {
+            primary: true;
+            block: true;
+            label: "用所选镜头新建时间线 · 可撤销";
+            clicked => { OpenFilm.shot-apply(); }
+        }
+    }
+}

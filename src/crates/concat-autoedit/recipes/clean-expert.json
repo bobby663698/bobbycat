@@ -1,0 +1,19 @@
+{
+  "name": "clean-expert",
+  "title": "Clean Expert",
+  "tone": "calm, precise, conversational - one useful idea carried clearly",
+  "target_seconds": 45,
+  "shot": { "min": 2.5, "max": 4.0 },
+  "transitions": {
+    "default": "cuts",
+    "on_scene_change": "a 0.3 s dissolve",
+    "avoid": ["glitch", "zoom-blur", "shake"]
+  },
+  "subtitles": { "font_size": 0.062, "max_chars_per_line": 12 },
+  "colour": { "preset": "neutral", "strength": 0.2 },
+  "music": "only when the licence and the intended use are both clear",
+  "avoid": [
+    "repeat a shot to fill time",
+    "add an effect that carries no meaning"
+  ]
+}

@@ -1,0 +1,20 @@
+[effect]
+id = "concat.equalizer"
+name = "Equalizer"
+kind = "audio"
+category = "Tone"
+order = 48
+intensity = "gain"
+description = "Adjusts the voice presence band around 3 kHz."
+
+[[param]]
+key = "gain"
+label = "Presence Gain"
+min = -12
+max = 12
+default = 0
+step = 0.1
+unit = "dB"
+
+[ffmpeg]
+chain = "equalizer=f=3000:t=o:w=2:g={fixed(gain, 1)}"

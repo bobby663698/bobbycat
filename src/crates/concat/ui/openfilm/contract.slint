@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { I18n } from "../i18n.slint";
+import { CommunityFilm, SoundClip, AgentChoice, AiCandidate } from "models.slint";
+import { OpenFilmCatalogue } from "catalogue.slint";
+
+export { CommunityFilm, SoundClip, AgentChoice, AiCandidate }
+
+export struct ShotChoice {
+    title: string,
+    evidence: string,
+    own: image,
+    reference: image,
+    replaceable: bool,
+}
+
+export struct ReferencePair {
+    reference-label: string,
+    timeline-label: string,
+    reference-image: image,
+    timeline-image: image,
+}
+
+// The desktop binds this global. Status values: idle, loading, ready,
+// downloading, failed (0-4). The component instances can be repositioned.
+export global OpenFilm {
+    in-out property <[CommunityFilm]> films: OpenFilmCatalogue.films;
+    in-out property <[CommunityFilm]> tutorials: OpenFilmCatalogue.tutorials;
+    // 0 = films, 1 = tutorials. One strip, two lists, no third level.
+    in-out property <int> community-tab: 0;
+    in-out property <int> community-selected-index: -1;
+    in-out property <int> community-state: 2;
+    in-out property <int> community-download-percent;
+    in-out property <string> community-failure-reason;
+    pure callback community-filter(rows: [CommunityFilm], query: string) -> [int];
+    pure callback community-art-index(row: CommunityFilm) -> int;
+    in-out property <string> downloading-name;
+    in-out property <string> downloading-owner;
+    in-out property <string> downloaded-owner;
+    in-out property <string> downloaded-name;
+    in-out property <int> downloaded-count;
+    callback community-import();
+    callback community-load();
+    callback community-open(preview-url: string) -> bool;
+    callback community-download(owner: string, name: string);
+    callback community-cancel();
+    in-out property <int> article-state;
+    in-out property <string> article-body;
+    callback tutorial-open(owner: string, name: string);
+
+    in-out property <[SoundClip]> clips: OpenFilmCatalogue.clips;
+    in-out property <string> previewing-path;
+    in-out property <int> sound-state: 2;
+    in-out property <string> sound-failure-reason;
+    callback sound-preview(path: string);
+    callback sound-add(path: string);
+
+    in-out property <[AgentChoice]> agents: [
+        { id: "codex", name: "Codex", enabled: false },
+        { id: "claude-code", name: "Claude Code", enabled: false },
+        { id: "custom", name: I18n.t("openFilm.agentCustom"), enabled: false },
+    ];
+    in-out property <string> selected-agent-id;
+    in-out property <string> model-name;
+    // Display values only. The selected agent always receives its own effort code.
+    public pure function effort-label(code: string) -> string {
+        return I18n.lang != "zh-Hans" ? code
+            : code == "low" ? "低" : code == "medium" ? "中"
+            : code == "high" ? "高" : code == "xhigh" ? "极高"
+            : code == "minimal" ? "最低" : code == "none" ? "无" : code;
+    }
+    in-out property <string> reasoning-level;
+    in-out property <string> agent-speed;
+    in-out property <bool> agent-expanded;
+    // Mirrored from the Codex chat runtime by the Rust bridge, so the pill
+    // shows what the sidebar is doing without either side opening the other's
+    // UI file. 0 disconnected, 1 connecting, 2 connected, 3 error.
+    in-out property <int> chat-connection: 0;
+    in-out property <bool> chat-running;
+    callback agent-toggled();
+    callback agent-picked(id: string);
+
+    in-out property <[ShotChoice]> shot-choices;
+    in-out property <string> shot-status;
+    in-out property <bool> shot-busy;
+    callback shot-reset();
+    callback shot-scan(goal: string, start: string, duration: string, rhythm: bool, subtitles: bool, composition: bool);
+    callback shot-replace(index: int, step: int);
+    callback shot-apply();
+
+    in-out property <string> reference-path;
+    in-out property <[ReferencePair]> reference-pairs;
+    in-out property <int> reference-state;
+    in-out property <string> reference-failure-reason;
+    callback reference-pick();
+    callback reference-reset();
+    callback reference-analyze(path: string, source-start: string, timeline-start: string, duration: string);
+}

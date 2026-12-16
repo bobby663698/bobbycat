@@ -1,0 +1,123 @@
+<div align="center">
+
+<img src="assets/icons/bobbycat_logo_512.png" alt="BobbyCat" width="112" />
+
+# BobbyCat
+
+### Free · Open Source · 100% Local Video Editor
+
+### ACP chat editing: say one line, AI edits it for you
+
+[![Version](https://img.shields.io/github/v/release/bobby663698/bobbycat?style=flat&labelColor=212123&color=0568FD&label=Version)](https://github.com/bobby663698/bobbycat/releases)
+[![Downloads](https://img.shields.io/github/downloads/bobby663698/bobbycat/total?style=flat&labelColor=212123&color=0568FD&label=Downloads)](https://github.com/bobby663698/bobbycat/releases)
+[![License](https://img.shields.io/badge/License-AGPL%20v3-0568FD?style=flat&labelColor=212123)](LICENSE)
+[![Languages](https://img.shields.io/badge/Languages-26-0568FD?style=flat&labelColor=212123)](docs/)
+
+</div>
+
+## What is this
+
+BobbyCat is a video editor that runs entirely on your own machine. Auto captions, text-to-speech with voice cloning, background removal, keyframe animation, animated titles, multi-track editing and 4K export — install it and start cutting.
+
+No watermark, no account, no subscription, no uploads. Your media never leaves the disk; download a model once in settings and work offline. Built for TikTok / Reels / Shorts verticals, long YouTube videos, screen tutorials and podcast clips.
+
+Since 0.3, local narration, beat-aware ducking and **ACP chat editing** join the lineup — all AI running locally.
+
+## Core: ACP chat editing
+
+BobbyCat embeds an ACP (Agent Client Protocol) agent conversation. **Give plain-language instructions and the AI edits directly in your own project** — not a wall of text advice, but real timeline edits: captions, narration, export.
+
+- **Conversation is editing**: "caption this voiceover", "slow it to 0.8x and add music", "cut on the beat" — say it once, the AI streams its work in real time
+- **Entirely on your machine**: chat runs over local ACP; media and instructions never leave the disk, works offline
+- **Every step visible and controllable**: actions pop an approval card — you approve before it touches anything; auto-reconnect on dropped links
+- **Works with project context**: the AI reads the current timeline, tracks and caption lane, continuing from where you left off
+
+> For developers: the chat layer speaks standard ACP (`thread/start`, `turn/start`, streaming deltas), plus a built-in MCP server with 50 tools and a JSON-RPC interface for scripts and agents.
+
+## Four capability groups
+
+<table>
+  <tr>
+    <td valign="top" width="50%">
+
+**AI Creation**
+
+- **Local narration** — one editable clip per line, clone a voice, re-do any line
+- **Auto captions** — on-device recognition, choose model size, styles land on the timeline
+- **ACP chat editing** — say one line, AI edits the timeline (see above)
+
+    </td>
+    <td valign="top" width="50%">
+
+**Editing Core**
+
+- **Multi-track timeline** — stack video, images and text, magnetic snapping
+- **Keyframe curves** — position, scale, rotation and opacity with curve control
+- **Effects & transitions** — 100 filters and transitions, live in preview
+
+    </td>
+  </tr>
+  <tr>
+    <td valign="top" width="50%">
+
+**Audio**
+
+- **Beat detection** — real onsets, automatic voice ducking
+- **One-click cleanup** — denoise, voice enhancement, loudness matching
+- **Voice effects** — chipmunk, robot, telephone
+
+    </td>
+    <td valign="top" width="50%">
+
+**Export & Automation**
+
+- **Multi-format export** — H.264 / HEVC / AV1, up to 4K 60, 10-bit
+- For developers: MCP server with 50 tools · JSON-RPC interface
+
+    </td>
+  </tr>
+</table>
+
+## Download
+
+Grab the Windows installer from [Releases](https://github.com/bobby663698/bobbycat/releases): `BobbyCat-0.3.0-windows-x86_64-setup.exe` (or `.msi`).
+
+The Windows installer is self-signed (the release page ships `bobbycat-cert.cer`). Trust it once to stop the "unknown publisher" warning:
+
+```
+certutil -addstore -user Root bobbycat-cert.cer
+```
+
+Or skip installing: click **More info** › **Run anyway**. SHA-256 checksums are in `SHA256SUMS.txt`; model sources are in `manifest.json`. macOS, Linux and Android builds remain in the repo, ready to build when needed.
+
+## Build from source
+
+Requires Rust 1.93+ (see `rust-version` in `src/Cargo.toml`), FFmpeg 7+ dev libs, cmake and a C++ compiler.
+
+- **Windows:** get BtbN's `win64-gpl-shared` build from the [FFmpeg download page](https://ffmpeg.org/download.html#build-windows), unzip and point `FFMPEG_DIR` at it
+- **macOS:** `brew install ffmpeg`
+- **Linux:** use the distro FFmpeg (7+), or same as Windows with a BtbN `shared` build and `FFMPEG_DIR`
+
+```sh
+cd src
+cargo run -p concat                    # open the editor
+cargo build --profile app -p concat    # release binary (fat LTO, stripped)
+cargo test                             # tests
+cargo fmt --check && cargo clippy --all-targets -- -D warnings
+```
+
+After changing UI strings, run `python3 scripts/locales.py` to keep the string catalog in sync.
+
+Original sound effects are generated by `python3 tools/make_audio.py`. The offline library also includes Kenney CC0 sounds. Sources and licenses are in [AUDIO_LIBRARY.md](docs/AUDIO_LIBRARY.md).
+
+## Feedback & discussion
+
+- Bugs and feature requests: [Issues](https://github.com/bobby663698/bobbycat/issues/new)
+- Usage, works and ideas: [Discussions](https://github.com/bobby663698/bobbycat/discussions)
+- API docs: `docs/`, MCP in [docs/MCP.md](docs/MCP.md)
+
+## License
+
+- Core is [AGPL-3.0-or-later](LICENSE).
+- Closed-source commercial use needs a commercial license, see [LICENSING.md](LICENSING.md).
+- Bundled sound library is CC0-1.0. Third-party asset credits: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

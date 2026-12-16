@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Glyph } from "../icons.slint";
+import { Button, Modal } from "../primitives/modal.slint";
+import { FocusRing } from "../primitives/focus-ring.slint";
+
+component TrackingAction inherits Button {
+    out property <bool> keyboard-focused: key.has-focus;
+    public function take-focus() { key.focus(); }
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    key := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                if (root.enabled) { root.clicked(); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    FocusRing { active: key.has-focus; }
+}
+
+export struct TrackingData {
+    open: bool,
+    /// The source frame the box is drawn on: the clip alone, as it plays.
+    picture: image,
+    /// The box in the surface's own coordinates, worked out by the caller
+    /// from the frame's pixels and the room the picture got - this file
+    /// does no arithmetic with them, so what is drawn and what is kept are
+    /// the same numbers.
+    box-x: length,
+    box-y: length,
+    box-width: length,
+    box-height: length,
+    show-box: bool,
+    /// What to tell the person: the box's pixels, why it cannot be taken,
+    /// or what the tracker is doing.
+    status: string,
+    /// A frame is being decoded, or the clip is being followed: nothing on
+    /// this sheet can be pressed meanwhile.
+    busy: bool,
+    confirmable: bool,
+    reframe: bool,
+    center-preview: bool,
+    proposal: bool,
+}
+
+// Drawing a target box on the clip's own frame, and the run that follows
+// it.
+//
+// The frame is the clip's picture with nothing above it - no other track,
+// no title - so what is drawn on is what will be followed. A box is
+// dragged from one corner to the other, either way round; eight pixels a
+// side is the floor, because a smaller box holds no pattern to follow.
+// The bars around a picture of another shape are not the picture, and a
+// drag that starts there does not begin one.
+export component TrackingDialog inherits Modal {
+    in property <TrackingData> data;
+
+    /// The pointer on the picture's room: 0 down, 1 move, 2 up or taken
+    /// away. Positions and the room's size are this file's own; which
+    /// pixel they mean is the caller's to work out.
+    callback pointed(phase: int, x: length, y: length, width: length, height: length);
+    /// Follow the box through the clip.
+    callback confirmed();
+    callback preview();
+    callback dismiss();
+    callback restore-editor-focus();
+
+    property <bool> dialog-open: root.open;
+    property <bool> busy: root.data.busy;
+    property <bool> proposal: root.data.proposal;
+    property <bool> can-preview: root.proposal || root.data.center-preview;
+    property <bool> can-confirm: root.data.confirmable && !root.busy;
+    property <bool> restore-preview-on-open;
+
+    function focus-entry() {
+        if (root.busy) {
+            footer.focus();
+        } else if (root.proposal && root.restore-preview-on-open) {
+            preview-action.take-focus();
+        } else {
+            cancel.take-focus();
+        }
+    }
+
+    changed dialog-open => {
+        if (root.dialog-open) {
+            root.focus-entry();
+            root.restore-preview-on-open = false;
+        } else {
+            root.restore-preview-on-open = root.proposal;
+            root.restore-editor-focus();
+        }
+    }
+
+    changed busy => {
+        if (root.dialog-open) {
+            if (root.busy) { footer.focus(); }
+            else { cancel.take-focus(); }
+        }
+    }
+
+    changed proposal => {
+        if (!root.proposal) {
+            root.restore-preview-on-open = false;
+            if (root.dialog-open && !root.busy) { cancel.take-focus(); }
+        }
+    }
+
+    changed can-confirm => {
+        if (root.dialog-open && !root.busy && !root.can-confirm) {
+            cancel.take-focus();
+        }
+    }
+
+    function move-focus(backward: bool) {
+        if (root.busy) { return; }
+        if (cancel.keyboard-focused) {
+            if (backward && root.can-confirm) { confirm.take-focus(); }
+            else if (root.can-preview) { preview-action.take-focus(); }
+            else if (root.can-confirm) { confirm.take-focus(); }
+        } else if (confirm.keyboard-focused && backward && root.can-preview) {
+            preview-action.take-focus();
+        } else if (!confirm.keyboard-focused && !backward && root.can-confirm) {
+            confirm.take-focus();
+        } else {
+            cancel.take-focus();
+        }
+    }
+
+    function close-dialog() {
+        if (!root.busy) {
+            root.dismiss();
+        }
+    }
+
+    open: root.data.open;
+    title: root.data.reframe ? I18n.t("tracking.reframe") : I18n.t("tracking.title");
+    glyph: Glyph.frame;
+    surface-width: 760px;
+    surface-height: 640px;
+    dismissable: !root.data.busy;
+
+    closed => { root.close-dialog(); }
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        Text {
+            text: I18n.t("tracking.hint");
+            color: Theme.fg-dim;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+
+        Rectangle {
+            // Fit the frame into the remaining viewport without reserving its natural image height.
+            min-height: 0px;
+            preferred-height: 0px;
+            vertical-stretch: 1;
+            clip: true;
+            border-radius: Theme.r-sm;
+            background: Theme.well;
+
+            Image {
+                source: root.data.picture;
+                image-fit: contain;
+                width: 100%;
+                height: 100%;
+            }
+
+            if root.data.show-box: Rectangle {
+                x: root.data.box-x;
+                y: root.data.box-y;
+                width: root.data.box-width;
+                height: root.data.box-height;
+                border-width: 2px;
+                border-color: Theme.accent;
+                background: #2a71aeff;
+            }
+
+            surface := TouchArea {
+                mouse-cursor: crosshair;
+                enabled: !root.data.busy && !root.data.proposal;
+
+                pointer-event(event) => {
+                    if (event.kind == PointerEventKind.down) {
+                        root.pointed(0, self.mouse-x, self.mouse-y, self.width, self.height);
+                    } else if (event.kind == PointerEventKind.up) {
+                        root.pointed(2, self.mouse-x, self.mouse-y, self.width, self.height);
+                    } else if (event.kind == PointerEventKind.cancel) {
+                        root.pointed(2, self.mouse-x, self.mouse-y, self.width, self.height);
+                    }
+                }
+
+                moved => {
+                    if (self.pressed) {
+                        root.pointed(1, self.mouse-x, self.mouse-y, self.width, self.height);
+                    }
+                }
+            }
+        }
+
+        Text {
+            text: root.data.status;
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+
+        footer := FocusScope {
+            focus-on-tab-navigation: false;
+            focus-on-click: false;
+            min-height: actions.min-height;
+            preferred-height: actions.preferred-height;
+            capture-key-pressed(event) => {
+                if (event.text == Key.Escape || event.text == Key.Back) {
+                    root.close-dialog();
+                    return accept;
+                }
+                if (!event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta) {
+                    if (event.text == Key.Tab || event.text == Key.Backtab) {
+                        root.move-focus(event.text == Key.Backtab || event.modifiers.shift);
+                        return accept;
+                    }
+                    if (event.text == Key.Return || event.text == " ") { return reject; }
+                }
+                return accept;
+            }
+            key-pressed(event) => { return accept; }
+            capture-key-released(event) => { return accept; }
+
+            actions := HorizontalLayout {
+                alignment: end;
+                width: parent.width;
+                height: parent.height;
+
+                cancel := TrackingAction {
+                    label: I18n.t("tracking.cancel");
+                    enabled: !root.busy;
+                    clicked => { root.close-dialog(); }
+                }
+
+                Rectangle { width: 8px; }
+
+                preview-action := TrackingAction {
+                    visible: root.can-preview;
+                    width: root.can-preview ? self.preferred-width : 0px;
+                    label: root.data.center-preview
+                        ? I18n.t("textPanel.center") + " " + I18n.t("clipInspector.fill") + " · " + I18n.t("tracking.reframePreview")
+                        : I18n.t("tracking.reframePreview");
+                    enabled: root.can-preview && !root.busy;
+                    clicked => { root.preview(); }
+                }
+
+                if root.can-preview: Rectangle { width: 8px; }
+
+                confirm := TrackingAction {
+                    label: root.proposal ? I18n.t("tracking.reframeApply") : I18n.t("tracking.follow");
+                    primary: true;
+                    enabled: root.can-confirm;
+                    clicked => { root.confirmed(); }
+                }
+            }
+        }
+    }
+}

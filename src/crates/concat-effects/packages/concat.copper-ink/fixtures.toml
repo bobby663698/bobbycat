@@ -1,0 +1,18 @@
+# Pinned from the middle pixel of the native GPU shader in display space.
+[[probe]]
+at = "default"
+input = [0.0, 0.0, 0.0, 0.75]
+tolerance = 0.01
+expect = [0.0039787292, 0.00022125244, 0.00008362532, 0.75]
+
+[[probe]]
+at = "min"
+input = [0.0, 0.0, 0.0, 0.75]
+tolerance = 0.01
+expect = [0, 0, 0, 0.75]
+
+[[probe]]
+at = "max"
+input = [0.0, 0.0, 0.0, 0.75]
+tolerance = 0.01
+expect = [0.0039787292, 0.00022125244, 0.00008362532, 0.75]

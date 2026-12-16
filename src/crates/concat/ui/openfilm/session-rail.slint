@@ -1,0 +1,323 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Local project shortcuts above the Codex account's conversation history.
+
+import { I18n } from "../i18n.slint";
+import { Glyph, Icon } from "../icons.slint";
+import { FocusButton } from "../primitives/modal.slint";
+import { FocusRing } from "../primitives/focus-ring.slint";
+import { ThinScrollbar } from "../primitives/scrollbar.slint";
+import { Tip } from "../primitives/tooltip.slint";
+import { SearchField } from "../inspector/controls.slint";
+import { LibraryDestination } from "../workspace/pane-switcher.slint";
+import { ColSplitter } from "../workspace/splitter.slint";
+import { Theme } from "../theme/theme.slint";
+import { CodexChat } from "codex-chat.slint";
+
+component RailEntry inherits Rectangle {
+    in property <string> label;
+    in property <string> detail;
+    in property <Glyph> glyph;
+    in property <bool> selected;
+    in property <bool> pending;
+    in property <bool> enabled: true;
+    in property <bool> conversation;
+    in property <string> stamp;
+    callback activated();
+    callback archive();
+    callback reveal();
+
+    height: 34px;
+    min-width: 0px;
+    border-radius: Theme.r-sm;
+    opacity: !root.enabled && !root.pending && !root.selected ? 0.55 : 1;
+    background: root.pending || hover.pressed || root.selected ? Theme.field-active
+        : hover.has-hover || keys.has-focus || menu.is-open ? Theme.field : transparent;
+    accessible-role: button;
+    accessible-label: root.label + (root.detail == "" ? "" : " · " + root.detail);
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.activated(); } }
+    property <bool> actions: root.conversation && root.enabled
+        && (hover.has-hover || keys.has-focus || more.keyboard-focused || menu.is-open);
+
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        changed has-focus => { if (self.has-focus) { root.reveal(); } }
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.activated();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    hover := TouchArea {
+        width: root.width;
+        height: root.height;
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.activated(); }
+
+        HorizontalLayout {
+            padding-left: Theme.space-sm;
+            padding-right: root.actions ? 2px : Theme.space-sm;
+            spacing: Theme.space-sm;
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    glyph: root.glyph;
+                    size: root.conversation ? 13px : 15px;
+                    tint: root.selected ? Theme.accent : Theme.fg-muted;
+                }
+            }
+            title := Text {
+                text: root.label;
+                color: Theme.fg;
+                font-size: root.conversation ? Theme.fs : Theme.fs-input;
+                font-weight: root.selected ? Theme.weight-title : Theme.weight-body;
+                min-width: 0px;
+                horizontal-stretch: 1;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            if !root.actions && root.stamp != "": Text {
+                text: root.stamp;
+                font-size: Theme.fs-sm;
+                color: Theme.fg-muted;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                width: root.actions ? 28px : 0px;
+                more := FocusButton {
+                    visible: root.actions;
+                    enabled: root.actions;
+                    label: I18n.t("sessionRail.more");
+                    glyph: Glyph.more;
+                    square: true;
+                    ghost: true;
+                    clicked => { menu.show(); }
+                }
+            }
+        }
+    }
+    FocusRing { active: keys.has-focus; radius: Theme.r-sm; }
+    Tip {
+        text: root.accessible-label;
+        active: (hover.has-hover || keys.has-focus) && !menu.is-open
+            && (root.detail != "" || title.preferred-width > title.width);
+    }
+
+    menu := PopupWindow {
+        x: root.width - self.width;
+        y: root.height;
+        width: 136px;
+        height: 40px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.bg-overlay;
+            border-radius: Theme.r;
+            border-width: 1px;
+            border-color: Theme.line-strong;
+            FocusButton {
+                x: 6px;
+                y: 6px;
+                width: parent.width - 12px;
+                block: true;
+                ghost: true;
+                label: I18n.t("sessionRail.archive");
+                clicked => { menu.close(); root.archive(); }
+            }
+        }
+    }
+}
+
+export component SessionRail inherits Rectangle {
+    in property <bool> overlay;
+    in property <string> project-name;
+    callback open-project();
+    callback show-library(destination: LibraryDestination);
+    callback show-chat();
+    callback open-settings();
+    callback rail-resize(width: length);
+
+    property <bool> idle: CodexChat.connection == 2 && !CodexChat.running && !CodexChat.switching;
+    property <string> query: search.text.to-lowercase();
+    property <length> drag-width;
+    property <bool> overlay-active: root.overlay && root.visible;
+    background: Theme.panel;
+
+    changed overlay-active => {
+        if (root.overlay-active) { search.focus(); }
+    }
+
+    if root.overlay: TouchArea { }
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding: Theme.space-sm;
+        spacing: Theme.space-sm;
+
+        search := SearchField {
+            placeholder: I18n.t("sessionRail.search");
+            esc-passes: root.overlay;
+            accessible-role: groupbox;
+            accessible-label: self.placeholder;
+            edited(value) => { list.content-y = 0px; }
+        }
+
+        VerticalLayout {
+            spacing: 1px;
+            RailEntry {
+                label: I18n.t("sessionRail.projects");
+                glyph: Glyph.folder;
+                detail: root.project-name == "" ? I18n.t("sessionRail.projectSettings") : root.project-name;
+                activated => { root.open-project(); }
+            }
+            RailEntry {
+                label: I18n.t("sessionRail.community");
+                glyph: Glyph.chat;
+                activated => { root.show-library(LibraryDestination.community); }
+            }
+            RailEntry {
+                label: I18n.t("sessionRail.library");
+                glyph: Glyph.image;
+                activated => { root.show-library(LibraryDestination.project); }
+            }
+        }
+
+        Rectangle { height: 1px; background: Theme.line; }
+        HorizontalLayout {
+            padding-left: Theme.space-sm;
+            spacing: Theme.space-xs;
+            Text {
+                text: I18n.t("sessionRail.conversations");
+                color: Theme.fg-muted;
+                font-size: Theme.fs;
+                font-weight: Theme.weight-title;
+                min-width: 0px;
+                overflow: elide;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            FocusButton {
+                label: I18n.t("sessionRail.refresh");
+                glyph: Glyph.reset;
+                square: true;
+                ghost: true;
+                enabled: root.idle;
+                clicked => { CodexChat.sessions-refresh(); }
+            }
+            FocusButton {
+                label: I18n.t("sessionRail.newSession");
+                glyph: Glyph.plus;
+                square: true;
+                ghost: true;
+                enabled: root.idle;
+                clicked => { root.show-chat(); CodexChat.session-new(); }
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: 0px;
+            max-height: root.height;
+            list := Flickable {
+                width: parent.width;
+                height: parent.height;
+                content-width: self.width;
+                content-height: max(self.height, rows.preferred-height);
+                interactive: self.content-height > self.height;
+                changed content-height => {
+                    self.content-y = max(self.height - self.content-height, min(0px, self.content-y));
+                }
+
+                rows := VerticalLayout {
+                    y: 0px;
+                    width: list.width;
+                    height: self.preferred-height;
+                    spacing: 0px;
+                    for session in CodexChat.sessions: RailEntry {
+                        property <string> lower: self.label.to-lowercase();
+                        property <bool> matches: !session.archived && (root.query == ""
+                            || self.lower.replace-all(root.query, "") != self.lower);
+                        visible: self.matches;
+                        height: self.matches ? 34px : 0px;
+                        conversation: true;
+                        label: session.title == "" ? I18n.t("sessionRail.untitled") : session.title;
+                        pending: CodexChat.switching && session.id == CodexChat.pending-session-id;
+                        stamp: self.pending ? I18n.t("codexChat.switching") : session.updated;
+                        detail: session.updated;
+                        glyph: self.pending ? Glyph.clock : session.running ? Glyph.sparkle : session.unread ? Glyph.clock : Glyph.chat;
+                        selected: session.id == CodexChat.active-session-id;
+                        enabled: self.matches && root.idle;
+                        activated => {
+                            root.show-chat();
+                            if (session.id != CodexChat.thread-id) { CodexChat.session-open(session.id); }
+                        }
+                        archive => { CodexChat.session-archive(session.id); }
+                        reveal => {
+                            if (self.y + list.content-y < 0px) {
+                                list.content-y = -self.y;
+                            } else if (self.y + self.height + list.content-y > list.height) {
+                                list.content-y = list.height - self.y - self.height;
+                            }
+                        }
+                    }
+                }
+            }
+            if rows.preferred-height == 0px: Text {
+                x: Theme.space-sm;
+                y: Theme.space-sm;
+                width: parent.width - 2 * Theme.space-sm;
+                text: root.query == "" ? I18n.t("sessionRail.empty") : I18n.t("sessionRail.noResults");
+                color: Theme.fg-muted;
+                font-size: Theme.fs;
+                wrap: word-wrap;
+            }
+            ThinScrollbar {
+                x: parent.width - 2px;
+                height: parent.height;
+                viewport: list.height;
+                content: list.content-height;
+                offset: -list.content-y;
+                scrolled(to) => { list.content-y = -to; }
+            }
+        }
+
+        Rectangle { height: 1px; background: Theme.line; }
+        HorizontalLayout {
+            padding-left: Theme.space-sm;
+            spacing: Theme.space-sm;
+            VerticalLayout {
+                alignment: center;
+                Icon { glyph: Glyph.rows; size: 14px; tint: Theme.fg-muted; }
+            }
+            Text {
+                text: I18n.t("sessionRail.localAccount");
+                color: Theme.fg;
+                font-size: Theme.fs;
+                min-width: 0px;
+                overflow: elide;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            FocusButton {
+                label: I18n.t("sessionRail.openSettings");
+                glyph: Glyph.settings;
+                square: true;
+                ghost: true;
+                clicked => { root.open-settings(); }
+            }
+        }
+    }
+
+    Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }
+    if !root.overlay: ColSplitter {
+        x: parent.width - 3px;
+        width: 6px;
+        pressed => { root.drag-width = root.width; }
+        moved(delta) => { root.rail-resize(root.drag-width + delta); }
+    }
+}

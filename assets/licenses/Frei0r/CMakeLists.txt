@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.20)
+project(BobbyCatFrei0rSamples LANGUAGES C)
+set(FREI0R_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../frei0r-v2.4.1")
+foreach(plugin IN ITEMS invert0r contrast0r brightness)
+    add_library(${plugin} SHARED "${FREI0R_SOURCE}/src/filter/${plugin}/${plugin}.c")
+    target_include_directories(${plugin} PRIVATE "${FREI0R_SOURCE}/include")
+    set_target_properties(${plugin} PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON C_STANDARD 17)
+endforeach()

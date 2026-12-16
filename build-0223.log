@@ -1,0 +1,303 @@
+   Compiling wgpu-hal v30.0.1 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\patches\wgpu-hal)
+   Compiling wgpu-core-deps-windows-linux-android v30.0.1
+   Compiling wgpu-core v30.0.1
+   Compiling wgpu v30.0.1
+   Compiling concat-core v0.2.23 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat-core)
+   Compiling ring v0.17.14
+   Compiling rustls v0.23.46
+   Compiling rustls-webpki v0.103.16
+   Compiling concat-project v0.2.23 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat-project)
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:347:9
+    |
+347 |         media_id: String,
+    |         ^^^^^^^^^^^^^^^^
+    |
+    = note: requested on the command line with `-W missing-docs`
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:349:9
+    |
+349 |         favorite: Option<bool>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:351:9
+    |
+351 |         tags: Option<Vec<String>>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:356:9
+    |
+356 |         clip_id: String,
+    |         ^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:357:9
+    |
+357 |         item: NewMedia,
+    |         ^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:358:9
+    |
+358 |         plugin_id: String,
+    |         ^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:359:9
+    |
+359 |         parameters: std::collections::BTreeMap<u32, f64>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:360:9
+    |
+360 |         render_id: String,
+    |         ^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:365:9
+    |
+365 |         clip_id: String,
+    |         ^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:366:9
+    |
+366 |         bypassed: bool,
+    |         ^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3092:5
+     |
+3092 |     pub original: String,
+     |     ^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3093:5
+     |
+3093 |     pub original_stream: Option<u32>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3094:5
+     |
+3094 |     pub processed: String,
+     |     ^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3095:5
+     |
+3095 |     pub render_id: String,
+     |     ^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3096:5
+     |
+3096 |     pub plugin_id: String,
+     |     ^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3097:5
+     |
+3097 |     pub parameters: std::collections::BTreeMap<u32, f64>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3098:5
+     |
+3098 |     pub bypassed: bool,
+     |     ^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a method
+    --> crates\concat-project\src\model.rs:4115:5
+     |
+4115 |     pub fn is_favorite(&self) -> bool {
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a method
+    --> crates\concat-project\src\model.rs:4119:5
+     |
+4119 |     pub fn tags(&self) -> impl Iterator<Item = &str> {
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `concat-project` (lib) generated 19 warnings
+   Compiling concat-effects v0.2.23 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat-effects)
+   Compiling concat-media v0.2.23 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat-media)
+   Compiling ureq v2.12.1
+   Compiling concat-log v0.2.23 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat-log)
+   Compiling concat-render v0.2.23 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat-render)
+   Compiling concat-vision v0.2.23 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat-vision)
+   Compiling concat-plugin v0.2.23 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat-plugin)
+   Compiling i-slint-core v1.18.1
+   Compiling whisper-rs-sys v0.15.0 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\patches\whisper-rs-sys)
+warning: variable does not need to be mutable
+   --> patches\whisper-rs-sys\build.rs:154:13
+    |
+154 |         let mut bindings = bindgen::Builder::default()
+    |             ----^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `whisper-rs-sys` (build script) generated 1 warning
+   Compiling concat-export v0.2.23 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat-export)
+   Compiling concat-text v0.2.23 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat-text)
+   Compiling concat-worker v0.2.23 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat-worker)
+   Compiling i-slint-renderer-skia v1.18.1 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\patches\i-slint-renderer-skia)
+   Compiling concat-host v0.2.23 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat-host)
+warning: missing documentation for a struct
+  --> crates\concat-host\src\project_history.rs:23:1
+   |
+23 | pub struct Snapshot {
+   | ^^^^^^^^^^^^^^^^^^^
+   |
+   = note: requested on the command line with `-W missing-docs`
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:25:5
+   |
+25 |     pub saved_at: SystemTime,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct
+  --> crates\concat-host\src\project_history.rs:28:1
+   |
+28 | pub struct Recovery {
+   | ^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:30:5
+   |
+30 |     pub name: String,
+   |     ^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:31:5
+   |
+31 |     pub timelines: usize,
+   |     ^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:32:5
+   |
+32 |     pub clips: usize,
+   |     ^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:33:5
+   |
+33 |     pub missing_media: usize,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct
+  --> crates\concat-host\src\project_storage.rs:12:1
+   |
+12 | pub struct CacheUsage {
+   | ^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_storage.rs:13:5
+   |
+13 |     pub bytes: u64,
+   |     ^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_storage.rs:14:5
+   |
+14 |     pub proxy_bytes: u64,
+   |     ^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_storage.rs:15:5
+   |
+15 |     pub rebuildable_bytes: u64,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a function
+  --> crates\concat-host\src\project_storage.rs:18:1
+   |
+18 | pub fn cache_dir(project: &Path) -> PathBuf {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a function
+  --> crates\concat-host\src\project_storage.rs:22:1
+   |
+22 | pub fn proxy_dir(project: &Path) -> PathBuf {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a function
+  --> crates\concat-host\src\project_storage.rs:67:1
+   |
+67 | pub fn inspect(project: &Path, referenced: &[String]) -> Result<CacheUsage, String> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `concat-host` (lib) generated 14 warnings
+   Compiling i-slint-renderer-software v1.18.1
+   Compiling concat-server v0.2.23 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat-server)
+   Compiling whisper-rs v0.16.0
+   Compiling i-slint-backend-winit v1.18.1
+   Compiling concat-api v0.2.23 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat-api)
+   Compiling concat v0.2.23 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat)
+   Compiling i-slint-backend-selector v1.18.1
+   Compiling concat-agent v0.2.23 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat-agent)
+   Compiling concat-autoedit v0.2.23 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat-autoedit)
+   Compiling slint v1.18.1
+   Compiling concat-speech v0.2.23 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat-speech)
+   Compiling concat-mcp v0.2.23 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat-mcp)
+warning: concat@0.2.23: warning: The property 'viewport-height' has been deprecated. Please use 'content-height' instead
+warning: concat@0.2.23:     --> E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat\ui\primitives\modal.slint:256:17
+warning: concat@0.2.23:      |
+warning: concat@0.2.23:  256 |                 viewport-height: Math.max(self.height, content.preferred-height);
+warning: concat@0.2.23:      |                 ^^^^^^^^^^^^^^^
+warning: concat@0.2.23:      |
+warning: concat@0.2.23: warning: The property 'viewport-height' has been deprecated. Please use 'content-height' instead
+warning: concat@0.2.23:     --> E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat\ui\primitives\modal.slint:260:38
+warning: concat@0.2.23:      |
+warning: concat@0.2.23:  260 |                     height: scroller.viewport-height;
+warning: concat@0.2.23:      |                                      ^^^^^^^^^^^^^^^
+warning: concat@0.2.23: warning: The property 'viewport-width' has been deprecated. Please use 'content-width' instead
+warning: concat@0.2.23:     --> E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat\ui\workspace\music-ducking.slint:172:13
+warning: concat@0.2.23:      |
+warning: concat@0.2.23:  172 |             viewport-width: self.width;
+warning: concat@0.2.23:      |             ^^^^^^^^^^^^^^
+warning: concat@0.2.23: warning: The property 'viewport-height' has been deprecated. Please use 'content-height' instead
+warning: concat@0.2.23:     --> E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat\ui\workspace\music-ducking.slint:173:13
+warning: concat@0.2.23:      |
+warning: concat@0.2.23:  173 |             viewport-height: ranges.preferred-height;
+warning: concat@0.2.23:      |             ^^^^^^^^^^^^^^^
+warning: concat@0.2.23: warning: The property 'viewport-width' has been deprecated. Please use 'content-width' instead
+warning: concat@0.2.23:     --> E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat\ui\dialogs\clip-audio-review.slint:81:13
+warning: concat@0.2.23:      |
+warning: concat@0.2.23:   81 |             viewport-width: self.width;
+warning: concat@0.2.23:      |             ^^^^^^^^^^^^^^
+warning: concat@0.2.23: warning: The property 'viewport-height' has been deprecated. Please use 'content-height' instead
+warning: concat@0.2.23:     --> E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat\ui\dialogs\clip-audio-review.slint:82:13
+warning: concat@0.2.23:      |
+warning: concat@0.2.23:   82 |             viewport-height: intervals.preferred-height;
+warning: concat@0.2.23:      |             ^^^^^^^^^^^^^^^
+warning: concat@0.2.23: warning: Component is neither used nor exported
+warning: concat@0.2.23:     --> E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat\ui\start.slint:1331:1
+warning: concat@0.2.23:      |
+warning: concat@0.2.23: 1331 | / component TextLink inherits Pressable {
+warning: concat@0.2.23: 1332 | |     in property <string> text;
+warning: concat@0.2.23: 1333 | |
+warning: concat@0.2.23: 1334 | |     label: root.text;
+warning: concat@0.2.23: ...    |
+warning: concat@0.2.23: 1359 | | }
+warning: concat@0.2.23:      | |_^
+warning: concat@0.2.23: warning: Component is neither used nor exported
+warning: concat@0.2.23:     --> E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat\ui\start.slint:1496:1
+warning: concat@0.2.23:      |
+warning: concat@0.2.23: 1496 | / component LearnGrid inherits Rectangle {
+warning: concat@0.2.23: 1497 | |     in property <[LearnItem]> items;
+warning: concat@0.2.23: 1498 | |
+warning: concat@0.2.23: 1499 | |     callback link(name: string);
+warning: concat@0.2.23: ...    |
+warning: concat@0.2.23: 1517 | | }
+warning: concat@0.2.23:      | |_^
+   Compiling concat-script v0.2.23 (E:\bobbycat\Codex工作区\integrate-kimi05-final-9e4a2396\src\crates\concat-script)
+    Finished `dev` profile [unoptimized] target(s) in 16m 06s

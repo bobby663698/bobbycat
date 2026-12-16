@@ -1,0 +1,20 @@
+id = "bobbycat.voice-quote"
+name = "口播 · 引语"
+language = "Chinese"
+order = 77
+offsetY = 0.23
+sample = "口播"
+
+[style]
+content = "每一次尝试都有意义。"
+fontFamily = "Noto Sans CJK SC"
+fontWeight = 600
+fontSize = 0.046
+color = "#FAF3E0"
+align = "center"
+maxWidth = 0.78
+lineHeight = 1.2
+background = "#302319"
+backgroundRadius = 0.014
+backgroundPaddingY = 0.012
+shadow = false

@@ -1,0 +1,436 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah
+
+//! The source preview: a file from the library seen and heard on its own,
+//! before it is anywhere near the timeline (#197).
+//!
+//! A click on a video or a still in the bin shows it on the monitor,
+//! paused at its start, with a chip that names it; Play and Space play it,
+//! the monitor's timecode moves through it. A click on a sound plays it at
+//! once, with a line moving across its card; a second click pauses it.
+//! The timeline is not touched: the monitor and the speakers are lent a
+//! scratch copy of the project holding the one clip, and given back the
+//! moment the person clicks the timeline or the chip's cross.
+
+use std::sync::Arc;
+
+use concat_project::Command;
+use concat_project::commands::{self, IdMint};
+use concat_project::model::{MediaKind, Project};
+
+use crate::studio::Studio;
+use crate::ui::SourcePreview;
+use slint::{ComponentHandle, SharedString};
+
+/// The file lent to the monitor and the speakers.
+pub struct Source {
+    pub media_id: String,
+    pub(crate) return_to_ai: bool,
+    pub(crate) return_to_tracking: bool,
+    preparing_titles: bool,
+    pub name: String,
+    pub kind: MediaKind,
+    /// The bin's row for the file, for its card to show the playing line;
+    /// -1 for a sound from the Audio page.
+    pub row: i32,
+    /// The Audio page's card for the file, or empty for one in the bin.
+    pub card: String,
+    /// The scratch project flattened, as the monitor draws it.
+    pub clips: Arc<Vec<concat_export::ExportClip>>,
+    pub duration: f64,
+    pub time: f64,
+    pub playing: bool,
+    /// Follows the speakers' clock while it plays.
+    timer: slint::Timer,
+}
+
+fn scratch_kind(timeline: &concat_project::model::Timeline) -> MediaKind {
+    use concat_project::model::ClipKind;
+
+    let has_picture = timeline.clips.iter().any(|clip| {
+        (clip.kind.is_visual() || matches!(clip.kind, ClipKind::Text | ClipKind::Shape))
+            && timeline
+                .tracks
+                .iter()
+                .any(|track| track.id == clip.track_id && track.visible)
+    });
+    if has_picture {
+        MediaKind::Video
+    } else {
+        MediaKind::Audio
+    }
+}
+
+/// The project as it is, with its active timeline holding only `media_id`
+/// from zero: what the source preview draws and plays.
+fn scratch(project: &Project, media_id: &str) -> Option<Project> {
+    let mut scratch = project.clone();
+    let timeline = scratch.active_mut();
+    timeline.clips.clear();
+    if timeline.tracks.is_empty() {
+        return None;
+    }
+    commands::apply(
+        &mut scratch,
+        &mut IdMint::default(),
+        Command::AddClipAtFirstFree {
+            media_id: media_id.to_owned(),
+            start: 0.0,
+        },
+    )
+    .ok()?;
+    Some(scratch)
+}
+
+impl Studio {
+    /// A card was clicked. A sound plays, or pauses when it is the one
+    /// playing; a picture goes on the monitor, paused at its start.
+    pub fn preview_media(&mut self, media_id: &str, row: i32) {
+        if let Some(source) = self.source.as_ref()
+            && source.media_id == media_id
+            && source.card.is_empty()
+        {
+            if source.kind == MediaKind::Audio {
+                self.source_toggle();
+            }
+            return;
+        }
+        let Some(media) = self.project().media_by_id(media_id).cloned() else {
+            return;
+        };
+        let Some(project_dir) = self
+            .session
+            .as_ref()
+            .map(|session| std::path::PathBuf::from(session.path()))
+        else {
+            return;
+        };
+        let Some(scratch) = scratch(self.project(), media_id) else {
+            return;
+        };
+        // The timeline stops: the speakers and the monitor are the
+        // source's now.
+        self.pause();
+        if let Some(old) = self.source.take() {
+            old.timer.stop();
+        }
+        let clips = Arc::new(concat_export::flatten::flatten_timeline_in(
+            &scratch,
+            None,
+            Some(&project_dir),
+        ));
+        let duration = scratch
+            .active()
+            .clips
+            .first()
+            .map_or(0.0, |clip| clip.duration);
+        self.host
+            .playback
+            .set_clips_with_assets(project_dir, crate::studio::audio_specs(&clips), Some(self.project()));
+        self.host.playback.seek(0.0);
+        self.source = Some(Source {
+            return_to_ai: false,
+            return_to_tracking: false,
+            preparing_titles: false,
+            media_id: media_id.to_owned(),
+            name: media.name.clone(),
+            kind: media.kind,
+            row,
+            card: String::new(),
+            clips,
+            duration,
+            time: 0.0,
+            playing: false,
+            timer: slint::Timer::default(),
+        });
+        if media.kind == MediaKind::Audio {
+            self.source_toggle();
+        }
+        self.request_preview();
+    }
+
+    /// A card on the Audio page was clicked: its sound plays through the
+    /// speakers as a sound from the bin does, without being in the bin, or
+    /// pauses when it is the one playing. `card` names it for its card's
+    /// playing line.
+    pub fn preview_file(&mut self, card: &str, name: &str, path: &std::path::Path) {
+        if let Some(source) = self.source.as_ref()
+            && source.card == card
+        {
+            self.source_toggle();
+            return;
+        }
+        let Some(project_dir) = self
+            .session
+            .as_ref()
+            .map(|session| std::path::PathBuf::from(session.path()))
+        else {
+            return;
+        };
+        let summary = match concat_host::media::probe(&path.to_string_lossy()) {
+            Ok(summary) => summary,
+            Err(error) => {
+                self.notify(&crate::host::probe_error(&error), true);
+                return;
+            }
+        };
+        // The scratch project with the file in its bin, under an id no
+        // real item has, and the one clip cut from it.
+        let mut scratch = self.project().clone();
+        scratch.media.retain(|item| item.path != summary.path);
+        let mut mint = IdMint::default();
+        mint.adopt_project(&scratch);
+        let Ok(Some(media_id)) = commands::apply(
+            &mut scratch,
+            &mut mint,
+            Command::AddMedia {
+                item: summary.to_new_media(),
+            },
+        )
+        .map(|outcome| outcome.created_id) else {
+            return;
+        };
+        let Some(scratch) = self::scratch(&scratch, &media_id) else {
+            return;
+        };
+        self.pause();
+        if let Some(old) = self.source.take() {
+            old.timer.stop();
+        }
+        let clips = Arc::new(concat_export::flatten::flatten_timeline_in(
+            &scratch,
+            None,
+            Some(&project_dir),
+        ));
+        let duration = scratch
+            .active()
+            .clips
+            .first()
+            .map_or(0.0, |clip| clip.duration);
+        self.host
+            .playback
+            .set_clips_with_assets(project_dir, crate::studio::audio_specs(&clips), Some(self.project()));
+        self.host.playback.seek(0.0);
+        self.source = Some(Source {
+            return_to_ai: false,
+            return_to_tracking: false,
+            preparing_titles: false,
+            media_id,
+            name: name.to_owned(),
+            kind: MediaKind::Audio,
+            row: -1,
+            card: card.to_owned(),
+            clips,
+            duration,
+            time: 0.0,
+            playing: false,
+            timer: slint::Timer::default(),
+        });
+        self.source_toggle();
+        self.request_preview();
+    }
+
+    /// Plays a disposable preview of the two sides of a proposed removal.
+    pub fn preview_pause_join(&mut self, id: &str, start: f64, end: f64) -> bool {
+        let Some(scratch) =
+            concat_project::pause_preview::preview_join(self.project(), id, start, end)
+        else {
+            return false;
+        };
+        self.preview_scratch(&scratch, crate::i18n::t("pauses.listen"))
+    }
+
+    /// Plays a temporary timeline without replacing the open project.
+    pub(crate) fn preview_scratch(&mut self, scratch: &Project, name: String) -> bool {
+        if scratch.active().duration() <= 0.0 {
+            return false;
+        }
+        let Some(session) = self.session.as_ref() else {
+            return false;
+        };
+        let project_dir = std::path::PathBuf::from(session.path());
+        let duration = scratch
+            .active()
+            .clips
+            .iter()
+            .map(|clip| clip.start + clip.duration)
+            .fold(0.0, f64::max);
+        let (width, height) = self.output_size();
+        let kind = scratch_kind(scratch.active());
+        let mut clips =
+            concat_export::flatten::flatten_timeline_in(scratch, None, Some(&project_dir));
+        // Flattening omits titles and shapes. Keep the usual cached pieces
+        // and paint any missing ones before starting the preview clock.
+        let (titles, complete) = self.host.titles.ready(scratch, width, height);
+        let unpainted = (!complete).then(|| clips.clone());
+        clips.extend(titles.into_iter().map(|title| title.clip));
+        let clips = Arc::new(clips);
+        self.pause();
+        if let Some(old) = self.source.take() {
+            old.timer.stop();
+        }
+        self.host
+            .playback
+            .set_clips_with_assets(project_dir, crate::studio::audio_specs(&clips), Some(self.project()));
+        self.host.playback.seek(0.0);
+        self.source = Some(Source {
+            return_to_ai: false,
+            return_to_tracking: false,
+            preparing_titles: !complete,
+            media_id: String::new(),
+            name,
+            kind,
+            row: -1,
+            card: String::new(),
+            clips: Arc::clone(&clips),
+            duration,
+            time: 0.0,
+            playing: false,
+            timer: slint::Timer::default(),
+        });
+        if let Some(mut media) = unpainted {
+            let project = scratch.clone();
+            let titles = Arc::clone(&self.host.titles);
+            crate::host::spawn_long_in_project(
+                move || {
+                    media.extend(
+                        titles
+                            .clips(&project, width, height)
+                            .into_iter()
+                            .map(|title| title.clip),
+                    );
+                    Arc::new(media)
+                },
+                move |studio, _, _, painted| {
+                    // An older painting cannot replace a newer preview or
+                    // restart a source the user already closed.
+                    let Some(source) = studio
+                        .source
+                        .as_mut()
+                        .filter(|source| Arc::ptr_eq(&source.clips, &clips))
+                    else {
+                        return;
+                    };
+                    source.clips = painted;
+                    source.preparing_titles = false;
+                    studio.source_toggle();
+                    studio.request_preview();
+                },
+            );
+        } else {
+            self.source_toggle();
+        }
+        self.request_preview();
+        true
+    }
+
+    /// Back to the timeline: its picture on the monitor, its sound in the
+    /// speakers, the transport where the playhead was.
+    pub fn close_source(&mut self) {
+        let Some(source) = self.source.take() else {
+            return;
+        };
+        source.timer.stop();
+        self.host.playback.pause();
+        self.sync_audio();
+        self.host.playback.seek(f64::from(self.playhead));
+        self.request_preview();
+        if source.return_to_ai {
+            self.ai.return_from_preview();
+        }
+        if source.return_to_tracking {
+            self.track.return_from_preview();
+        }
+        self.music_ducking.return_from_preview();
+    }
+
+    /// Play or pause the source, from where it stands; from its start
+    /// again once it has played to the end.
+    pub fn source_toggle(&mut self) {
+        let Some(source) = self.source.as_mut() else {
+            return;
+        };
+        if source.preparing_titles {
+            return;
+        }
+        if source.playing {
+            source.playing = false;
+            source.timer.stop();
+            self.host.playback.pause();
+            return;
+        }
+        if source.time >= source.duration - 1e-3 {
+            source.time = 0.0;
+        }
+        source.playing = true;
+        self.host.playback.play(source.time);
+        source.timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(16),
+            || {
+                crate::host::Shell::with(|shell, app| {
+                    let mut studio = shell.studio.borrow_mut();
+                    let position = studio.host.playback.position_now();
+                    let Some(source) = studio.source.as_mut() else {
+                        return;
+                    };
+                    source.time = position.min(source.duration);
+                    let ended = source.time >= source.duration;
+                    if ended {
+                        source.playing = false;
+                        source.timer.stop();
+                    }
+                    if ended {
+                        studio.host.playback.pause();
+                    }
+                    studio.request_preview();
+                    studio.publish_source(&app);
+                });
+            },
+        );
+        self.wake_meters();
+    }
+
+    /// The monitor's timecode moved through the source.
+    pub fn source_seek(&mut self, seconds: f64) {
+        let Some(source) = self.source.as_mut() else {
+            return;
+        };
+        source.time = seconds.clamp(0.0, source.duration);
+        let time = source.time;
+        if source.playing {
+            self.host.playback.play(time);
+        } else {
+            self.host.playback.seek(time);
+        }
+        self.request_preview();
+    }
+
+    /// What the window shows of the source: the chip, the card's line, the
+    /// monitor's readout.
+    pub fn publish_source(&self, app: &crate::ui::App) {
+        let preview = app.global::<SourcePreview>();
+        match self.source.as_ref() {
+            Some(source) => {
+                preview.set_open(true);
+                preview.set_name(source.name.as_str().into());
+                preview.set_row(source.row);
+                preview.set_card(source.card.as_str().into());
+                preview.set_time(source.time as f32);
+                preview.set_duration(source.duration as f32);
+                preview.set_playing(source.playing);
+                preview.set_progress(if source.duration > 0.0 {
+                    (source.time / source.duration) as f32
+                } else {
+                    0.0
+                });
+            }
+            None => {
+                preview.set_open(false);
+                preview.set_row(-1);
+                preview.set_card(SharedString::new());
+                preview.set_playing(false);
+            }
+        }
+    }
+}

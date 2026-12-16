@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Films and tutorials share one row shape: a tutorial carries its article in
+// `description`, its group in `category`, and its cover in `poster-url`.
+export struct CommunityFilm {
+    owner: string,
+    name: string,
+    title: string,
+    description: string,
+    category: string,
+    duration-sec: float,
+    license: string,
+    poster-url: string,
+    preview-url: string,
+    bytes: int,
+}
+
+export struct SoundClip {
+    path: string,
+    name: string,
+    category: string,
+    seconds: float,
+    license: string,
+    source: string,
+    author: string,
+}
+
+export struct AgentChoice {
+    id: string,
+    name: string,
+    enabled: bool,
+}
+
+export struct AiCandidate {
+    id: string,
+    title: string,
+    rationale: string,
+    change-count: int,
+}

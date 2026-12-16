@@ -1,0 +1,20 @@
+id = "bobbycat.name-speaker"
+name = "姓名条 · 受访者"
+language = "Chinese"
+order = 72
+offsetY = 0.27
+sample = "姓名"
+
+[style]
+content = "林晓　｜　受访者"
+fontFamily = "Noto Sans CJK SC"
+fontWeight = 700
+fontSize = 0.045
+color = "#F8FAFC"
+align = "center"
+maxWidth = 0.78
+lineHeight = 1.2
+background = "#172554"
+backgroundRadius = 0.014
+backgroundPaddingY = 0.012
+shadow = false

@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah and BobbyCat contributors
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Button, Modal } from "../primitives/modal.slint";
+import { FocusRing } from "../primitives/focus-ring.slint";
+import { Select } from "../primitives/select.slint";
+
+export struct SeriesDesignTemplateRow {
+    id: string,
+    name: string,
+}
+
+export struct SeriesDesignTemplatesData {
+    open: bool,
+    busy: bool,
+    can-save: bool,
+    can-apply: bool,
+    replacement-required: bool,
+    status: string,
+}
+
+component DesignTemplateAction inherits Button {
+    public function take-focus() { key.focus(); }
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    key := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    FocusRing { active: key.has-focus; }
+}
+
+export component SeriesDesignTemplates inherits Modal {
+    in property <SeriesDesignTemplatesData> data;
+    in property <[SeriesDesignTemplateRow]> entries;
+    in property <[string]> entry-names;
+    in property <int> selected-index: -1;
+
+    callback kind-picked(kind: int);
+    callback template-picked(id: string);
+    callback save-template(kind: int, name: string, replace: bool);
+    callback apply-template(id: string);
+    callback dismiss();
+    callback restore-entry-focus();
+
+    // Kinds: intro, outro, lower third, captions.
+    private property <int> selected-kind;
+    private property <string> pending-name;
+    private property <int> pending-kind: -1;
+    private property <bool> confirm-replacement: root.data.replacement-required
+        && root.selected-kind == root.pending-kind && name-edit.text == root.pending-name;
+    private property <bool> save-ready: !root.data.busy && root.data.can-save && name-edit.text != "";
+    private property <bool> selected-entry: root.selected-index >= 0 && root.selected-index < root.entries.length;
+    private property <bool> apply-ready: !root.data.busy && root.data.can-apply && root.selected-entry;
+
+    open: root.data.open;
+    title: I18n.t("seriesDesign.title");
+    surface-width: 540px;
+    closed => { root.dismiss(); }
+
+    changed open => {
+        if (root.open) {
+            root.pending-kind = -1;
+            name-edit.text = "";
+            root.selected-kind = 0;
+            root.kind-picked(root.selected-kind);
+            kind-select.take-focus();
+        } else {
+            root.restore-entry-focus();
+        }
+    }
+
+    changed selected-index => { entry-select.current = root.selected-index; }
+
+    scope := FocusScope {
+        focus-on-tab-navigation: false;
+        focus-on-click: false;
+        min-height: form.min-height;
+        preferred-height: form.preferred-height;
+        capture-key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.dismiss();
+                return accept;
+            }
+            if (event.text == Key.Tab || event.text == Key.Backtab) {
+                return reject;
+            }
+            if (name-edit.has-focus) {
+                return reject;
+            }
+            if (event.modifiers.control || event.modifiers.alt || event.modifiers.meta) {
+                return accept;
+            }
+            if (event.text == Key.UpArrow || event.text == Key.DownArrow
+                || event.text == Key.Return || event.text == " ") {
+                return reject;
+            }
+            return accept;
+        }
+        key-pressed(event) => {
+            return (event.text == Key.Tab || event.text == Key.Backtab) ? reject : accept;
+        }
+        capture-key-released(event) => { return accept; }
+
+        form := VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+
+            Text {
+                text: I18n.t("seriesDesign.part");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+            }
+
+            FocusScope {
+                height: Theme.h;
+                focus-on-tab-navigation: false;
+                focus-on-click: false;
+                capture-key-pressed(event) => {
+                    if (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift)) {
+                        dismiss-action.take-focus();
+                        return accept;
+                    }
+                    return reject;
+                }
+
+                kind-select := Select {
+                    accessible-role: combobox;
+                    accessible-label: I18n.t("seriesDesign.part");
+                    options: [I18n.t("seriesDesign.intro"), I18n.t("seriesDesign.outro"),
+                        I18n.t("seriesDesign.lowerThird"), I18n.t("seriesDesign.captions"),
+                        I18n.t("mediaPane.transitions"), I18n.t("series.partColor")];
+                    current <=> root.selected-kind;
+                    changed(index) => {
+                        root.pending-kind = -1;
+                        root.kind-picked(index);
+                    }
+                }
+            }
+
+            Text {
+                text: I18n.t("seriesDesign.templateName");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                Rectangle {
+                    min-height: 28px;
+                    preferred-height: 28px;
+                    horizontal-stretch: 1;
+                    border-radius: Theme.r;
+                    background: Theme.field;
+                    clip: true;
+
+                    name-viewport := Rectangle {
+                        x: 9px;
+                        width: parent.width - 18px;
+                        clip: true;
+
+                        name-edit := TextInput {
+                            property <length> scroll;
+                            x: min(0px, max(parent.width - self.width - self.text-cursor-width, self.scroll));
+                            width: max(parent.width - self.text-cursor-width, self.preferred-width);
+                            height: self.preferred-height;
+                            y: (parent.height - self.height) / 2;
+                            single-line: true;
+                            color: Theme.fg;
+                            font-size: Theme.fs;
+                            font-family: Theme.font;
+                            selection-background-color: Theme.accent;
+                            selection-foreground-color: Theme.on-accent;
+                            accessible-label: I18n.t("seriesDesign.templateName");
+                            accessible-value: self.text;
+                            edited => { root.pending-kind = -1; }
+                            cursor-position-changed(caret) => {
+                                self.scroll = max(-caret.x, min(self.scroll, parent.width - caret.x - self.text-cursor-width));
+                            }
+                        }
+                    }
+
+                    FocusRing { active: name-edit.has-focus; }
+                }
+
+                save-action := DesignTemplateAction {
+                    label: I18n.t(root.confirm-replacement ? "seriesDesign.replacePart" : "speech.save");
+                    enabled: root.save-ready;
+                    clicked => {
+                        if (root.confirm-replacement) {
+                            root.save-template(root.selected-kind, name-edit.text, true);
+                        } else {
+                            root.pending-kind = root.selected-kind;
+                            root.pending-name = name-edit.text;
+                            root.save-template(root.selected-kind, name-edit.text, false);
+                        }
+                    }
+                }
+            }
+
+            Text {
+                text: I18n.t("mediaPane.myTemplates");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                entry-select := Select {
+                    accessible-role: combobox;
+                    accessible-label: I18n.t("mediaPane.myTemplates");
+                    enabled: !root.data.busy && root.entries.length > 0;
+                    accessible-enabled: self.enabled;
+                    placeholder: I18n.t(root.entries.length > 0 ? "seriesDesign.pickTemplate" : "seriesDesign.noTemplates");
+                    options: root.entry-names;
+                    current: root.selected-index;
+                    changed(index) => {
+                        if (index >= 0 && index < root.entries.length) {
+                            root.template-picked(root.entries[index].id);
+                        }
+                    }
+                }
+
+                apply-action := DesignTemplateAction {
+                    label: I18n.t("common.apply");
+                    enabled: root.apply-ready;
+                    clicked => { root.apply-template(root.entries[root.selected-index].id); }
+                }
+            }
+
+            Text {
+                text: root.confirm-replacement
+                    ? I18n.t("seriesDesign.replaceHint") : root.data.status;
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: 48px;
+                accessible-live-region: polite;
+            }
+
+            footer := FocusScope {
+                focus-on-tab-navigation: false;
+                focus-on-click: false;
+                min-height: footer-row.min-height;
+                preferred-height: footer-row.preferred-height;
+                capture-key-pressed(event) => {
+                    if (event.text == Key.Tab && !event.modifiers.shift) {
+                        kind-select.take-focus();
+                        return accept;
+                    }
+                    return reject;
+                }
+
+                footer-row := HorizontalLayout {
+                    alignment: end;
+
+                    dismiss-action := DesignTemplateAction {
+                        label: I18n.t("common.cancel");
+                        clicked => { root.dismiss(); }
+                    }
+                }
+            }
+        }
+    }
+}
