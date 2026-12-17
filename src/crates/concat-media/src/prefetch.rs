@@ -25,6 +25,7 @@
 //! before any file's waveform or filmstrip is begun.
 
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -154,6 +155,7 @@ struct Queue {
     proxy_running: usize,
     /// The set of proxies used by this playback, or None for original reads.
     playback_proxies: Option<u64>,
+    cache_epoch: u64,
     /// Jobs of any priority running now.
     running: usize,
     closed: bool,
@@ -188,6 +190,22 @@ impl Lane {
     }
 }
 
+/// The resolved files matter when a proxy finishes while the queue is warm.
+/// Keep other instants pinned, including the other side of an upcoming cut.
+struct Pinned {
+    time: f64,
+    frames: Vec<Arc<Frame>>,
+    proxies: Vec<(PathBuf, Option<PathBuf>)>,
+}
+
+impl Pinned {
+    fn current(&self, pool: &ReaderPool) -> bool {
+        self.proxies
+            .iter()
+            .all(|(path, file)| pool.proxy_of(path) == *file)
+    }
+}
+
 /// What the playback jobs share with the prefetcher: the cursor as last
 /// reported, and the frames decoded ahead of it, held until passed.
 struct Shared {
@@ -197,7 +215,7 @@ struct Shared {
     generation: AtomicU64,
     /// Frames decoded ahead, by instant, held so the pool's eviction
     /// cannot take them before they are shown; released once passed.
-    pinned: Mutex<Vec<(f64, Vec<Arc<Frame>>)>>,
+    pinned: Mutex<Vec<Pinned>>,
     /// A frame's worth of slack, in seconds, when deciding what is passed.
     slack: Mutex<f64>,
     /// The output frames queued and not yet decoded, by index, so a
@@ -223,6 +241,7 @@ impl Prefetcher {
                 background_running: 0,
                 proxy_running: 0,
                 playback_proxies: None,
+                cache_epoch: pool.cache_epoch(),
                 running: 0,
                 closed: false,
             }),
@@ -303,11 +322,15 @@ impl Prefetcher {
             .flat_map(|moment| &moment.frames)
             .any(|request| request.proxy && !request.still)
             .then(|| self.shared.pool.proxy_generation());
+        let switched = proxies.is_some() != queue.playback_proxies.is_some();
         let changed = proxies != queue.playback_proxies;
         queue.playback_proxies = proxies;
         let before = lock(&self.shared.cursor).replace(cursor);
-        let continues =
-            !changed && before.is_some_and(|before| cursor.continues(before, frame_seconds));
+        let epoch = self.shared.pool.cache_epoch();
+        let continues = !switched
+            && epoch == queue.cache_epoch
+            && before.is_some_and(|before| cursor.continues(before, frame_seconds));
+        queue.cache_epoch = epoch;
         let generation = if continues {
             self.shared.generation.load(Ordering::Acquire)
         } else {
@@ -321,8 +344,12 @@ impl Prefetcher {
         // between them and queued twice.
         let held: Vec<i64> = {
             let mut pinned = lock(&self.shared.pinned);
-            pinned.retain(|(time, _)| !changed && !cursor.passed(*time, frame_seconds));
-            pinned.iter().map(|(time, _)| index(*time)).collect()
+            pinned.retain(|pin| {
+                continues
+                    && !cursor.passed(pin.time, frame_seconds)
+                    && (!changed || pin.current(&self.shared.pool))
+            });
+            pinned.iter().map(|pin| index(pin.time)).collect()
         };
         if !continues {
             queue.lanes[Priority::Playback as usize].clear();
@@ -336,25 +363,49 @@ impl Prefetcher {
             queued.push(at);
             let shared = Arc::clone(&self.shared);
             queue.lanes[Priority::Playback as usize].push_back(Box::new(move || {
-                let current = || shared.generation.load(Ordering::Acquire) == generation;
+                let current = || {
+                    shared.generation.load(Ordering::Acquire) == generation
+                        && shared.pool.cache_epoch() == epoch
+                };
                 if !current() {
                     return;
                 }
                 let slack = *lock(&shared.slack);
-                let passed = lock(&shared.cursor).is_some_and(|now| now.passed(moment.time, slack));
-                let frames = (!passed).then(|| {
-                    moment
+                let passed =
+                    || lock(&shared.cursor).is_some_and(|now| now.passed(moment.time, slack));
+                let pin = (!passed()).then(|| {
+                    // Pending jobs resolve the current mapping when they run.
+                    // Never pin a read invalidated while the decoder was busy.
+                    let start = shared.pool.proxy_generation();
+                    let proxies = moment
+                        .frames
+                        .iter()
+                        .filter(|request| request.proxy && !request.still)
+                        .map(|request| (request.path.clone(), shared.pool.proxy_of(&request.path)))
+                        .collect();
+                    let frames = moment
                         .frames
                         .iter()
                         .filter_map(|request| shared.pool.frame(request).ok())
-                        .collect()
+                        .collect();
+                    (
+                        start,
+                        Pinned {
+                            time: moment.time,
+                            frames,
+                            proxies,
+                        },
+                    )
                 });
-                // A late decode must not pin an old source or remove the
-                // replacement job after the queue switched to a new proxy.
                 let mut queued = lock(&shared.queued);
                 if current() {
-                    if let Some(frames) = frames {
-                        lock(&shared.pinned).push((moment.time, frames));
+                    if let Some((start, pin)) = pin
+                        && !pin.frames.is_empty()
+                        && pin.frames.len() == moment.frames.len()
+                        && !passed()
+                        && (start == shared.pool.proxy_generation() || pin.current(&shared.pool))
+                    {
+                        lock(&shared.pinned).push(pin);
                     }
                     queued.retain(|queued| *queued != at);
                 }
@@ -390,7 +441,7 @@ impl Prefetcher {
     pub fn held_instants(&self) -> Vec<f64> {
         lock(&self.shared.pinned)
             .iter()
-            .map(|(time, _)| *time)
+            .map(|pin| pin.time)
             .collect()
     }
 
@@ -705,6 +756,120 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
+    #[test]
+    fn pause_and_backward_jump_release_future_pins() {
+        let pool = Arc::new(ReaderPool::new(1024 * 1024, 1));
+        let path = PathBuf::from("memory://titles/seek");
+        pool.hold_still(&path, Arc::new(Frame::black(16, 16)));
+        let prefetcher = Prefetcher::new(pool, 1);
+        for (index, rate) in [(90, 1.0), (30, 1.0), (10, 0.0), (0, 0.0)] {
+            let t = FrameRate::THIRTY.time_of_frame(index + 1);
+            prefetcher.advance(
+                Cursor {
+                    time: index as f64 / 30.0,
+                    direction: Direction::Forward,
+                    rate,
+                },
+                1.0 / 30.0,
+                vec![Moment {
+                    time: t.as_f64(),
+                    frames: vec![FrameRequest::new(&path, t, 16, 16).as_still(true)],
+                }],
+            );
+            prefetcher.drain();
+            assert_eq!(prefetcher.held_instants(), vec![t.as_f64()]);
+        }
+    }
+
+    #[test]
+    fn partial_prefetch_and_cache_clear_both_allow_retry() {
+        let pool = Arc::new(ReaderPool::new(1024 * 1024, 1));
+        let prefetcher = Prefetcher::new(Arc::clone(&pool), 1);
+        let a = PathBuf::from("memory://titles/ready");
+        let b = PathBuf::from("memory://titles/pending");
+        let t = FrameRate::THIRTY.time_of_frame(1);
+        let ask = || {
+            prefetcher.advance(
+                Cursor {
+                    time: 0.0,
+                    direction: Direction::Forward,
+                    rate: 1.0,
+                },
+                1.0 / 30.0,
+                vec![Moment {
+                    time: t.as_f64(),
+                    frames: vec![
+                        FrameRequest::new(&a, t, 16, 16).as_still(true),
+                        FrameRequest::new(&b, t, 16, 16).as_still(true),
+                    ],
+                }],
+            );
+            prefetcher.drain();
+        };
+        pool.hold_still(&a, Arc::new(Frame::black(16, 16)));
+        ask();
+        assert_eq!(prefetcher.held_ahead(), 0);
+        pool.hold_still(&b, Arc::new(Frame::black(16, 16)));
+        ask();
+        assert_eq!(lock(&prefetcher.shared.pinned)[0].frames.len(), 2);
+        let before = pool.asked();
+        pool.clear();
+        ask();
+        assert_eq!(
+            pool.asked() - before,
+            2,
+            "cleared instants must be read again"
+        );
+    }
+
+    #[test]
+    fn a_new_proxy_only_replaces_pins_for_its_own_source() {
+        let a = crate::pool::tests::counting_video("proxy-a", 64, 12);
+        let b = crate::pool::tests::counting_video("proxy-b", 64, 12);
+        let proxy = crate::pool::tests::counting_video("proxy-a-ready", 32, 12);
+        let pool = Arc::new(ReaderPool::new(1024 * 1024, 3));
+        let prefetcher = Prefetcher::new(Arc::clone(&pool), 1);
+        let ask = || {
+            let cursor = Cursor {
+                time: 0.0,
+                direction: Direction::Forward,
+                rate: 1.0,
+            };
+            let ahead = [&a, &b]
+                .into_iter()
+                .enumerate()
+                .map(|(index, path)| {
+                    let t = FrameRate::THIRTY.time_of_frame(index as i64 + 1);
+                    Moment {
+                        time: t.as_f64(),
+                        frames: vec![
+                            FrameRequest::new(path, t, 64, 64)
+                                .at_any_size(true)
+                                .from_proxy(true),
+                        ],
+                    }
+                })
+                .collect();
+            prefetcher.advance(cursor, 1.0 / 30.0, ahead);
+            prefetcher.drain();
+        };
+        ask();
+        let before = pool.stats();
+        pool.adopt_proxy(&a, proxy.clone());
+        ask();
+        assert_eq!(
+            pool.stats().since(before).source_hits,
+            0,
+            "B was already pinned"
+        );
+        assert_eq!(prefetcher.held_ahead(), 2);
+        drop(prefetcher);
+        drop(pool);
+        for path in [a, b, proxy] {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
     /// Equal timeline instants may cross the switch from the original
     /// to a newly ready proxy, or back to an exact paused preview.
     #[test]
@@ -733,7 +898,7 @@ mod tests {
             prefetcher.drain();
             let held = lock(&prefetcher.shared.pinned);
             assert_eq!(held.len(), 1);
-            held[0].1[0].width()
+            held[0].frames[0].width()
         };
         assert_eq!(ask(true), 64, "pending proxy reads the original");
         pool.adopt_proxy(&source, proxy.clone());

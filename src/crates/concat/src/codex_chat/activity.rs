@@ -9,7 +9,7 @@ use crate::ui::{App, CodexChat, CodexChatMessage};
 use concat_project::{Command, Project};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::{
     cell::RefCell,
     collections::VecDeque,
@@ -135,6 +135,26 @@ pub(crate) fn project(app: &App, path: Option<&str>, data: &Path) {
         ui.set_script_status("".into());
         ui.set_log_page(0);
         book.refresh(&ui);
+    });
+    restore_audio(&app.global::<CodexChat>());
+}
+
+// A local receipt is scoped to this project's journal, Codex thread and exact turn/item.
+pub(super) fn restore_audio(ui: &CodexChat) {
+    let model = ui.get_messages();
+    let Some(rows) = model.as_any().downcast_ref::<VecModel<CodexChatMessage>>() else { return; };
+    let thread = ui.get_thread_id();
+    BOOK.with_borrow(|book| {
+        let saved: std::collections::HashMap<_, _> = book.entries.iter()
+            .filter(|e| e.method == "local/pauses" && e.thread == thread.as_str())
+            .map(|e| (e.id.as_str(), e)).collect();
+        for i in 0..rows.row_count() {
+            let Some(mut frame) = rows.row_data(i).filter(|row| !row.audio_id.is_empty()) else { continue; };
+            let entry = saved.get(frame.audio_id.as_str());
+            frame.audio_detail = entry.map_or("", |e| e.args.as_str()).into();
+            frame.clip_id = entry.map_or("", |e| e.clip.as_str()).into();
+            rows.set_row_data(i, frame);
+        }
     });
 }
 
@@ -470,9 +490,6 @@ pub(super) fn bind(ui: &CodexChat) {
         });
     });
     ui.on_change_action(|index, revert| {
-        let Ok(index) = index.parse::<usize>() else {
-            return;
-        };
         crate::host::Shell::with(|shell, app| {
             let ui = app.global::<CodexChat>();
             if ui.get_running() || ui.get_switching() {
@@ -488,7 +505,14 @@ pub(super) fn bind(ui: &CodexChat) {
                 return;
             };
             let action = BOOK.with_borrow(|book| {
-                let e = book.entries.get(index)?;
+                let e = if let Ok(i) = index.parse::<usize>() {
+                    book.entries.get(i)?
+                } else if !revert {
+                    book.entries.iter().rev().find(|e| e.method == "local/pauses"
+                        && e.thread == ui.get_thread_id().as_str() && e.id == index.as_str() && e.status == 1)?
+                } else {
+                    return None;
+                };
                 if book.path != session.path() {
                     return None;
                 }

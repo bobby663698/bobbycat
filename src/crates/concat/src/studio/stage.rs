@@ -140,13 +140,16 @@ impl Studio {
         pictures
             .iter()
             .copied()
+            // Slint only draws handles for selected pictures. Removing an
+            // empty overlay row at every caption boundary stalls playback.
+            // The floor still hit-tests all pictures through stage_hit.
+            .filter(|clip| self.selection.iter().any(|id| id == &clip.id))
             .map(|clip| {
                 let footprint = self.footprint(clip);
-                let selected = self.selection.iter().any(|id| id == &clip.id);
                 let mut item = StageItemData {
                     id: clip.id.as_str().into(),
                     kind: kind_of(clip),
-                    selected,
+                    selected: true,
                     cx: footprint.cx as f32,
                     cy: footprint.cy as f32,
                     w: footprint.w as f32,
@@ -158,8 +161,7 @@ impl Studio {
                     ..Default::default()
                 };
                 // The mask's outline and grips, on the one clip selected.
-                if selected
-                    && self.selection.len() == 1
+                if self.selection.len() == 1
                     && let Some(frame) = self.mask_frame(clip)
                 {
                     let grips = frame.grips().map(|grip| frame.fraction(grip));
@@ -883,4 +885,17 @@ impl Studio {
             }
         }
     }
+}
+
+#[test]
+fn unselected_pictures_remain_clickable_without_empty_overlay_rows() {
+    let (_root, mut studio, id) = crate::studio::edit::sst_tests::seeded();
+    studio.selection.clear();
+    assert!(studio.stage_items(&studio.stage_clips()).is_empty());
+    assert_eq!(studio.stage_hit(0.5, 0.5), Some(id.clone()));
+    studio.selection.push(id.clone());
+    let items = studio.stage_items(&studio.stage_clips());
+    assert_eq!(items.len(), 1);
+    assert!(items[0].selected);
+    assert_eq!(items[0].id.as_str(), id);
 }

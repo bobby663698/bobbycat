@@ -80,7 +80,7 @@ BobbyCat 内置 ACP（Agent Client Protocol）智能体对话，**用大白话�
 
 ## 下载
 
-到 [Releases](https://github.com/bobby663698/bobbycat/releases) 取 Windows 安装包：`BobbyCat-0.3.0-windows-x86_64-setup.exe` 或 `.msi`。
+到 [Releases](https://github.com/bobby663698/bobbycat/releases) 取 Windows 安装包：`BobbyCat-0.3.1-windows-x86_64-setup.exe` 或 `.msi`。
 
 Windows 安装包由 CI 签名（当前是自签证书，发布页附带 `bobbycat-cert.cer`）。信任证书后不再提示「未知发布者」：
 

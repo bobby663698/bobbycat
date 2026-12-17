@@ -45,12 +45,9 @@ export global Meters {
 /// colours belong at -18 and -6 dB, and on a -60 dB scale that is 70% and
 /// 90% of the way up.
 ///
-/// The ramp is painted at full length and revealed by a clipping window, so
-/// a colour always means the same level however far the bar has filled. A
-/// faint copy of it lies under the window, so the unlit track still shows
-/// where yellow and red begin. Nothing animates: the level arrives at the
-/// feed rate, and an animation re-armed on every sample would keep the
-/// window repainting at the monitor's rate instead.
+/// Keep the ramp and peak in the scene even at silence. The first audible
+/// sample then changes only the cover height and the peak line, without
+/// introducing a clipped gradient while the video clock is running.
 component VuBar inherits Rectangle {
     in property <float> value;
     /// The held peak, 0..1; negative hides it.
@@ -63,39 +60,26 @@ component VuBar inherits Rectangle {
     border-radius: 2px;
     clip: true;
 
-    // The ramp's zones, unlit: a hint on the light theme's pale well, where
-    // any more reads as a bar already full.
     Rectangle {
         background: @linear-gradient(0deg,
             Theme.meter-low 0%, Theme.meter-low 64%,
             Theme.meter-mid 72%, Theme.meter-mid 86%,
             Theme.meter-high 92%, Theme.meter-high 100%);
-        opacity: Theme.dark ? 0.13 : 0.06;
     }
 
-    // The reveal window, and the ramp in it, offset back so its stops stay
-    // anchored to the track.
-    window := Rectangle {
-        y: root.height * (1 - root.level);
-        height: root.height * root.level;
-        clip: true;
-        Rectangle {
-            y: -window.y;
-            height: root.height;
-            background: @linear-gradient(0deg,
-                Theme.meter-low 0%, Theme.meter-low 64%,
-                Theme.meter-mid 72%, Theme.meter-mid 86%,
-                Theme.meter-high 92%, Theme.meter-high 100%);
-        }
+    // Leave the same 13% (dark) or 6% (light) of the ramp visible above the level.
+    Rectangle {
+        y: 0;
+        height: root.height * (1 - root.level);
+        background: Theme.well.with-alpha(Theme.dark ? 0.87 : 0.94);
     }
 
     // The held peak: a line across the bar, kept whole at either end.
-    if root.peak >= 0: Rectangle {
+    Rectangle {
         y: Fmt.clamp(Math.round((root.height * (1 - root.hold)) / 1px) - 1,
             0, root.height / 1px - 2) * 1px;
         height: 2px;
-        background: Theme.fg;
-        opacity: 0.9;
+        background: Theme.fg.with-alpha(root.peak >= 0 ? 0.9 : 0.0);
     }
 }
 

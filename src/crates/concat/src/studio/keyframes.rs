@@ -2056,11 +2056,7 @@ impl Studio {
                 .position(|size| *size == (width as i32, height as i32))
                 .map_or(-1, |index| index as i32),
         );
-        let quality = self.quality_of();
-        editor.set_quality_index(quality as i32);
-        let (preview_width, preview_height) =
-            crate::panes::monitor::MonitorPane::frame_size(quality, (width, height));
-        editor.set_preview_dimensions(format!("{preview_width} × {preview_height}").into());
+        self.publish_quality(app);
         use concat_host::proxy::Status::{Failed, Pending, Ready};
         let (ready, pending, failed) = if self.prefs.proxies {
             self.proxied

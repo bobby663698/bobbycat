@@ -5,6 +5,7 @@
 
 pub(crate) mod activity;
 pub(crate) mod agents;
+mod audio;
 mod change;
 pub(crate) mod delivery;
 mod message;
@@ -32,7 +33,7 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const TEXT_INTERVAL: Duration = Duration::from_millis(40);
 
 enum Action {
-    Send(String, usize, Instant, Option<delivery::Request>, u64, bool),
+    Send(String, usize, Instant, Option<delivery::Request>, u64, bool, Option<audio::Review>),
     Stop,
     /// Restore an earlier Codex thread by id.
     Resume(String),
@@ -171,6 +172,8 @@ pub fn bind(app: &App, host: &crate::host::Host) {
 
     let handle = app.as_weak();
     let control = connection.clone();
+    let audio_control = audio::Control::default();
+    let stop_audio = audio_control.clone();
     ui.on_send(move |text| {
         let Some(app) = handle.upgrade() else { return };
         let ui = app.global::<CodexChat>();
@@ -192,15 +195,19 @@ pub fn bind(app: &App, host: &crate::host::Host) {
         } else { None };
         let epoch = crate::host::project_epoch();
         let mut open = false;
+        let mut review = None;
         crate::host::Shell::with(|shell, _| {
-            open = shell.studio.try_borrow().is_ok_and(|studio| studio.session.is_some());
+            if let Ok(studio) = shell.studio.try_borrow() && let Some(session) = &studio.session {
+                open = true;
+                review = audio_control.arm(draft, epoch, studio.edit_revision(), session.path());
+            }
         });
         ui.set_script_turn(proposal.is_some() || delivery::advice_only(draft));
         ui.set_script_status("".into());
         if control
             .borrow()
             .as_ref()
-            .is_some_and(|sender| sender.send(Action::Send(text, draft_len, started, proposal, epoch, open)).is_ok())
+            .is_some_and(|sender| sender.send(Action::Send(text, draft_len, started, proposal, epoch, open, review)).is_ok())
         {
             ui.set_draft("".into());
             ui.invoke_reference_clear();
@@ -215,6 +222,7 @@ pub fn bind(app: &App, host: &crate::host::Host) {
     });
     let stop_control = connection.clone();
     ui.on_stop(move || {
+        stop_audio.cancel();
         if let Some(sender) = stop_control.borrow().as_ref() {
             let _ = sender.send(Action::Stop);
         }
@@ -433,6 +441,17 @@ pub(crate) fn find_codex() -> Option<PathBuf> {
         .find_map(|dir| cli_candidate(dir.join("codex.exe")));
     if let Some(exe) = discovery_result("PATH", from_path) {
         return Some(exe);
+    }
+
+    // WorkBuddy sandbox: the CLI lives under the user's ~/.codex tree, not on
+    // PATH. Probe this before the WindowsApps branch, whose enumeration can be
+    // denied by ACL even when the executable itself is runnable.
+    if let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
+        for rel in [r".codex\.sandbox-bin\codex.exe", r".codex\bin\codex.exe"] {
+            if let Some(exe) = discovery_result("UserHome", cli_candidate(home.join(rel))) {
+                return Some(exe);
+            }
+        }
     }
 
     let system = PathBuf::from(std::env::var_os("SystemRoot")?).join("System32");
@@ -1228,7 +1247,9 @@ fn event_row(method: &str, params: &Value) -> Option<CodexChatMessage> {
     }
 }
 
-fn publish_process(target: &Weak<App>, thread: &str, turn: &Turn, event: &Value) {
+fn publish_process(
+    target: &Weak<App>, thread: &str, turn: &Turn, event: &Value, review: Option<&mut audio::Review>,
+) {
     let method = event["method"].as_str().unwrap_or_default();
     if !matches!(
         method,
@@ -1250,6 +1271,9 @@ fn publish_process(target: &Weak<App>, thread: &str, turn: &Turn, event: &Value)
     let update_only = method == "item/updated" && item["type"].is_null();
     let receipt = tool_receipt(item);
     let editor = item["server"] == "bobbycat" && item["type"] == "mcpToolCall";
+    let sample = if method == "item/completed" && !turn.pending_stop {
+        review.and_then(|review| review.request(item))
+    } else { None };
     if editor {
         let state = match row.status {
             0 => "running",
@@ -1296,6 +1320,13 @@ fn publish_process(target: &Weak<App>, thread: &str, turn: &Turn, event: &Value)
         activity::record(&ui, &thread, &turn, &method, &row, editor);
         // Keep the event journal's sanitized argument JSON intact.
         show_receipt(&mut row, receipt);
+        if sample.is_some() {
+            row.audio_id = audio::key(&turn, &row.item_id).into();
+        } else if let Some((_, old)) = &previous && !old.audio_id.is_empty() && row.status == 1 {
+            row.audio_id = old.audio_id.clone();
+            row.audio_detail = old.audio_detail.clone();
+            row.clip_id = old.clip_id.clone();
+        }
         // The streaming assembler owns the actual reply bubble.
         if row.kind == "text" {
             return;
@@ -1310,6 +1341,9 @@ fn publish_process(target: &Weak<App>, thread: &str, turn: &Turn, event: &Value)
         }
         if method == "item/completed" {
             regroup(&ui);
+            if let Some(sample) = sample {
+                sample.start(thread, turn);
+            }
         }
     });
 }
@@ -1695,6 +1729,11 @@ fn resume_session(
                     let pending = item["status"] == "inProgress";
                     if let Some(mut row) = process_row(item, pending) {
                         show_receipt(&mut row, tool_receipt(item));
+                        if row.status == 1 && item["tool"] == "preview_frame" && item["server"] == "bobbycat"
+                            && let Some(id) = turn["id"].as_str() && !row.item_id.is_empty()
+                        {
+                            row.audio_id = audio::key(id, &row.item_id).into();
+                        }
                         if pending && turn["status"] != "inProgress" {
                             row.status = 3;
                         }
@@ -1726,7 +1765,8 @@ fn resume_session(
                 let text = if role == "user" {
                     let text = text.split_once(delivery::MARKER).map_or(text, |(draft, _)| draft);
                     let draft = text.split_once(MARKDOWN_CONTEXT).map_or(text, |(draft, _)| draft);
-                    draft.strip_suffix(REVIEW_FRAMES).or_else(|| draft.strip_suffix(ROUGH_CUT)).unwrap_or(draft)
+                    draft.strip_suffix(REVIEW_FRAMES).or_else(|| draft.strip_suffix(audio::PROMPT))
+                        .or_else(|| draft.strip_suffix(ROUGH_CUT)).unwrap_or(draft)
                 } else { delivery::visible(text) };
                 rows.push(CodexChatMessage { role: role.into(), kind: "text".into(), text: text.into(), ..Default::default() });
             }
@@ -1757,6 +1797,7 @@ fn finish_session_switch(target: &Weak<App>, thread: &str, result: ChatResult<Ve
                 ui.set_active_session_id(id.into());
                 sync_active_title(&ui);
                 ui.set_messages(ModelRc::new(VecModel::from(rows)));
+                activity::restore_audio(&ui);
                 regroup(&ui);
                 activity::refresh(&ui);
                 delivery::resume(&ui);
@@ -1842,7 +1883,10 @@ fn chat_input(text: &str, draft: &str) -> ChatResult<String> {
     const UNREADABLE: &str = "无法读取 Markdown。请检查本机文件路径和权限，或用 + 重新选择文件。";
     let mut input = text.to_owned();
     match draft.split_whitespace().next() {
-        Some("/审片") => input.push_str(REVIEW_FRAMES),
+        Some("/审片") => input.push_str(match audio::intent(draft)? {
+            audio::Intent::Audio(_) => audio::PROMPT,
+            audio::Intent::Frames => REVIEW_FRAMES,
+        }),
         Some("/粗剪") => input.push_str(ROUGH_CUT),
         _ => {}
     }
@@ -2031,6 +2075,7 @@ fn connected(target: &Weak<App>, receive: &Receiver<Action>, last: &mut String,
                 ui.set_progress(CodexProgress::default());
                 ui.invoke_switch_draft(id.as_str().into());
                 ui.set_thread_id(id.into());
+                activity::restore_audio(&ui);
                 regroup(&ui);
                 activity::refresh(&ui);
                 delivery::resume(&ui);
@@ -2112,6 +2157,7 @@ fn connected(target: &Weak<App>, receive: &Receiver<Action>, last: &mut String,
     let mut pending: VecDeque<(String, Value, String)> = VecDeque::new();
     let mut grants = permissions::Grants::default();
     let mut turn_epoch = crate::host::project_epoch();
+    let mut audio_review = None;
     let mut open_project = false;
     let mut visible = String::new();
     let mut card_id = 0u64;
@@ -2124,15 +2170,17 @@ fn connected(target: &Weak<App>, receive: &Receiver<Action>, last: &mut String,
     let mut flush_at = Instant::now();
     loop {
         if turn_epoch != crate::host::project_epoch() {
+            audio_review = None;
             if grants.finish(true) { publish_grants(target, &grants); }
             for (_, request, _) in pending.drain(..) { server.deny(&request)?; }
         }
         let mut answer = None;
         match receive.try_recv() {
-            Ok(Action::Send(text, draft_len, started, proposal, epoch, open)) if active.is_none() => {
+            Ok(Action::Send(text, draft_len, started, proposal, epoch, open, review)) if active.is_none() => {
                 if turn_epoch != epoch && grants.finish(true) { publish_grants(target, &grants); }
                 turn_epoch = epoch;
                 open_project = open;
+                audio_review = review;
                 let mut input = match chat_input(&text, &text[..draft_len]) {
                     Ok(input) => input,
                     Err(reason) => {
@@ -2188,6 +2236,7 @@ fn connected(target: &Weak<App>, receive: &Receiver<Action>, last: &mut String,
                 });
             }
             Ok(Action::Stop) => {
+                audio_review = None;
                 if grants.finish(false) { publish_grants(target, &grants); }
                 for (_, request, _) in pending.drain(..) { server.deny(&request)?; }
                 clear_approval(target);
@@ -2199,6 +2248,7 @@ fn connected(target: &Weak<App>, receive: &Receiver<Action>, last: &mut String,
                 }
             }
             Ok(Action::Resume(id)) if active.is_none() => {
+                audio_review = None;
                 let answer = server.open_thread(&directory, Some(&id), "resume-failed");
                 let result = resume_session(&mut thread, &id, answer, || {
                     server.call("thread/read", json!({
@@ -2224,6 +2274,7 @@ fn connected(target: &Weak<App>, receive: &Receiver<Action>, last: &mut String,
                 refresh_sessions(&mut server, target, &thread);
             }
             Ok(Action::NewSession) if active.is_none() => {
+                audio_review = None;
                 let started = server.open_thread(&directory, None, "new-session-failed");
                 if let Ok(reply) = started
                     && let Some(id) = reply["thread"]["id"].as_str().filter(|id| !id.is_empty())
@@ -2375,7 +2426,7 @@ fn connected(target: &Weak<App>, receive: &Receiver<Action>, last: &mut String,
                 flush_reply(target, turn);
             }
             turn.activity(&thread, event, Instant::now());
-            publish_process(target, &thread, turn, event);
+            publish_process(target, &thread, turn, event, audio_review.as_mut());
         }
         if let Some(event) = event
             && let Some(notice) = handle_turn_event(&mut server, turn, &thread, &event)?
@@ -2402,6 +2453,7 @@ fn connected(target: &Weak<App>, receive: &Receiver<Action>, last: &mut String,
             if metrics.pending_job.is_some() {
                 add_message(target, "assistant", EXPORT_UNCONFIRMED.to_owned());
             }
+            if !notice.is_empty() || turn.pending_stop { audio_review = None; }
             finish_turn(target, notice);
             // Only this live turn may offer its final response. Never run deltas or history.
             if let Some(req) = script_request.take()

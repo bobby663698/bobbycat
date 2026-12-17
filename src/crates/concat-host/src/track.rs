@@ -76,8 +76,10 @@ pub fn follow(request: &Request, progress: impl FnMut(f32)) -> Result<Path, Stri
     )
 }
 
-/// Retry an incomplete portrait reframe in a single forward pass. This never
-/// replaces the normal follow used for masks, corrections and attachments.
+/// Retry an incomplete follow in a single forward pass, reading up to
+/// [`FOLLOW_RATE`] capped at the source's own rate. This never replaces the
+/// normal follow: the dense path is only kept when it reaches the end, and
+/// the sparse path stands when it does not.
 pub fn retry_reframe(request: &Request) -> Result<Path, String> {
     use crate::media::describe;
     use concat_media::{Decoder, FrameSource};

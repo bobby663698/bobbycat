@@ -133,9 +133,8 @@ thread_local! {
 impl Shell {
     /// Makes this the process's shell. Called once from `main`.
     pub fn install(shell: Rc<Shell>) {
-        if std::env::var("BOBBYCAT_PREVIEW_TRACE").as_deref() == Ok("1")
-            && let Some(window) = shell.app.upgrade()
-        {
+        if let Some(window) = shell.app.upgrade() {
+            let trace = std::env::var("BOBBYCAT_PREVIEW_TRACE").as_deref() == Ok("1");
             use slint::ComponentHandle;
             // Renderer completion, not monitor scan-out. Never count a UI-only
             // repaint as another video frame or inspect an in-flight studio edit.
@@ -148,6 +147,8 @@ impl Shell {
                 let Some((first, ordinal, index)) = studio.monitor.playback_sample() else { return };
                 if !studio.playing || previous == Some((first, ordinal)) { return; }
                 previous = Some((first, ordinal));
+                studio.monitor.rendered(index);
+                if !trace { return; }
                 let fps = studio.project().active().video.rate();
                 let clock = studio.host.playback.position_now();
                 log::info!(

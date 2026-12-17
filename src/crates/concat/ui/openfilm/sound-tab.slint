@@ -6,7 +6,8 @@ import { SoundRow, Sounds } from "../workspace/audio-page.slint";
 import { SoundClip, OpenFilm } from "contract.slint";
 
 export component SoundTab inherits Rectangle {
-    in property <[SoundClip]> clips: OpenFilm.clips;
+    // Only the embedded manifest supplies these rows, never a folder listing.
+    private property <[SoundClip]> clips: OpenFilm.clips;
     in property <string> previewing-path: OpenFilm.previewing-path;
     in property <int> state: OpenFilm.sound-state;
     in property <string> failure-reason: OpenFilm.sound-failure-reason;
@@ -46,225 +47,44 @@ export component SoundTab inherits Rectangle {
                 wrap: word-wrap;
             }
 
-            // ── 界面点击 ──────────────────────────────────────────────
-            Text {
-                text: "界面点击";
-                color: Theme.accent;
-                font-size: Theme.fs-sm;
-                font-weight: Theme.weight-title;
-            }
-            for clip in root.clips: SoundRow {
-                visible: clip.category == "界面点击";
-                property <bool> bundled: clip.path.starts-with("assets/audio/community/kenney-interface-")
-                    && clip.path.ends-with(".ogg");
-                property <string> native-id: self.bundled ? "concat-" + clip.path
-                    .replace-all("assets/audio/community/", "").replace-all(".ogg", "") : "";
-                draggable: self.bundled;
-                duration-label: I18n.t1("openFilm.soundSeconds", "\{Math.round(clip.seconds * 100) / 100}");
-                external-playing: !self.bundled && root.previewing-path == clip.path && clip.path != "";
-                attribution: clip.name + "\n" + clip.author + " · " + clip.license + "\n" + clip.source;
-                item: {
-                    id: self.bundled ? self.native-id : clip.path,
-                    name: clip.name,
-                    duration: clip.seconds,
-                    wave: "",
-                    detail: clip.license,
-                    removable: false,
-                    ready: true,
-                    progress: -1,
-                };
-                preview => {
-                    if (self.bundled) { Sounds.preview(self.native-id); }
-                    else { root.sound-preview(clip.path); }
-                }
-                add => {
-                    if (self.bundled) { Sounds.add(self.native-id); }
-                    else { root.sound-add(clip.path); }
-                }
-            }
+            // One row per sound. Invisible rows would still occupy their layout slots.
+            for clip[i] in root.clips: VerticalLayout {
+                spacing: 4px;
 
-            // ── 界面反馈 ──────────────────────────────────────────────
-            Text {
-                text: "界面反馈";
-                color: Theme.accent;
-                font-size: Theme.fs-sm;
-                font-weight: Theme.weight-title;
-            }
-            for clip in root.clips: SoundRow {
-                visible: clip.category == "界面反馈";
-                property <bool> bundled: clip.path.starts-with("assets/audio/community/kenney-interface-")
-                    && clip.path.ends-with(".ogg");
-                property <string> native-id: self.bundled ? "concat-" + clip.path
-                    .replace-all("assets/audio/community/", "").replace-all(".ogg", "") : "";
-                draggable: self.bundled;
-                duration-label: I18n.t1("openFilm.soundSeconds", "\{Math.round(clip.seconds * 100) / 100}");
-                external-playing: !self.bundled && root.previewing-path == clip.path && clip.path != "";
-                attribution: clip.name + "\n" + clip.author + " · " + clip.license + "\n" + clip.source;
-                item: {
-                    id: self.bundled ? self.native-id : clip.path,
-                    name: clip.name,
-                    duration: clip.seconds,
-                    wave: "",
-                    detail: clip.license,
-                    removable: false,
-                    ready: true,
-                    progress: -1,
-                };
-                preview => {
-                    if (self.bundled) { Sounds.preview(self.native-id); }
-                    else { root.sound-preview(clip.path); }
+                if i == 0 || root.clips[i - 1].category != clip.category: Text {
+                    text: clip.category;
+                    color: Theme.accent;
+                    font-size: Theme.fs-sm;
+                    font-weight: Theme.weight-title;
                 }
-                add => {
-                    if (self.bundled) { Sounds.add(self.native-id); }
-                    else { root.sound-add(clip.path); }
-                }
-            }
 
-            // ── 界面提示 ──────────────────────────────────────────────
-            Text {
-                text: "界面提示";
-                color: Theme.accent;
-                font-size: Theme.fs-sm;
-                font-weight: Theme.weight-title;
-            }
-            for clip in root.clips: SoundRow {
-                visible: clip.category == "界面提示";
-                property <bool> bundled: clip.path.starts-with("assets/audio/community/kenney-interface-")
-                    && clip.path.ends-with(".ogg");
-                property <string> native-id: self.bundled ? "concat-" + clip.path
-                    .replace-all("assets/audio/community/", "").replace-all(".ogg", "") : "";
-                draggable: self.bundled;
-                duration-label: I18n.t1("openFilm.soundSeconds", "\{Math.round(clip.seconds * 100) / 100}");
-                external-playing: !self.bundled && root.previewing-path == clip.path && clip.path != "";
-                attribution: clip.name + "\n" + clip.author + " · " + clip.license + "\n" + clip.source;
-                item: {
-                    id: self.bundled ? self.native-id : clip.path,
-                    name: clip.name,
-                    duration: clip.seconds,
-                    wave: "",
-                    detail: clip.license,
-                    removable: false,
-                    ready: true,
-                    progress: -1,
-                };
-                preview => {
-                    if (self.bundled) { Sounds.preview(self.native-id); }
-                    else { root.sound-preview(clip.path); }
-                }
-                add => {
-                    if (self.bundled) { Sounds.add(self.native-id); }
-                    else { root.sound-add(clip.path); }
-                }
-            }
-
-            // ── 科幻电子 ──────────────────────────────────────────────
-            Text {
-                text: "科幻电子";
-                color: Theme.accent;
-                font-size: Theme.fs-sm;
-                font-weight: Theme.weight-title;
-            }
-            for clip in root.clips: SoundRow {
-                visible: clip.category == "科幻电子";
-                property <bool> bundled: clip.path.starts-with("assets/audio/community/kenney-interface-")
-                    && clip.path.ends-with(".ogg");
-                property <string> native-id: self.bundled ? "concat-" + clip.path
-                    .replace-all("assets/audio/community/", "").replace-all(".ogg", "") : "";
-                draggable: self.bundled;
-                duration-label: I18n.t1("openFilm.soundSeconds", "\{Math.round(clip.seconds * 100) / 100}");
-                external-playing: !self.bundled && root.previewing-path == clip.path && clip.path != "";
-                attribution: clip.name + "\n" + clip.author + " · " + clip.license + "\n" + clip.source;
-                item: {
-                    id: self.bundled ? self.native-id : clip.path,
-                    name: clip.name,
-                    duration: clip.seconds,
-                    wave: "",
-                    detail: clip.license,
-                    removable: false,
-                    ready: true,
-                    progress: -1,
-                };
-                preview => {
-                    if (self.bundled) { Sounds.preview(self.native-id); }
-                    else { root.sound-preview(clip.path); }
-                }
-                add => {
-                    if (self.bundled) { Sounds.add(self.native-id); }
-                    else { root.sound-add(clip.path); }
-                }
-            }
-
-            // ── 背景音乐 ──────────────────────────────────────────────
-            Text {
-                text: "背景音乐";
-                color: Theme.accent;
-                font-size: Theme.fs-sm;
-                font-weight: Theme.weight-title;
-            }
-            for clip in root.clips: SoundRow {
-                visible: clip.category == "背景音乐";
-                property <bool> bundled: clip.path.starts-with("assets/audio/community/kenney-interface-")
-                    && clip.path.ends-with(".ogg");
-                property <string> native-id: self.bundled ? "concat-" + clip.path
-                    .replace-all("assets/audio/community/", "").replace-all(".ogg", "") : "";
-                draggable: self.bundled;
-                duration-label: I18n.t1("openFilm.soundSeconds", "\{Math.round(clip.seconds * 100) / 100}");
-                external-playing: !self.bundled && root.previewing-path == clip.path && clip.path != "";
-                attribution: clip.name + "\n" + clip.author + " · " + clip.license + "\n" + clip.source;
-                item: {
-                    id: self.bundled ? self.native-id : clip.path,
-                    name: clip.name,
-                    duration: clip.seconds,
-                    wave: "",
-                    detail: clip.license,
-                    removable: false,
-                    ready: true,
-                    progress: -1,
-                };
-                preview => {
-                    if (self.bundled) { Sounds.preview(self.native-id); }
-                    else { root.sound-preview(clip.path); }
-                }
-                add => {
-                    if (self.bundled) { Sounds.add(self.native-id); }
-                    else { root.sound-add(clip.path); }
-                }
-            }
-
-            // ── 环境氛围 ──────────────────────────────────────────────
-            Text {
-                text: "环境氛围";
-                color: Theme.accent;
-                font-size: Theme.fs-sm;
-                font-weight: Theme.weight-title;
-            }
-            for clip in root.clips: SoundRow {
-                visible: clip.category == "环境氛围";
-                property <bool> bundled: clip.path.starts-with("assets/audio/community/kenney-interface-")
-                    && clip.path.ends-with(".ogg");
-                property <string> native-id: self.bundled ? "concat-" + clip.path
-                    .replace-all("assets/audio/community/", "").replace-all(".ogg", "") : "";
-                draggable: self.bundled;
-                duration-label: I18n.t1("openFilm.soundSeconds", "\{Math.round(clip.seconds * 100) / 100}");
-                external-playing: !self.bundled && root.previewing-path == clip.path && clip.path != "";
-                attribution: clip.name + "\n" + clip.author + " · " + clip.license + "\n" + clip.source;
-                item: {
-                    id: self.bundled ? self.native-id : clip.path,
-                    name: clip.name,
-                    duration: clip.seconds,
-                    wave: "",
-                    detail: clip.license,
-                    removable: false,
-                    ready: true,
-                    progress: -1,
-                };
-                preview => {
-                    if (self.bundled) { Sounds.preview(self.native-id); }
-                    else { root.sound-preview(clip.path); }
-                }
-                add => {
-                    if (self.bundled) { Sounds.add(self.native-id); }
-                    else { root.sound-add(clip.path); }
+                SoundRow {
+                    property <bool> bundled: clip.path.starts-with("assets/audio/community/")
+                        && clip.path.ends-with(".ogg");
+                    property <string> native-id: self.bundled ? "concat-" + clip.path
+                        .replace-all("assets/audio/community/", "").replace-all(".ogg", "") : "";
+                    draggable: self.bundled;
+                    duration-label: I18n.t1("openFilm.soundSeconds", "\{Math.round(clip.seconds * 100) / 100}");
+                    external-playing: !self.bundled && root.previewing-path == clip.path && clip.path != "";
+                    attribution: clip.name + "\n" + clip.author + " · " + clip.license + "\n" + clip.source;
+                    item: {
+                        id: self.bundled ? self.native-id : clip.path,
+                        name: clip.name,
+                        duration: clip.seconds,
+                        wave: "",
+                        detail: clip.license,
+                        removable: false,
+                        ready: true,
+                        progress: -1,
+                    };
+                    preview => {
+                        if (self.bundled) { Sounds.preview(self.native-id); }
+                        else { root.sound-preview(clip.path); }
+                    }
+                    add => {
+                        if (self.bundled) { Sounds.add(self.native-id); }
+                        else { root.sound-add(clip.path); }
+                    }
                 }
             }
         }

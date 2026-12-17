@@ -141,6 +141,15 @@ pub struct MonitorPane {
     /// it does not - and the trade is the window's, not the document's,
     /// so it is remembered here and not saved.
     quality: HashMap<String, usize>,
+    // The user's choice is unchanged. Two consecutive slow full-resolution
+    // frames lower this play run only; an isolated slow seek must not do it.
+    slow_full: u8,
+    timeline: String,
+    // Renderer support survives a replay. The last frame index does not.
+    renderer_seen: std::cell::Cell<bool>,
+    drawn: std::cell::Cell<Option<i64>>,
+    // Exact picture where the transport paused, before rounding to a cut.
+    parked: Option<(f32, f64)>,
     /// Only timeline playback has a project frame budget, not source playback.
     asked: Option<Instant>,
     /// How the frames of the current playback arrived.
@@ -154,6 +163,16 @@ pub struct MonitorPane {
     refining: bool,
     /// Asks for the exact frame once a scrub has rested; see [`SCRUB_REST`].
     rest: slint::Timer,
+}
+
+// Transport ticks belong to the frame containing the audio clock. Hand the
+// renderer that frame's start, otherwise its nearest-frame rounding can show
+// the next frame early and ask prefetch for a different source frame.
+fn playback_instant(time: f64, fps: f64) -> f64 {
+    if fps <= 0.0 {
+        return time;
+    }
+    (time * fps + 1e-6).floor() / fps
 }
 
 /// Cumulative timeline preview stats, every five seconds and at stop.
@@ -240,6 +259,74 @@ impl Cadence {
 }
 
 impl MonitorPane {
+    pub(crate) fn automatic(&self) -> bool {
+        self.slow_full >= 2
+    }
+
+    pub(crate) fn playback_stopped(&mut self, fps: f64) {
+        self.slow_full = 0;
+        self.asked = None;
+        self.drawn.set(None);
+        self.cadence.report(fps);
+    }
+
+    fn follow_timeline(&mut self, id: &str) {
+        if self.timeline != id {
+            id.clone_into(&mut self.timeline);
+            self.slow_full = 0;
+            self.asked = None;
+            self.drawn.set(None);
+            self.parked = None;
+        }
+    }
+
+    pub(crate) fn park(&mut self, head: f32, end: f64, fps: f64) {
+        // The transport can point at the exclusive end of the timeline.
+        let tail = ((end * fps - 1e-6).ceil() - 1.0).max(0.0) / fps;
+        self.parked = Some((head, playback_instant(f64::from(head), fps).min(tail)));
+    }
+
+    pub(crate) fn still_time(&self, head: f32) -> f64 {
+        match self.parked {
+            Some((at, frame)) if at == head => frame,
+            _ => f64::from(head),
+        }
+    }
+
+    pub(crate) fn rendered(&self, index: i64) {
+        self.renderer_seen.set(true);
+        self.drawn.set(Some(index));
+    }
+
+    // The audio clock keeps running. On a brief UI stall, let a submitted
+    // texture reach the renderer before replacing it and catch up one frame
+    // per tick. Never stall on a hidden window or queue a long backlog.
+    pub(crate) fn next_frame(&self, last: i64, due: i64, elapsed_frames: f64) -> Option<i64> {
+        if due == last {
+            return None;
+        }
+        if due > last && due - last <= 4 {
+            if elapsed_frames < 2.0 && self.renderer_seen.get() && self.drawn.get() != Some(last) {
+                return None;
+            }
+            return Some(last + 1);
+        }
+        Some(due)
+    }
+
+    fn check_budget(&mut self, wait: Duration, fps: f64) {
+        if !self.automatic() {
+            self.slow_full = if wait.as_secs_f64() * fps > 1.0 {
+                self.slow_full + 1
+            } else {
+                0
+            };
+            if self.automatic() {
+                log::info!("preview: two late full frames, using half resolution during playback");
+            }
+        }
+    }
+
     /// Last timeline frame handed to the window, including its request ordinal.
     /// One redraw may replace several prepared frames, or repaint the same one.
     pub(crate) fn playback_sample(&self) -> Option<(Instant, u32, i64)> {
@@ -279,7 +366,10 @@ impl MonitorPane {
                 let shown = self.show(result, spec, studio);
                 let window = began.elapsed();
                 if let Some(asked) = self.asked.take() {
-                    if shown {
+                    if shown && studio.playing {
+                        if studio.source.is_none() && self.quality_of(studio.project()) == 0 {
+                            self.check_budget(asked.elapsed(), fps);
+                        }
                         self.cadence.textures += u32::from(texture);
                         self.cadence.reads.proxy += reads.proxy;
                         self.cadence.reads.original += reads.original;
@@ -313,6 +403,8 @@ impl MonitorPane {
                 }
             }
             MonitorMsg::QualityChanged(index) => {
+                self.asked = None;
+                self.slow_full = 0;
                 let id = studio.project().active_timeline_id.clone();
                 self.quality.insert(id, (index.max(0) as usize).min(2));
                 self.request(studio, Lane::Main);
@@ -322,6 +414,11 @@ impl MonitorPane {
                 self.blend_warning = None;
             }
             MonitorMsg::Closed => {
+                self.timeline.clear();
+                self.asked = None;
+                self.parked = None;
+                self.drawn.set(None);
+                self.slow_full = 0;
                 self.edit_frame = None;
                 self.image = slint::Image::default();
             }
@@ -410,10 +507,16 @@ impl MonitorPane {
     /// The quality tier for the project's active timeline: 0 full, 1
     /// half, 2 quarter. Half until chosen.
     pub fn quality_of(&self, project: &Project) -> usize {
-        self.quality
+        let chosen = self
+            .quality
             .get(&project.active_timeline_id)
             .copied()
-            .unwrap_or(1)
+            .unwrap_or(1);
+        if chosen == 0 && self.automatic() {
+            1
+        } else {
+            chosen
+        }
     }
 
     /// The frame's size at a quality tier: the output scaled, rounded to
@@ -447,6 +550,7 @@ impl MonitorPane {
         if studio.on_start || studio.session.is_none() {
             return;
         }
+        self.follow_timeline(&studio.project().active_timeline_id);
         let refine = lane == Lane::Refine;
         // A refine out does not hold up a scrub - the frame it walks to may
         // be most of a second away - but an exact request waits for it, as
@@ -457,7 +561,10 @@ impl MonitorPane {
         }
         let time = studio.preview_time();
         let moving = studio.playing || studio.source.as_ref().is_some_and(|source| source.playing);
-        let nearest = !refine && !moving && self.scrubbing(studio);
+        if moving || studio.source.is_some() || self.parked.is_some_and(|(head, _)| head != time) {
+            self.parked = None;
+        }
+        let nearest = !refine && !moving && self.parked.is_none() && self.scrubbing(studio);
         if self.moved.is_none_or(|(at, _)| at != time) {
             self.moved = Some((time, std::time::Instant::now()));
         }
@@ -470,8 +577,14 @@ impl MonitorPane {
             return;
         };
         let quality = self.quality_of(studio.project());
+        let fps = studio.project().active().video.rate();
+        let warm_proxy = !moving && studio.source.is_none() && studio.prefs.proxies && quality > 0;
         let spec = FrameSpec {
-            time: f64::from(time),
+            time: if studio.playing && studio.source.is_none() {
+                playback_instant(f64::from(time), fps)
+            } else {
+                self.still_time(time)
+            },
             width,
             height,
             moving,
@@ -521,7 +634,12 @@ impl MonitorPane {
                 // it is passing through are walks from a keyframe, each one
                 // the cost the scrub went to the nearest picture to avoid,
                 // and in the way of the next.
-                if !spec.nearest {
+                // A late original is already behind the playhead by more
+                // than the lookahead. Opening readers for those discarded
+                // frames (including the next cut) only increases pressure.
+                let stale = spec.moving
+                    && worker.as_secs_f64() * fps > f64::from(concat_media::prefetch::AHEAD);
+                if !spec.nearest && !stale {
                     let monitor = monitor.clone();
                     let settings = settings.clone();
                     let ahead = if spec.moving {
@@ -529,7 +647,15 @@ impl MonitorPane {
                     } else {
                         2
                     };
-                    spawn_detached(move || monitor.prefetch(clips, &settings, spec, ahead));
+                    // A paused display still uses the exact original. Warm
+                    // the proxy at the current frame too, since prefetch
+                    // starts one frame after its argument.
+                    let mut next = spec;
+                    if warm_proxy && fps > 0.0 {
+                        next.time = playback_instant(spec.time, fps) - 1.0 / fps;
+                        next.proxy = true;
+                    }
+                    spawn_detached(move || monitor.prefetch(clips, &settings, next, ahead));
                 }
                 (frame, worker)
             },
@@ -632,6 +758,94 @@ mod tests {
         assert_eq!(MonitorPane::frame_size(2, (0, 0)), (2, 2));
         // A tier past the picker's three is the smallest one.
         assert_eq!(MonitorPane::frame_size(9, (400, 400)), (100, 100));
+    }
+
+    #[test]
+    fn playback_holds_the_undrawn_frame_only_within_the_deadline() {
+        let mut pane = MonitorPane::default();
+        // A backend with no render notifications must never block the timer.
+        assert_eq!(pane.next_frame(10, 11, 1.0), Some(11));
+        pane.rendered(9);
+        assert_eq!(pane.next_frame(10, 11, 1.0), None);
+        assert_eq!(pane.next_frame(10, 11, 2.0), Some(11));
+        pane.rendered(10);
+        assert_eq!(pane.next_frame(10, 10, 0.1), None);
+        assert_eq!(pane.next_frame(10, 12, 1.3), Some(11));
+        assert_eq!(pane.next_frame(10, 14, 2.7), Some(11));
+        // Large stalls and jumps rejoin the sound clock immediately.
+        assert_eq!(pane.next_frame(10, 15, 5.0), Some(15));
+        assert_eq!(pane.next_frame(10, 2, 0.3), Some(2));
+        pane.playback_stopped(30.0);
+        assert_eq!(pane.drawn.get(), None);
+        // On replay the renderer is still present, but the opening frame
+        // has no predecessor. Don't replace it before its first draw.
+        assert_eq!(pane.next_frame(0, 1, 1.0), None);
+        assert_eq!(pane.next_frame(0, 1, 2.0), Some(1));
+        pane.rendered(0);
+        assert_eq!(pane.next_frame(0, 1, 1.0), Some(1));
+    }
+
+    #[test]
+    fn stop_and_timeline_change_do_not_reuse_a_late_full_request() {
+        let mut pane = MonitorPane::default();
+        pane.follow_timeline("a");
+        pane.slow_full = 2;
+        pane.asked = Some(Instant::now());
+        pane.follow_timeline("a");
+        assert!(pane.automatic());
+        pane.follow_timeline("b");
+        assert!(!pane.automatic());
+        assert!(pane.asked.is_none());
+        pane.asked = Some(Instant::now());
+        pane.playback_stopped(30.0);
+        assert!(pane.asked.is_none());
+    }
+
+    #[test]
+    fn a_paused_frame_stays_before_the_cut_and_never_past_the_tail() {
+        let mut pane = MonitorPane::default();
+        pane.park(5.99, 40.0, 30.0);
+        assert_eq!(pane.still_time(5.99), 179.0 / 30.0);
+        assert_eq!(pane.still_time(6.0), 6.0);
+        pane.park(40.0, 40.0, 30.0);
+        assert_eq!(pane.still_time(40.0), 1199.0 / 30.0);
+        pane.park(1.01, 1.01, 30.0);
+        assert_eq!(pane.still_time(1.01), 1.0);
+        pane.park(0.0, 0.0, 30.0);
+        assert_eq!(pane.still_time(0.0), 0.0);
+    }
+
+    #[test]
+    fn only_consecutive_overruns_lower_full_preview_until_pause() {
+        let mut pane = MonitorPane::default();
+        let project = Project::default();
+        pane.quality.insert(project.active_timeline_id.clone(), 0);
+        let ms = std::time::Duration::from_millis;
+        for wait in [40, 10, 34] {
+            pane.check_budget(ms(wait), 30.0);
+            assert_eq!(pane.quality_of(&project), 0);
+        }
+        pane.check_budget(ms(40), 30.0);
+        assert_eq!(pane.quality_of(&project), 1);
+        pane.check_budget(ms(2), 30.0);
+        assert_eq!(pane.quality_of(&project), 1);
+        pane.playback_stopped(30.0);
+        assert_eq!(pane.quality_of(&project), 0);
+    }
+
+    #[test]
+    fn a_late_timer_tick_still_draws_the_current_playback_frame() {
+        assert_eq!(playback_instant(1.25, 0.0), 1.25);
+        for fps in [30.0, 30_000.0 / 1001.0, 60.0] {
+            for frame in [0, 1, 29, 30, 179, 180, 1199] {
+                let tick = (f64::from(frame) + 0.75) / fps;
+                let time = playback_instant(tick, fps);
+                // The compositor rounds to the nearest frame. Its first read
+                // and the next prefetched read must stay on the transport grid.
+                assert_eq!((time * fps).round() as i32, frame);
+                assert_eq!(((time + 1.0 / fps) * fps).round() as i32, frame + 1);
+            }
+        }
     }
 
     #[test]

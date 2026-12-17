@@ -336,7 +336,6 @@ impl TrackingPane {
         };
         let clip_id = target.clip_id.clone();
         let (from, to) = (request.from, request.to);
-        let reframe = self.reframe_revision.is_some();
         crate::host::spawn_long_in_project(
             move || {
                 let as_run = |path: concat_host::track::Path| Run {
@@ -347,8 +346,12 @@ impl TrackingPane {
                     kept: path.kept,
                     lost: path.lost,
                 };
+                // Every follow gets the denser retry once the 10 Hz pass
+                // comes back incomplete, not only a portrait reframe: a turn
+                // that drops below the sparse sampling's reach is exactly
+                // what the dense pass was built to survive.
                 concat_host::track::follow(&request, |_| {}).map(|path| {
-                    as_run(path).retry_if_incomplete(reframe, || {
+                    as_run(path).retry_if_incomplete(true, || {
                         concat_host::track::retry_reframe(&request).map(as_run)
                     })
                 })

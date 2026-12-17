@@ -80,7 +80,7 @@ BobbyCat embeds an ACP (Agent Client Protocol) agent conversation. **Give plain-
 
 ## Download
 
-Grab the Windows installer from [Releases](https://github.com/bobby663698/bobbycat/releases): `BobbyCat-0.3.0-windows-x86_64-setup.exe` (or `.msi`).
+Grab the Windows installer from [Releases](https://github.com/bobby663698/bobbycat/releases): `BobbyCat-0.3.1-windows-x86_64-setup.exe` (or `.msi`).
 
 The Windows installer is self-signed (the release page ships `bobbycat-cert.cer`). Trust it once to stop the "unknown publisher" warning:
 

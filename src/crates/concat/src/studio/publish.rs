@@ -209,9 +209,27 @@ impl Studio {
         }
     }
 
+    pub(super) fn publish_quality(&self, app: &App) {
+        let editor = app.global::<Editor>();
+        let quality = self.quality_of();
+        editor.set_quality_index(quality as i32);
+        let (w, h) = crate::panes::monitor::MonitorPane::frame_size(quality, self.output_size());
+        let mut label = format!("{w} × {h}");
+        if self.monitor.automatic() {
+            label.push_str(" · ");
+            label.push_str(&crate::i18n::t("common.auto"));
+        }
+        editor.set_preview_dimensions(label.into());
+    }
+
     /// The monitor's picture alone: what a frame arriving during playback
     /// changes.
     pub fn publish_frame(&self, app: &App) {
+        if self.session.is_some()
+            && app.global::<Editor>().get_quality_index() != self.quality_of() as i32
+        {
+            self.publish_quality(app);
+        }
         app.global::<Editor>()
             .set_preview_frame(self.monitor.image.clone());
     }

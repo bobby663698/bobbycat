@@ -17,8 +17,8 @@
 //! that survived say, not the mean: one point locking onto a passing
 //! background costs the median nothing, and the mean everything.
 //!
-//! A box that loses its points - the target left the frame, or turned away
-//! from the light - stays where it was and says so in `kept`. Geometry is
+//! A box that loses its points can still move a short distance if the
+//! wider scene and the box itself agree on the shift. Geometry is
 //! not enough on its own: a box sitting over the background still follows
 //! the background after the target that was in it has gone, and every point
 //! keeps up while reporting a target that is not there. So each frame also
@@ -43,9 +43,8 @@ pub struct Followed {
     pub frame: u32,
     /// The box there, in source pixels, the size it was drawn at.
     pub roi: Roi,
-    /// How many of the box's points kept up, `0..=1`. Under
-    /// [`Follower::KEPT`] the box did not move: the number is then the
-    /// reason, and a caller showing a path can break it there.
+    /// How many of the box's points kept up, `0..=1`. A position recovered
+    /// by appearance does not increase this fraction.
     pub kept: f32,
     /// Whether this frame passed the appearance check and belongs in the path.
     pub accepted: bool,
@@ -185,12 +184,25 @@ impl Follower {
         // Geometry that kept up is not the same as the target still being
         // there: a box over the background follows the background. Ask the
         // box's own insides whether they are still the thing they were.
-        let look = Look::of(next.base(), candidate);
-        let alike = self
-            .look
-            .as_ref()
-            .is_none_or(|held| held.alike(&look) >= Self::ALIKE);
-        if !alike {
+        let mut look = Look::of(next.base(), candidate);
+        let similarity = self.look.as_ref().map_or(1.0, |held| held.alike(&look));
+        let clipped = candidate.x == 0
+            || candidate.y == 0
+            || candidate.x + candidate.width == frame.width()
+            || candidate.y + candidate.height == frame.height();
+        // When flow stalls, look nearby before the box drifts off target.
+        // At the edge a good flow can still be clipped to the wrong box.
+        const UNCERTAIN: f32 = 0.70;
+        let check = |motion| confirm(previous.base(), next.base(), self.roi, motion);
+        if ((!believed && similarity < UNCERTAIN) || (clipped && similarity < Self::ALIKE))
+            && let Some(found) = check(Motion::Nearby { clipped })
+        {
+            candidate = found;
+            look = Look::of(next.base(), found);
+            moved_to.clear();
+        } else if similarity < Self::ALIKE
+            || (similarity < UNCERTAIN && check(Motion::Measured(candidate)).is_none())
+        {
             // Keep the accepted box and frame so a transient occlusion can
             // recover from the last reliable point.
             self.strikes += 1;
@@ -289,6 +301,107 @@ impl Look {
         }
         covariance / (spread_self.sqrt() * spread_other.sqrt())
     }
+}
+
+enum Motion {
+    Measured(Roi),
+    Nearby { clipped: bool },
+}
+
+/// A turn through shadow can leave too few matching corners. Estimate a
+/// short shift on a wider patch, then require the box's own detail to
+/// confirm it: the background alone must not rescue a covered target.
+fn confirm(previous: &Gray, next: &Gray, roi: Roi, motion: Motion) -> Option<Roi> {
+    const GRID: usize = 16;
+    let mut before = Look {
+        samples: Vec::with_capacity(GRID * GRID),
+    };
+    let mut after = Look {
+        samples: Vec::with_capacity(GRID * GRID),
+    };
+    let mut agreement = |(dx, dy): (i32, i32), width: f32, height: f32| {
+        before.samples.clear();
+        after.samples.clear();
+        let offset = |i: usize, scale: f32| 0.5 + scale * ((i as f32 + 0.5) / GRID as f32 - 0.5);
+        // Only compare pixels visible in both frames. Replicating the edge
+        // would bias the score as a moving subject reaches the boundary.
+        for row in 0..GRID {
+            let y = (roi.y as f32 + roi.height as f32 * offset(row, height)).floor() as i32;
+            if !(0..previous.height as i32).contains(&y)
+                || !(0..next.height as i32).contains(&(y + dy))
+            {
+                continue;
+            }
+            for col in 0..GRID {
+                let x = (roi.x as f32 + roi.width as f32 * offset(col, width)).floor() as i32;
+                if !(0..previous.width as i32).contains(&x)
+                    || !(0..next.width as i32).contains(&(x + dx))
+                {
+                    continue;
+                }
+                before
+                    .samples
+                    .push(previous.data[y as usize * previous.width + x as usize]);
+                after
+                    .samples
+                    .push(next.data[(y + dy) as usize * next.width + (x + dx) as usize]);
+            }
+        }
+        // A flat prior is neutral for flow, but cannot prove identity here.
+        if before.samples.len() < GRID * GRID / 2
+            || before.samples.windows(2).all(|pair| pair[0] == pair[1])
+        {
+            return 0.0;
+        }
+        before.alike(&after)
+    };
+    let (shift, wide, minimum) = match motion {
+        Motion::Measured(candidate) => {
+            let shift = (
+                candidate.x as i32 - roi.x as i32,
+                candidate.y as i32 - roi.y as i32,
+            );
+            (shift, agreement(shift, 2.0, 2.0), Follower::ALIKE)
+        }
+        Motion::Nearby { clipped } => {
+            let stride = (roi.width.min(roi.height) / GRID as u32).clamp(1, 10) as i32;
+            // Allow a wider search where part of the box left the picture.
+            let radius = if clipped { 6 } else { 4 };
+            let mut best = 0.60;
+            let mut found = None;
+            for row in -radius..=radius {
+                for col in -radius..=radius {
+                    let shift = (col * stride, row * stride);
+                    let score = agreement(shift, 2.0, 2.0);
+                    if score > best {
+                        found = Some(shift);
+                        best = score;
+                    }
+                }
+            }
+            let shift = found?;
+            if agreement(shift, 0.5, 0.5) <= 0.0 {
+                return None;
+            }
+            (shift, best, 0.50)
+        }
+    };
+    // A pan can keep the rim of an empty box aligned. Reject a large
+    // drop through either central strip compared with the wider scene.
+    if agreement(shift, 1.0, 1.0) < minimum
+        || wide - agreement(shift, 0.5, 1.0).min(agreement(shift, 1.0, 0.5)) > 0.45
+    {
+        return None;
+    }
+    let x = roi
+        .x
+        .saturating_add_signed(shift.0)
+        .min((next.width as u32).saturating_sub(roi.width));
+    let y = roi
+        .y
+        .saturating_add_signed(shift.1)
+        .min((next.height as u32).saturating_sub(roi.height));
+    Some(roi.moved_to(x, y))
 }
 
 /// One reading of `picture`, held at its edges.
@@ -576,6 +689,95 @@ mod tests {
             height: 48,
         };
         assert!(Follower::new(&picture, inside).is_some());
+    }
+
+    #[test]
+    fn a_shift_across_a_shadow_keeps_the_target_in_the_box() {
+        for (x, dx) in [(80, 18), (160, 36)] {
+            let roi = Roi {
+                x,
+                y: 60,
+                width: 96,
+                height: 96,
+            };
+            let mut first = frame(256, 216, 0.0, 0.0);
+            let mut next = frame(256, 216, dx as f64, 12.0);
+            // A large change in brightness breaks the flow, but the same
+            // structure is visible a short distance from the last box.
+            for pixel in first.pixels_mut().chunks_exact_mut(4) {
+                let value = pixel[0] / 2;
+                pixel[..3].fill(value);
+            }
+            for pixel in next.pixels_mut().chunks_exact_mut(4) {
+                let value = 96 + pixel[0] / 2;
+                pixel[..3].fill(value);
+            }
+            let mut follower = Follower::new(&first, roi).unwrap();
+            for _ in 0..2 {
+                let step = follower.step(&next);
+                assert!(step.accepted && !step.lost, "{step:?}");
+                assert_eq!(step.roi, roi.moved_to((x + dx).min(160), 72));
+            }
+        }
+    }
+
+    #[test]
+    fn a_panning_background_cannot_stand_in_for_a_missing_subject() {
+        let roi = Roi {
+            x: 80,
+            y: 60,
+            width: 96,
+            height: 96,
+        };
+        let first = frame(256, 216, 0.0, 0.0);
+        let mut panned = frame(256, 216, 18.0, 12.0);
+        // A person at the centre disappears. The rim and the surrounding
+        // scenery still line up perfectly after the camera moves.
+        for y in 92..148 {
+            for x in 118..174 {
+                panned.set_pixel(x, y, [128, 128, 128, 255]);
+            }
+        }
+        assert_eq!(
+            confirm(
+                &Gray::of_frame(&first),
+                &Gray::of_frame(&panned),
+                roi,
+                Motion::Nearby { clipped: false },
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn the_same_background_cannot_rescue_a_covered_target() {
+        let roi = Roi {
+            x: 80,
+            y: 60,
+            width: 96,
+            height: 96,
+        };
+        let first = frame(256, 216, 0.0, 0.0);
+        for textured in [false, true] {
+            let mut covered = first.clone();
+            for y in roi.y..roi.y + roi.height {
+                for x in roi.x..roi.x + roi.width {
+                    let v = if textured {
+                        ((x * 73 + y * 31) % 256) as u8
+                    } else {
+                        70
+                    };
+                    covered.set_pixel(x, y, [v, v, v, 255]);
+                }
+            }
+            let mut follower = Follower::new(&first, roi).unwrap();
+            for strike in 1..=Follower::STRIKES {
+                let step = follower.step(&covered);
+                assert!(!step.accepted, "{step:?}");
+                assert_eq!(step.roi, roi);
+                assert_eq!(step.lost, strike == Follower::STRIKES);
+            }
+        }
     }
 
     #[test]

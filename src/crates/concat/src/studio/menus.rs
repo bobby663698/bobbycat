@@ -280,7 +280,7 @@ impl Studio {
         };
         let (width, height) = self.output_size();
         let spec = concat_host::preview::FrameSpec {
-            time: f64::from(self.playhead),
+            time: self.monitor.still_time(self.playhead),
             width,
             height,
             moving: false,

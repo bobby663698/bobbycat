@@ -495,105 +495,60 @@ fn my_models() -> Vec<String> {
     out
 }
 
-/// The folder the sounds ship in: beside the executable, or at the repository
-/// root when this is a development build (the assets live above `src/`, not
-/// inside it).
-fn sound_dir() -> Option<PathBuf> {
-    let mut tries: Vec<PathBuf> = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            tries.push(dir.join("assets/audio/community"));
-            tries.push(dir.join("resources/assets/audio/community"));
-        }
-    }
-    tries.push(PathBuf::from("assets/audio/community"));
-    // `CARGO_MANIFEST_DIR` is `src/crates/concat`; the sounds sit at the
-    // repository root, three levels up.
-    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    tries.push(manifest.join("../../../assets/audio/community"));
-    tries.push(manifest.join("../../assets/audio/community"));
-    tries.into_iter().find(|p| p.is_dir())
-}
+/// Use the same embedded catalogue as the native preview and timeline actions.
+/// A file found beside the executable is not evidence of a bundled sound.
+const SOUND_MANIFEST: &[u8] = include_bytes!("../../../../assets/audio/community/manifest.json");
 
-/// The sounds this build ships, with absolute paths so a row can be played
-/// whatever folder the editor was started from.
+const SOUND_GROUPS: [&str; 6] = [
+    "界面点击", "界面反馈", "界面提示", "科幻电子", "背景音乐", "环境氛围",
+];
+
 fn shipped_sounds() -> Vec<SoundClip> {
-    let Some(dir) = sound_dir() else {
-        log::warn!("openfilm: no sound folder found beside the executable");
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    // Three levels: the shipped folder, then one folder per category, then
-    // the files. A flat layout still works and is classified by filename.
-    let mut found: Vec<(PathBuf, String, String)> = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(&dir) {
-        for e in entries.flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                if let Ok(inner) = std::fs::read_dir(&p) {
-                    for f in inner.flatten() {
-                        found.push((
-                            f.path(),
-                            f.file_name().into_string().ok().unwrap_or_default(),
-                            p.file_name().and_then(|s| s.to_str()).unwrap_or("").to_owned(),
-                        ));
-                    }
-                }
-            } else {
-                found.push((
-                    p.clone(),
-                    p.file_name().and_then(|s| s.to_str()).unwrap_or("").to_owned(),
-                    String::new(),
-                ));
-            }
-        }
+    let catalogue = concat_host::sounds::Catalogue::parse(SOUND_MANIFEST)
+        .expect("community sound catalogue");
+    let mut out = Vec::with_capacity(catalogue.sounds.len());
+    for sound in catalogue.sounds {
+        let file = &sound.file;
+        out.push(SoundClip {
+            path: format!("assets/audio/community/{file}").into(),
+            name: pretty_sound_name(file).into(),
+            category: sound_category(file).into(),
+            seconds: sound.duration as f32,
+            license: sound.license.into(),
+            source: sound.source.into(),
+            author: sound.author.into(),
+        });
     }
-    for (p, file, folder) in found {
-        if p.extension().and_then(|x| x.to_str()) != Some("ogg") {
-            continue;
-        }
-        if file.is_empty() {
-            continue;
-        }
-        {
-            // The row's `path` must stay the relative one the panel tests:
-            // `sound-tab.slint` decides `bundled` - and therefore whether the
-            // native player and the drag into a lane are offered - by
-            // `clip.path.starts-with("assets/audio/community/kenney-interface-")`.
-            // An absolute path fails that test, so the row plays nobody's
-            // sound and cannot be dragged. The folder was found by looking
-            // beside the executable; the row still spells it relatively.
-            let rel = if folder.is_empty() {
-                format!("assets/audio/community/{file}")
-            } else {
-                format!("assets/audio/community/{folder}/{file}")
-            };
-            let (author, source) = provenance(&file);
-            let category = if !folder.is_empty() { folder.clone() }
-                else { sound_category(&file).to_owned() };
-            out.push(SoundClip {
-                path: rel.into(),
-                name: pretty_sound_name(&file).into(),
-                category: category.into(),
-                seconds: 0.0,
-                license: "CC0-1.0".into(),
-                source: source.into(),
-                author: author.into(),
-            });
-        }
-    }
-    out.sort_by(|a, b| a.category.as_str().cmp(b.category.as_str())
+    let group = |clip: &SoundClip| SOUND_GROUPS.iter().position(|&c| c == clip.category.as_str());
+    out.sort_by(|a, b| group(a).cmp(&group(b))
         .then_with(|| a.name.as_str().cmp(b.name.as_str())));
     out
 }
 
-/// Who made a bundled sound, by the prefix its file carries. The installer
-/// ships two sets, not one.
-fn provenance(file: &str) -> (&'static str, &'static str) {
-    if file.starts_with("indiedevs-") {
-        ("IndieDevs", "https://indiedevs.net/assets/sfx-pack")
-    } else {
-        ("Kenney", "https://kenney.nl/assets/interface-sounds")
+#[test]
+fn independent_sounds_match_the_embedded_catalogue() {
+    let catalogue: concat_host::sounds::Catalogue = serde_json::from_slice(SOUND_MANIFEST).unwrap();
+    let clips = initial_sounds();
+    assert_eq!(clips.len(), catalogue.sounds.len());
+    let mut groups: Vec<_> = clips.iter().map(|clip| clip.category.as_str()).collect();
+    groups.dedup();
+    assert_eq!(groups, SOUND_GROUPS);
+    assert_eq!(sound_category("kenney-interface-confirmation-001.ogg"), "界面反馈");
+    assert_eq!(sound_category("kenney-interface-error-001.ogg"), "界面提示");
+    assert_eq!(sound_category("kenney-rpg-dooropen-1.ogg"), "环境氛围");
+    assert_eq!(sound_category("kenney-rpg-dropleather.ogg"), "环境氛围");
+    let mut ids = std::collections::HashSet::new();
+    for clip in &clips {
+        let id = clip.path.as_str().strip_prefix("assets/audio/community/").unwrap()
+            .strip_suffix(".ogg").unwrap();
+        assert!(ids.insert(id), "duplicate sound {id}");
+        let sound = catalogue.get(id).expect("preview and add need an existing native id");
+        assert_eq!(sound.file, format!("{id}.ogg"));
+        assert_eq!(clip.author.as_str(), sound.author.as_str());
+        assert_eq!(clip.source.as_str(), sound.source.as_str());
+        assert_eq!(clip.license.as_str(), sound.license.as_str());
+        assert!(clip.seconds > 0.0);
+        assert_eq!(clip.seconds, sound.duration as f32);
     }
 }
 
@@ -665,7 +620,13 @@ fn sound_category(file: &str) -> &'static str {
     if file.starts_with("kenney-sci-") || file.starts_with("kenney-digital-") {
         return "科幻电子";
     }
-    if file.contains("error") || file.contains("confirmation") || file.contains("drop") {
+    if file.starts_with("kenney-rpg-") {
+        return "环境氛围";
+    }
+    if file.contains("confirmation") || file.contains("drop") {
+        return "界面反馈";
+    }
+    if file.contains("error") {
         return "界面提示";
     }
     if file.contains("select") || file.contains("click") || file.contains("toggle")

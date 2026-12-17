@@ -51,6 +51,7 @@ use concat_core::time::{FrameRate, Rational};
 
 use crate::decode::{ColorRange, DecodeOptions, Decoder, FrameSource, SeekableSource};
 use crate::error::Result;
+use crate::hardware::{HwDevice, HwPolicy, Seat, Seats};
 use crate::probe;
 
 /// How far ahead of a reader's position a request may be and still be worth
@@ -403,9 +404,33 @@ fn level_for(source: (u32, u32), cover: (u32, u32)) -> (u32, u32) {
     (width, height)
 }
 
+// D3D11 surfaces are allocated at coded resolution even for a scaled
+// read. Limit simultaneous UHD opens as well as warm readers: opening
+// happens outside the pool lock, before readers can be evicted.
+static UHD_READERS: Seats = Seats::new(3);
+
+fn reserve_uhd(
+    policy: &mut HwPolicy,
+    device: Option<HwDevice>,
+    source: Option<(u32, u32)>,
+    slots: &'static Seats,
+) -> Option<Seat> {
+    if device != Some(HwDevice::D3d11va)
+        || !source.is_some_and(|(w, h)| u64::from(w) * u64::from(h) >= 3840 * 2160)
+    {
+        return None;
+    }
+    let seat = slots.take();
+    if seat.is_none() {
+        *policy = HwPolicy::Software;
+    }
+    seat
+}
+
 /// One warm reader: a decoder plus where its *next* frame will land.
 struct Reader {
     decoder: Decoder,
+    uhd: Option<Seat>,
     /// The frame index `next_frame` will produce, in the media's own rate,
     /// or `i64::MIN` right after a seek, when only the timestamps know.
     next_index: i64,
@@ -425,10 +450,10 @@ impl Reader {
         pre: Option<&str>,
         range: Option<ColorRange>,
         deep: bool,
-        rate: FrameRate,
-        still: bool,
+        facts: &MediaFacts,
         index: i64,
         keyframes: bool,
+        uhd_slots: Option<&'static Seats>,
     ) -> Result<Self> {
         // Unpaced, so every source frame comes out with its own timestamp
         // and the index is read from that; a seek lands on the keyframe at
@@ -440,7 +465,7 @@ impl Reader {
         // A reader here walks a few frames to the one the monitor wants, and
         // past eight threads the walk was no faster (scrub_feel).
         let mut options = DecodeOptions::default()
-            .starting_at(rate.time_of_frame(index))
+            .starting_at(facts.rate.time_of_frame(index))
             .scaled_to(width, height)
             .in_range(range)
             .deep(deep)
@@ -448,7 +473,7 @@ impl Reader {
         if keyframes {
             options = options.nearest_keyframes();
         }
-        if still {
+        if facts.still {
             // One frame, served for every time, and never sought: a seek
             // on a single-image JPEG leaves FFmpeg's image demuxer with
             // nothing left to read, so the picture would never come back.
@@ -461,9 +486,15 @@ impl Reader {
         if let Some(pre) = pre {
             options = options.prefiltered(pre);
         }
+        let seat = uhd_slots.and_then(|slots| {
+            let device = options.hardware.device();
+            reserve_uhd(&mut options.hardware, device, facts.size, slots)
+        });
         let decoder = Decoder::open(path, &options)?;
+        let seat = seat.filter(|_| decoder.hardware() == Some(HwDevice::D3d11va));
         Ok(Self {
             decoder,
+            uhd: seat,
             next_index: i64::MIN,
             last: None,
             ahead: None,
@@ -477,7 +508,12 @@ impl Reader {
             self.next_index = index + 1;
             return Ok(Some((index, frame, false)));
         }
-        let Some(frame) = self.decoder.next_frame()? else {
+        let decoded = self.decoder.next_frame();
+        // A driver failure can switch an already warm reader to software.
+        if self.uhd.is_some() && self.decoder.hardware() != Some(HwDevice::D3d11va) {
+            self.uhd = None;
+        }
+        let Some(frame) = decoded? else {
             return Ok(None);
         };
         // The decoder says where the frame really sits; a half-frame nudge
@@ -699,6 +735,8 @@ pub struct ReaderPool {
     /// Source frames after their crop, fit and chain, at the output size.
     treated: Mutex<FrameCache<TreatedKey>>,
     readers: Mutex<Readers>,
+    /// Only the window's pool competes with the monitor for these slots.
+    uhd_slots: Option<&'static Seats>,
     facts: Mutex<HashMap<PathBuf, Arc<MediaFacts>>>,
     /// Stills that exist nowhere but here: a title painted while its words
     /// are being pulled about, handed in as pixels under a name no file
@@ -711,6 +749,8 @@ pub struct ReaderPool {
     proxies: Mutex<HashMap<PathBuf, PathBuf>>,
     /// Invalidates decode-ahead's timeline-only keys when a proxy changes.
     proxy_generation: AtomicU64,
+    /// A wholesale clear invalidates even pins whose proxy mapping is unchanged.
+    cache_epoch: AtomicU64,
     /// What a decoded frame of each file has cost a reader walking to an
     /// exact frame, in seconds, seek included: a running average, which
     /// [`ReaderPool::frame_nearest`] weighs a walk by.
@@ -752,10 +792,12 @@ impl ReaderPool {
                 warm: Vec::new(),
                 max: max_readers.max(1),
             }),
+            uhd_slots: None,
             facts: Mutex::new(HashMap::new()),
             memory: Mutex::new((HashMap::new(), std::collections::VecDeque::new())),
             proxies: Mutex::new(HashMap::new()),
             proxy_generation: AtomicU64::new(0),
+            cache_epoch: AtomicU64::new(0),
             pace: Mutex::new(HashMap::new()),
             counters: Counters::default(),
             ways: Mutex::new(std::collections::BTreeMap::new()),
@@ -785,7 +827,10 @@ impl ReaderPool {
     /// [`ReaderPool::frame_budget`]. Eight warm readers at most, and those
     /// not asked for in a while are closed by [`ReaderPool::close_idle`].
     pub fn sized_for(total_memory: Option<u64>) -> Self {
-        Self::new(Self::frame_budget(total_memory), 8)
+        Self {
+            uhd_slots: Some(&UHD_READERS),
+            ..Self::new(Self::frame_budget(total_memory), 8)
+        }
     }
 
     /// How many frames have been asked of the pool so far: unchanged
@@ -898,6 +943,10 @@ impl ReaderPool {
 
     pub(crate) fn proxy_generation(&self) -> u64 {
         self.proxy_generation.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn cache_epoch(&self) -> u64 {
+        self.cache_epoch.load(Ordering::Acquire)
     }
 
     /// The proxy adopted for `original`, if one was.
@@ -1670,10 +1719,10 @@ impl ReaderPool {
             pre,
             range,
             deep,
-            facts.rate,
-            facts.still,
+            facts,
             target,
             keyframes,
+            self.uhd_slots,
         )?;
         if let Ok(mut ways) = self.ways.lock() {
             let decoder = &reader.decoder;
@@ -1728,6 +1777,7 @@ impl ReaderPool {
             proxies.clear();
             self.proxy_generation.fetch_add(1, Ordering::Release);
         }
+        self.cache_epoch.fetch_add(1, Ordering::Release);
     }
 }
 
@@ -1735,6 +1785,32 @@ impl ReaderPool {
 pub(crate) mod tests {
     use super::*;
     use crate::encode::{EncodeOptions, Encoder, FrameSink};
+
+    #[test]
+    fn only_the_preview_pool_limits_uhd_decoders() {
+        assert!(ReaderPool::sized_for(None).uhd_slots.is_some());
+        assert!(ReaderPool::with_defaults().uhd_slots.is_none());
+        assert!(ReaderPool::new(1024, 1).uhd_slots.is_none());
+    }
+
+    #[test]
+    fn uhd_decoders_reserve_before_open_and_release_on_drop() {
+        static SLOTS: Seats = Seats::new(1);
+        let gpu = Some(HwDevice::D3d11va);
+        let mut policy = HwPolicy::Preference;
+        let first = reserve_uhd(&mut policy, gpu, Some((2160, 3840)), &SLOTS).unwrap();
+        assert_eq!(policy, HwPolicy::Preference);
+        assert!(reserve_uhd(&mut policy, gpu, Some((1920, 1080)), &SLOTS).is_none());
+        assert!(reserve_uhd(&mut policy, None, Some((3840, 2160)), &SLOTS).is_none());
+        let mac = Some(HwDevice::VideoToolbox);
+        assert!(reserve_uhd(&mut policy, mac, Some((3840, 2160)), &SLOTS).is_none());
+        assert_eq!(policy, HwPolicy::Preference);
+        assert!(reserve_uhd(&mut policy, gpu, Some((3840, 2160)), &SLOTS).is_none());
+        assert_eq!(policy, HwPolicy::Software);
+        drop(first);
+        let mut next = HwPolicy::Preference;
+        assert!(reserve_uhd(&mut next, gpu, Some((3840, 2160)), &SLOTS).is_some());
+    }
 
     #[test]
     fn clearing_one_proxy_directory_keeps_the_current_mapping_for_a_shared_original() {

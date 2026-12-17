@@ -209,7 +209,7 @@ impl Studio {
             return;
         }
         if self.playing {
-            self.pause();
+            self.stop_preview();
             return;
         }
         if self.session.is_none() {
@@ -232,7 +232,7 @@ impl Studio {
         // it changes, so each frame is asked for within a few milliseconds of
         // its time instead of whenever a fixed 30 Hz beat next comes round -
         // which at 24, 25 or 60 fps is unevenly late, and reads as judder.
-        let mut shown: Option<i64> = None;
+        let mut shown: Option<(i64, f32, std::time::Instant)> = None;
         self.transport.start(
             slint::TimerMode::Repeated,
             std::time::Duration::from_millis(8),
@@ -241,13 +241,25 @@ impl Studio {
                     {
                         let mut studio = shell.studio.borrow_mut();
                         let end = studio.duration();
-                        let position = studio.host.playback.position_now() as f32;
+                        let mut position = studio.host.playback.position_now() as f32;
                         let fps = studio.project().active().video.rate();
-                        let frame = (f64::from(position) * fps + 1e-6).floor() as i64;
-                        if position < end && shown == Some(frame) {
-                            return;
+                        let due = (f64::from(position) * fps + 1e-6).floor() as i64;
+                        let mut frame = due;
+                        if position < end
+                            && let Some((last, head, sent)) = shown
+                            && studio.playhead == head
+                        {
+                            let elapsed = sent.elapsed().as_secs_f64() * fps;
+                            let Some(next) = studio.monitor.next_frame(last, due, elapsed) else {
+                                return;
+                            };
+                            frame = next;
+                            if frame != due {
+                                // Pick a representable f32 on this frame's side of the cut.
+                                position = ((frame as f64 / fps) as f32).next_up();
+                            }
                         }
-                        shown = Some(frame);
+                        shown = Some((frame, position, std::time::Instant::now()));
                         studio.playhead = position.min(end);
                         // The view follows: a playhead that runs off the
                         // right edge, or sits off the left, pages the lanes
@@ -269,7 +281,8 @@ impl Studio {
                             }
                         }
                         if position >= end {
-                            studio.pause();
+                            studio.stop_preview();
+                            studio.warm_replay();
                         } else {
                             studio.request_preview();
                         }
@@ -278,6 +291,71 @@ impl Studio {
                 });
             },
         );
+    }
+
+    // Natural end rewinds on the next Play. Keep the displayed tail intact
+    // and leave the scheduler's transport cursor and pinned frames alone.
+    fn warm_replay(&self) {
+        if !self.prefs.proxies
+            || self.playing
+            || self.source.is_some()
+            || self.voiceover.holds_take()
+            || self.echo.is_some()
+        {
+            return;
+        }
+        let Some((revision, width, height, clips)) = self.flat.as_ref() else {
+            return;
+        };
+        let quality = self.monitor.quality_of(self.project());
+        if quality == 0 || *revision != self.revision || (*width, *height) != self.output_size() {
+            return;
+        }
+        let video = &self.project().active().video;
+        let size = crate::panes::monitor::MonitorPane::frame_size(quality, (*width, *height));
+        let rate = (video.rate_num, video.rate_den);
+        let Some(plan) = self.host.monitor.replay_plan(clips, size, rate) else {
+            return;
+        };
+        let epoch = crate::host::project_epoch();
+        let fps = video.rate();
+        concat_host::scheduler().submit(concat_media::Priority::Filmstrip, move || {
+            let Some(active) = plan.upgrade() else {
+                return;
+            };
+            let pool = concat_host::scheduler().pool();
+            let head = concat_export::preview_moments(&active, -1.0 / fps, 2, true);
+            drop(active);
+            for mut read in head
+                .into_iter()
+                .flat_map(|m| m.frames)
+                .filter(|r| !r.still)
+                .take(4)
+            {
+                if crate::host::project_epoch() != epoch || plan.strong_count() == 0 {
+                    return;
+                }
+                // Read the proxy directly so an absent/broken proxy can never
+                // make an idle editor open the original UHD source.
+                if let Some(proxy) = pool.proxy_of(&read.path)
+                    && proxy != read.path
+                    && proxy.is_file()
+                {
+                    read.path = proxy;
+                    read.proxy = false;
+                    read.range = None;
+                    let _ = pool.source(&read);
+                }
+            }
+        });
+    }
+
+    fn stop_preview(&mut self) {
+        let restore_full = self.monitor.automatic();
+        self.pause();
+        if restore_full && !self.playing {
+            self.request_preview();
+        }
     }
 
     pub fn pause(&mut self) {
@@ -298,6 +376,9 @@ impl Studio {
         self.host.playback.pause();
         // The textures playback streamed through are let go once it stops.
         if was_playing {
+            let fps = self.project().active().video.rate();
+            self.monitor.park(self.playhead, self.timeline().duration(), fps);
+            self.monitor.playback_stopped(fps);
             self.host.monitor.shrink();
         }
     }

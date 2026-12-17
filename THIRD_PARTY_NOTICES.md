@@ -328,5 +328,30 @@ it on the GPU when the app first needs the card (`concat-host`'s
 | `src/crates/concat-eval/` | WeftCut | WeftCut contributors | Studied curve segments and extrapolation semantics. Extended the existing Rust easing and envelope code for native and WebAssembly evaluation. |
 | `src/crates/concat-core/src/timeline.rs` | [WeftCut](https://github.com/WeftCut/WeftCut) | WeftCut contributors | Studied the five roles and protected lanes in `docs/data-model.md`. Implemented the track model, editing rules and Slint headers independently in BobbyCat. |
 
-- Community film poster "小镇的黎明" (18.jpg) by user_1584127b: CC BY 4.0. Source: https://openfilm.dev/v1/community/films/user_1584127b/film-mxiwiweq/poster. Unmodified.
-- Community film poster "上下文窗口" (19.jpg) by user_2836c2a9: CC BY 4.0. Source: https://openfilm.dev/v1/community/films/user_2836c2a9/film-mxifca5p/poster. Unmodified.
+## Bundled media licence supplement (package paths)
+
+The Windows package carries the itemised source lists and licence texts under
+`licenses/`; see `licenses/README-BobbyCat.md` for the full index.
+
+- **Community sound effects (216 files)**: CC0 1.0. The catalogue is embedded in
+  the executable and the same files ship in `resources/assets/audio/community/`;
+  `licenses/audio/community/manifest.json` lists each file's author, pack URL,
+  byte size and SHA-256. Sources by pack: Kenney Interface Sounds (100),
+  UI Audio (4), Digital Audio (13), Sci-fi Sounds (5), Impact Sounds (34),
+  RPG Audio (50), and IndieDevs "10 Track Modern Chiptune Demo" (10).
+  Only Interface Sounds has an upstream licence text here
+  (`licenses/audio/community/LICENSE-Kenney-Interface.txt`); the other packs
+  are documented by their pack URLs and the manifest.
+- **BobbyCat-generated sounds (10 files)**: CC0 1.0. See
+  `licenses/audio/local/manifest.json` and `assets/audio/manifest.json`.
+- **Music tracks (11 files: 10 IndieDevs + `music-pulse-loop.wav`)**: CC0 1.0.
+  See `licenses/audio/music/index.json` and `resources/assets/music/index.json`.
+- **Community film posters (20 images)**: CC BY 4.0. Per-item author, title,
+  source URL and SHA-256 are in `licenses/community/sources.json`. The two
+  posters listed at the end of this file (18.jpg, 19.jpg) are part of that set.
+- **DeepFilterNet 3 model licences**: MIT and Apache-2.0 texts ship in
+  `licenses/DeepFilterNet3/`.
+
+Paths such as `assets/...` elsewhere in this file refer to the source tree; in
+the installed package the same material lives under `resources/assets/...` and
+`licenses/...`.

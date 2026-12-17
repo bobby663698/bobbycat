@@ -19,6 +19,8 @@ export struct CodexChatMessage {
     icon: string,
     stamp: string,
     clip-id: string,
+    audio-id: string,
+    audio-detail: string,
     group-id: string,
     group-label: string,
     can-revert: bool,
@@ -170,6 +172,20 @@ component ProcessCard inherits VerticalLayout {
             color: root.message.status == 2 ? Theme.danger : Theme.fg-muted;
             font-size: Theme.fs-sm;
         }
+    }
+    if root.message.audio-detail != "": Text {
+        text: root.message.audio-detail;
+        color: root.message.clip-id == "" ? Theme.fg-muted : Theme.fg;
+        font-size: Theme.fs-sm;
+        min-width: 0px;
+        wrap: char-wrap;
+    }
+    if root.message.audio-detail != "" && root.message.clip-id != "": FocusButton {
+        label: "定位原声片段";
+        glyph: Glyph.film;
+        ghost: true;
+        enabled: !CodexChat.running && !CodexChat.switching;
+        clicked => { CodexChat.change-action(root.message.audio-id, false); }
     }
     if root.message.detail != "": Text {
         text: root.message.detail;

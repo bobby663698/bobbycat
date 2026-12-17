@@ -298,6 +298,22 @@ impl Monitor {
             .take_blend_error()
     }
 
+    /// Only the last rendered revision can be warmed for a replay. Don't
+    /// hold up a render or keep a closed project's plan alive.
+    pub fn replay_plan(
+        &self,
+        clips: &Arc<Vec<ExportClip>>,
+        size: (u32, u32),
+        rate: (i64, i64),
+    ) -> Option<std::sync::Weak<concat_export::PreviewPlan>> {
+        let guard = self.plan.try_lock().ok()?;
+        let entry = guard.as_ref()?;
+        (Arc::ptr_eq(&entry.clips, clips)
+            && (entry.width, entry.height) == size
+            && entry.rate == rate)
+            .then(|| Arc::downgrade(&entry.plan))
+    }
+
     /// The plan for this clip list at this size and rate: the kept one
     /// when it was built for the same list - the same allocation, or an
     /// equal one - and a fresh one otherwise, kept in its place.
@@ -599,5 +615,49 @@ impl Monitor {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replay_only_borrows_the_matching_idle_plan() {
+        let monitor = Monitor::new();
+        let clips = Arc::new(Vec::new());
+        let size = (64, 36);
+        let rate = (30, 1);
+        let canvas = [0, 0, 0, 255];
+        let color_space = ColorSpace::Sdr;
+        assert!(monitor.replay_plan(&clips, size, rate).is_none());
+        let mut slot = monitor.plan.lock().unwrap();
+        *slot = Some(PlanEntry {
+            clips: Arc::clone(&clips),
+            width: 64,
+            height: 36,
+            rate,
+            color_space,
+            canvas,
+            plan: Arc::new(concat_export::preview_plan(
+                &clips,
+                64,
+                36,
+                30,
+                1,
+                color_space,
+                canvas,
+            )),
+        });
+        assert!(monitor.replay_plan(&clips, size, rate).is_none());
+        drop(slot);
+        let weak = monitor.replay_plan(&clips, size, rate).unwrap();
+        assert!(weak.upgrade().is_some());
+        let other = Arc::new(Vec::new());
+        assert!(monitor.replay_plan(&other, size, rate).is_none());
+        assert!(monitor.replay_plan(&clips, (32, 18), rate).is_none());
+        assert!(monitor.replay_plan(&clips, size, (25, 1)).is_none());
+        monitor.forget_plan();
+        assert!(weak.upgrade().is_none());
     }
 }
