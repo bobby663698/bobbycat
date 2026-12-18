@@ -249,6 +249,13 @@ export global Theme {
 
     // media kinds
     out property <color> kind-video: dark ? Dark.kind-video : Light.kind-video;
+    // Timeline name strips use content-specific low-chroma hues.
+    out property <color> timeline-video: dark ? #354f6a : #466583;
+    out property <color> timeline-audio: dark ? #1c5757 : #296868;
+    out property <color> timeline-image: dark ? #2e5363 : #3b6579;
+    out property <color> timeline-text: dark ? #7f4d28 : #8c542f;
+    out property <color> timeline-effect: dark ? #74365f : #874873;
+    out property <color> timeline-filter: dark ? #4b3f96 : #584a9e;
     out property <color> kind-video-well: dark ? Dark.kind-video-well : Light.kind-video-well;
     out property <color> kind-audio: dark ? Dark.kind-audio : Light.kind-audio;
     out property <color> kind-audio-well: dark ? Dark.kind-audio-well : Light.kind-audio-well;

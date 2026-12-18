@@ -8,12 +8,7 @@ import { Tip } from "tooltip.slint";
 
 // A single choice among a few, as one row of segments.
 //
-// Two looks. In a panel's body it is a field like the others there - the
-// field's ground and hairline, the segments split by hairlines, the one
-// chosen outlined and washed in the accent - so a choice reads as a value
-// set, not as a set of pages. `tabs` is the header's look instead, a well
-// with a raised thumb, for the strips that do switch what a panel shows;
-// it belongs nowhere else.
+// The shared well and accent thumb are used for fields and page switches.
 //
 // The segments share the width equally, so the thumb's geometry is computed
 // from the count rather than measured from the buttons. A `current` out of
@@ -33,7 +28,7 @@ export component SegmentedControl inherits Rectangle {
     /// segment past the end can be picked.
     in property <[bool]> disabled;
 
-    /// The header's look, for a strip that switches pages; see above.
+    /// Existing page-switch callers retain this intent flag.
     in property <bool> tabs: false;
 
     callback changed(index: int);
@@ -44,7 +39,7 @@ export component SegmentedControl inherits Rectangle {
     // 1px border + 2px padding, so the track insets by 3px on every side. A
     // Slint border is drawn inside the bounds but children still measure from
     // the outer edge, so the border has to be added in by hand.
-    property <length> inset: root.tabs ? 3px : 0px;
+    property <length> inset: 3px;
     property <length> seg-w: (root.width - 2 * root.inset) / Math.max(root.options.length, 1);
 
     /// Every segment wears a mark: the control is only as wide as the
@@ -56,7 +51,7 @@ export component SegmentedControl inherits Rectangle {
     min-width: root.marks-only ? root.marks-w : 120px;
     max-width: root.marks-only ? root.marks-w : 100000px;
     horizontal-stretch: root.marks-only ? 0 : 1;
-    background: root.tabs ? Theme.well : Theme.field;
+    background: Theme.well;
     border-width: 1px;
     border-color: Theme.line;
     border-radius: Theme.r;
@@ -97,9 +92,9 @@ export component SegmentedControl inherits Rectangle {
         y: root.inset;
         width: root.seg-w;
         height: root.height - 2 * root.inset;
-        border-radius: root.tabs ? Theme.r-sm : Theme.r;
-        background: root.tabs ? Theme.field-hover : Theme.accent-soft;
-        border-width: root.tabs ? 0px : 1px;
+        border-radius: Theme.r-sm;
+        background: Theme.accent-soft;
+        border-width: 1px;
         border-color: Theme.accent;
 
         animate x, width { duration: 180ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
@@ -111,9 +106,9 @@ export component SegmentedControl inherits Rectangle {
         width: root.seg-w;
         height: root.height - 2 * root.inset;
 
-        // A hairline between two segments, in the body's look; none
+        // A hairline between two segments; none
         // beside the one chosen, whose outline is its edge.
-        if index > 0 && !root.tabs: Rectangle {
+        if index > 0: Rectangle {
             x: 0;
             y: 6px;
             width: 1px;
@@ -132,7 +127,7 @@ export component SegmentedControl inherits Rectangle {
             height: parent.height;
             text: option;
             color: root.disabled[index] ? Theme.fg-dim
-                : index == root.current ? (root.tabs ? Theme.fg : Theme.accent)
+                : index == root.current ? Theme.accent
                 : segment.has-hover ? Theme.fg : Theme.fg-muted;
             font-size: Theme.fs;
             horizontal-alignment: center;
@@ -146,7 +141,8 @@ export component SegmentedControl inherits Rectangle {
             y: (parent.height - self.height) / 2;
             glyph: root.icons[index];
             size: 14px;
-            tint: index == root.current ? (root.tabs ? Theme.fg : Theme.accent)
+            tint: root.disabled[index] ? Theme.fg-dim
+                : index == root.current ? Theme.accent
                 : segment.has-hover ? Theme.fg : Theme.fg-muted;
         }
 

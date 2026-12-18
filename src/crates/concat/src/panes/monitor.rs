@@ -370,6 +370,15 @@ impl MonitorPane {
                         if studio.source.is_none() && self.quality_of(studio.project()) == 0 {
                             self.check_budget(asked.elapsed(), fps);
                         }
+                        static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+                        if *TRACE.get_or_init(|| std::env::var("BOBBYCAT_PREVIEW_TRACE").as_deref() == Ok("1")) {
+                            log::info!(
+                                "preview prepare: frame={} size={}x{} wait_us={} worker_us={} window_us={} proxy={} original={}",
+                                (spec.time * fps + 1e-6).floor() as i64, spec.width, spec.height,
+                                asked.elapsed().as_micros(), worker.as_micros(), window.as_micros(),
+                                reads.proxy, reads.original,
+                            );
+                        }
                         self.cadence.textures += u32::from(texture);
                         self.cadence.reads.proxy += reads.proxy;
                         self.cadence.reads.original += reads.original;
@@ -578,7 +587,7 @@ impl MonitorPane {
         };
         let quality = self.quality_of(studio.project());
         let fps = studio.project().active().video.rate();
-        let warm_proxy = !moving && studio.source.is_none() && studio.prefs.proxies && quality > 0;
+        let warm_proxy = !moving && studio.source.is_none() && studio.prefs.proxies_enabled() && quality > 0;
         let spec = FrameSpec {
             time: if studio.playing && studio.source.is_none() {
                 playback_instant(f64::from(time), fps)
@@ -590,7 +599,7 @@ impl MonitorPane {
             moving,
             // At Half and Quarter, play and scrub with proxies when enabled.
             // A single step, the frame after a scrub, and Full use the originals.
-            proxy: studio.prefs.proxies && quality > 0 && (moving || nearest),
+            proxy: studio.prefs.proxies_enabled() && quality > 0 && (moving || nearest),
             color_space: studio.project().active().video.color_space,
             canvas: studio.project().active().video.canvas,
             nearest,

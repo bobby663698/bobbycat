@@ -296,7 +296,7 @@ impl Studio {
     // Natural end rewinds on the next Play. Keep the displayed tail intact
     // and leave the scheduler's transport cursor and pinned frames alone.
     fn warm_replay(&self) {
-        if !self.prefs.proxies
+        if !self.prefs.proxies_enabled()
             || self.playing
             || self.source.is_some()
             || self.voiceover.holds_take()

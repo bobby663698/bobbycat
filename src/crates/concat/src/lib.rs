@@ -150,7 +150,13 @@ pub fn open_logging(extra: Option<Box<dyn log::Log>>) {
     concat_host::crash::catch();
     concat_host::logs::catch_panics();
     let opened = match concat_host::AppDirs::locate() {
-        Ok(dirs) => concat_host::logs::open(&dirs, extra).map(|_| ()),
+        Ok(dirs) => {
+            concat_host::logs::open(&dirs, extra).map(|logfile| {
+                log::info!("startup: exe={:?} log={} pid={} config={} data={}",
+                    std::env::current_exe().ok(), logfile.display(),
+                    std::process::id(), dirs.config.display(), dirs.data.display());
+            })
+        }
         // No directory at all: the facade still has to lead somewhere, or
         // every line disappears silently rather than loudly.
         Err(error) => concat_host::logs::open_console(extra).and(Err(error)),
@@ -3720,7 +3726,7 @@ fn safe_start() -> (Option<concat_host::jobs::Tripwire>, bool) {
     let Ok(dirs) = concat_host::AppDirs::locate() else {
         return (None, false);
     };
-    let mark = dirs.data.join("startup");
+    let mark = dirs.runtime_folder("startup");
     let mut preferences = prefs::Preferences::load(&dirs);
     let died = concat_host::jobs::Tripwire::tripped(&mark);
     let changed = preferences.settle_start(died, &concat_host::machine::build());

@@ -15,7 +15,7 @@ impl Studio {
 
     /// Where the effect cards are kept: drawn once, read on every launch.
     pub fn cards_dir(dirs: &concat_host::dirs::AppDirs) -> std::path::PathBuf {
-        dirs.data.join("cards")
+        dirs.runtime_folder("cards")
     }
 
     /// Plans every picture package's card against the catalogue as it

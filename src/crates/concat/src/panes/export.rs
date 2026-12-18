@@ -183,7 +183,7 @@ impl Default for ExportPane {
     fn default() -> Self {
         Self {
             open: false,
-            name: "Untitled".into(),
+            name: t("common.untitledProject"),
             // An iPhone's sandbox has no Movies the app may make, as it has
             // no Desktop (#299); Documents is the folder Files shows, and a
             // finished export goes on to Photos from there.
@@ -1087,6 +1087,8 @@ impl ExportPane {
             }
             .into(),
             scope: self.scope.index(),
+            preview_start: chapter.map_or(0.0, |span| span.start as f32),
+            preview_end: chapter.map_or(studio.duration(), |span| span.end as f32),
             scopes: ModelRc::new(VecModel::from(scopes)),
             resolution: self.resolution as i32,
             resolutions: {

@@ -156,18 +156,41 @@ pub fn prune(dir: &Path, cards: &[Card]) {
         return;
     };
     for path in entries.filter_map(Result::ok).map(|entry| entry.path()) {
-        let named = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .and_then(|name| name.strip_suffix(".jpg"))
-            .and_then(|stem| stem.rsplit_once('-'))
-            .is_some_and(|(_, print)| {
-                print.len() == 16 && print.chars().all(|c| c.is_ascii_hexdigit())
-            });
-        if named && !keep.contains(path.as_path()) {
+        if generated_card(&path) && !keep.contains(path.as_path()) {
             let _ = std::fs::remove_file(&path);
         }
     }
+}
+
+fn generated_card(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_suffix(".jpg"))
+        .and_then(|stem| stem.rsplit_once('-'))
+        .is_some_and(|(_, print)| {
+            print.len() == 16 && print.chars().all(|c| c.is_ascii_hexdigit())
+        })
+}
+
+/// Explicit cleanup of regenerateable card images only.
+pub fn clear_generated(dir: &Path) -> std::io::Result<usize> {
+    use std::io::{Error, ErrorKind};
+    match std::fs::symlink_metadata(dir) {
+        Ok(meta) if meta.file_type().is_symlink() =>
+            return Err(Error::new(ErrorKind::InvalidInput, "card cache is a symbolic link")),
+        Ok(_) => {}
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(0),
+        Err(err) => return Err(err),
+    }
+    let mut removed = 0;
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_file() && generated_card(&entry.path()) {
+            std::fs::remove_file(entry.path())?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
 }
 
 /// FNV-1a over everything a card is drawn from, so its name is the same on
@@ -498,6 +521,23 @@ fn write_card(frame: &Frame, path: &Path) -> Result<(), String> {
     let bytes = concat_media::jpeg(frame, QUALITY).map_err(|error| error.to_string())?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        // The catalogue cache has a fixed budget. Existing cards stay usable
+        // and the editor can render a missing preview without growing the cache.
+        if generated_card(path) {
+            const CARD_CACHE_LIMIT: u64 = 256 * 1024 * 1024;
+            let mut stored = 0_u64;
+            for entry in std::fs::read_dir(parent).map_err(|err| err.to_string())? {
+                let entry = entry.map_err(|err| err.to_string())?;
+                if entry.path() != path && generated_card(&entry.path())
+                    && entry.file_type().map_err(|err| err.to_string())?.is_file()
+                {
+                    stored = stored.saturating_add(entry.metadata().map_err(|err| err.to_string())?.len());
+                }
+            }
+            if stored.saturating_add(bytes.len() as u64) > CARD_CACHE_LIMIT {
+                return Err("effect preview card cache limit reached".into());
+            }
+        }
     }
     let part = path.with_extension("jpg.part");
     std::fs::write(&part, bytes).map_err(|error| error.to_string())?;
@@ -526,6 +566,20 @@ mod tests {
         dir
     }
 
+    #[test]
+    fn explicit_card_cleanup_preserves_other_files() {
+        let dir = scratch("clear-generated");
+        let card = dir.join("effect-0123456789abcdef.jpg");
+        let still = dir.join("still.jpg");
+        let other = dir.join("notes.jpg");
+        for path in [&card, &still, &other] {
+            std::fs::write(path, b"sample").unwrap();
+        }
+        assert_eq!(clear_generated(&dir).unwrap(), 1);
+        assert_eq!(clear_generated(&dir).unwrap(), 0);
+        assert!(still.is_file() && other.is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
     /// Every picture package has a card and every sound has none, each
     /// under a name of its own.
     /// Draws every built-in card into `CONCAT_CARDS_OUT` on this machine's

@@ -346,7 +346,10 @@ export component ConfigPane inherits Rectangle {
         + (root.tabs.length > 1 ? root.tabs[1] : "") + ":"
         + (root.tabs.length > 2 ? root.tabs[2] : "") + ":"
         + (root.is-shape ? "shape" : "") + ":" + I18n.t("common.video");
-    changed strip-key => { root.tabs-shown = root.strip-labels(); }
+    changed strip-key => {
+        root.tabs-shown = root.strip-labels();
+        root.tab = Math.max(0, Math.min(root.tab, root.tabs.length - 1));
+    }
     /// A one-segment segmented control is a label wearing a costume, so a lone
     /// tab renders as the panel's plain heading instead.
     property <bool> single: root.tabs.length < 2;
@@ -366,12 +369,20 @@ export component ConfigPane inherits Rectangle {
     // land on whichever tab took Audio's place.
     property <bool> has-sound: root.selected.has-sound;
     changed has-sound => { root.tab = 0; }
+    changed has-selection => {
+        if (!root.has-selection) {
+            root.tab = 0;
+            root.section-video = 0;
+            root.section-audio = 0;
+            root.section-effects = 0;
+            root.section-text = 0;
+            root.section-layer = 0;
+        }
+    }
     changed selected => {
         if (root.selected.kind != root.strip-kind) {
             root.strip-kind = root.selected.kind;
-            // Clamped rather than reset: going from a video to a still should
-            // stay on Effects, which both offer, instead of jumping back.
-            root.tab = Math.min(root.tab, root.tabs.length - 1);
+            root.tab = 0;
         }
     }
 
@@ -537,6 +548,15 @@ export component ConfigPane inherits Rectangle {
                     // top of it opens the table back up.
                     spacing: 0px;
 
+                    HorizontalLayout {
+                        padding: Theme.pad;
+                        Text {
+                            text: I18n.t("studio.selectClipTimelineFirst");
+                            color: Theme.fg-muted;
+                            font-size: Theme.fs;
+                            wrap: word-wrap;
+                        }
+                    }
                     FactHeading { title: I18n.t("configPane.project"); }
                     FactRow { label: I18n.t("common.name"); value: root.project-name; }
                     FactRow { label: I18n.t("configPane.folder"); value: root.project-folder; }

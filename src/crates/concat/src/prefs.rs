@@ -152,13 +152,10 @@ pub struct Preferences {
     /// it is put. Off by default: a click past the last clip lands there, so
     /// a clip can be dropped at the playhead beyond everything else.
     pub playhead_stops_at_end: bool,
-    /// Proxies: a file larger than HD gets a smaller copy written in the
-    /// background, and playback at Half and Quarter reads that copy. Off
-    /// by default: a proxy is a full re-encode of every large
-    /// file, on the CPU of a phone or through a hardware encoder a laptop
-    /// may not take (an HDR one opened NVENC first), and the person who
-    /// wants one for smoother playback turns it on in Settings.
-    pub proxies: bool,
+    /// Proxies: large video files get a smaller playback copy by default.
+    /// An explicit choice in Settings remains in effect on later launches.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proxies: Option<bool>,
     /// Drawing in software: the window and the compositor on the
     /// platform's software rasteriser (WARP, lavapipe) instead of the GPU,
     /// as the person chose in Settings > General or with `concat
@@ -441,6 +438,10 @@ impl Preferences {
     }
 
     /// Whether a launch opens on the last session's layout.
+    pub fn proxies_enabled(&self) -> bool {
+        self.proxies.unwrap_or(true)
+    }
+
     pub fn remembers_layout(&self) -> bool {
         self.remember_layout.unwrap_or(true)
     }
@@ -743,6 +744,17 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn proxies_default_on_and_remember_an_explicit_choice() {
+        assert!(Preferences::default().proxies_enabled());
+        let old: Preferences = serde_json::from_str("{}").unwrap();
+        assert!(old.proxies_enabled());
+        let disabled: Preferences = serde_json::from_str(r#"{"proxies":false}"#).unwrap();
+        assert!(!disabled.proxies_enabled());
+        let encoded = serde_json::to_string(&disabled).unwrap();
+        assert!(!serde_json::from_str::<Preferences>(&encoded).unwrap().proxies_enabled());
+    }
 
     #[test]
     fn chat_width_is_optional_in_an_existing_layout() {

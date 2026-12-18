@@ -50,7 +50,7 @@ impl Studio {
         let project = session.project();
         let active_proxies = project.media.iter().filter_map(|item| {
             let status = self.proxied.get(&item.id);
-            if self.prefs.proxies
+            if self.prefs.proxies_enabled()
                 && matches!(
                     status,
                     Some(concat_host::proxy::Status::Ready | concat_host::proxy::Status::Pending)
@@ -75,7 +75,7 @@ impl Studio {
             .chain(active_proxies)
             .collect();
         let export = PathBuf::from(&self.export.folder);
-        let inactive_proxy_dir = (clear && !self.prefs.proxies)
+        let inactive_proxy_dir = (clear && !self.prefs.proxies_enabled())
             .then(|| project_storage::proxy_dir(&root));
         self.storage.busy = true;
         if clear {

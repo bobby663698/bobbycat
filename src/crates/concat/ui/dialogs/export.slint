@@ -55,6 +55,8 @@ export struct ExportData {
     scope: int,
     /// The scope labels, "This timeline" / "This scene" / "All scenes".
     scopes: [string],
+    preview-start: float,
+    preview-end: float,
     resolution: int,
     /// the resolution ladder as this project would come out at each
     /// rung - "1080 × 1920" on a 9:16 edit - with its names, and which
@@ -173,7 +175,9 @@ component Fact inherits Rectangle {
 component PreviewSection inherits DialogSection {
     in property <image> frame;
     in property <float> playhead;
-    in property <float> duration;
+    in property <string> scope-label;
+    in property <float> range-start;
+    in property <float> range-end;
     in property <float> frame-rate;
     /// The frame lets something show through (#456): a checker under it,
     /// as on the monitor.
@@ -181,10 +185,11 @@ component PreviewSection inherits DialogSection {
 
     callback seek(seconds: float);
 
-    title: I18n.t("common.preview");
-
+    title: I18n.t("common.preview") + " · " + root.scope-label;
+    property <float> duration: Math.max(0, root.range-end - root.range-start);
+    property <bool> in-range: root.playhead >= root.range-start && root.playhead < root.range-end;
     property <float> share: root.duration > 0
-        ? Math.clamp(root.playhead / root.duration, 0, 1) : 0;
+        ? Math.clamp((root.playhead - root.range-start) / root.duration, 0, 1) : 0;
 
     Rectangle {
         height: self.width * 9 / 16;
@@ -193,7 +198,7 @@ component PreviewSection inherits DialogSection {
         clip: true;
 
         // Under the frame's own rectangle, not the letterbox around it.
-        if root.see-through && root.frame.width > 0: Image {
+        if root.in-range && root.see-through && root.frame.width > 0: Image {
             property <float> aspect: root.frame.width / Math.max(1, root.frame.height);
             width: Math.min(parent.width, parent.height * self.aspect);
             height: Math.min(parent.height, parent.width / self.aspect);
@@ -204,11 +209,17 @@ component PreviewSection inherits DialogSection {
             vertical-tiling: repeat;
         }
 
-        Image {
+        if root.in-range: Image {
             width: 100%;
             height: 100%;
             source: root.frame;
             image-fit: contain;
+        }
+        if !root.in-range: Text {
+            text: I18n.t("export.scope");
+            color: Theme.fg-muted;
+            horizontal-alignment: center;
+            vertical-alignment: center;
         }
     }
 
@@ -247,20 +258,20 @@ component PreviewSection inherits DialogSection {
             mouse-cursor: pointer;
             pointer-event(event) => {
                 if (event.kind == PointerEventKind.down) {
-                    root.seek(Math.clamp(self.mouse-x / self.width, 0, 1) * root.duration);
+                    root.seek(root.range-start + Math.clamp(self.mouse-x / Math.max(1px, self.width), 0, 1) * Math.max(0, root.duration - 1 / Math.max(1, root.frame-rate)));
                 }
             }
             moved => {
                 if (self.pressed) {
-                    root.seek(Math.clamp(self.mouse-x / self.width, 0, 1) * root.duration);
+                    root.seek(root.range-start + Math.clamp(self.mouse-x / Math.max(1px, self.width), 0, 1) * Math.max(0, root.duration - 1 / Math.max(1, root.frame-rate)));
                 }
             }
         }
     }
 
     Text {
-        text: Fmt.frames-timecode(root.playhead, root.frame-rate)
-            + " / " + Fmt.frames-timecode(root.duration, root.frame-rate);
+        text: Fmt.frames-timecode(root.range-start, root.frame-rate) + " — "
+            + Fmt.frames-timecode(root.range-end, root.frame-rate);
         color: Theme.fg-dim;
         font-family: Theme.font-technical;
         font-size: Theme.fs-sm;
@@ -1009,7 +1020,9 @@ export component ExportDialog inherits Rectangle {
                                 first: true;
                                 frame: root.preview-frame;
                                 playhead: root.playhead;
-                                duration: root.duration-seconds;
+                                scope-label: root.data.scope == 3 ? root.data.scopes[3] : I18n.t("export.scopeTimeline");
+                                range-start: root.data.preview-start;
+                                range-end: root.data.scope == 3 ? root.data.preview-end : root.duration-seconds;
                                 frame-rate: root.frame-rate;
                                 see-through: root.data.see-through;
                                 seek(seconds) => { root.seek(seconds); }
@@ -1051,7 +1064,9 @@ export component ExportDialog inherits Rectangle {
                                 first: true;
                                 frame: root.preview-frame;
                                 playhead: root.playhead;
-                                duration: root.duration-seconds;
+                                scope-label: root.data.scope == 3 ? root.data.scopes[3] : I18n.t("export.scopeTimeline");
+                                range-start: root.data.preview-start;
+                                range-end: root.data.scope == 3 ? root.data.preview-end : root.duration-seconds;
                                 frame-rate: root.frame-rate;
                                 see-through: root.data.see-through;
                                 seek(seconds) => { root.seek(seconds); }

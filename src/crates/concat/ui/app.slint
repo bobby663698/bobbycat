@@ -306,11 +306,12 @@ export component App inherits Window {
     // until a press lands on a pane's floor. Each of those teardowns hands
     // the focus back here on the way out.
     property <bool> codex-chat-open: true;
-    property <bool> rail-visible: true;
+    property <bool> rail-visible: false;
     in-out property <length> rail-width: 216px;
-    property <bool> rail-can-dock: root.width >= 900px + 180px + Theme.gap;
+    property <bool> rail-can-dock: root.width >= 900px + 48px + Theme.gap;
+    property <bool> rail-can-expand: root.width >= 900px + 180px + Theme.gap;
     property <bool> rail-overlay-open;
-    property <bool> active-rail-visible: root.rail-can-dock ? root.rail-visible : root.rail-overlay-open;
+    property <bool> active-rail-visible: root.rail-can-dock || root.rail-overlay-open;
 
     function close-rail-overlay() {
         root.rail-overlay-open = false;
@@ -338,7 +339,7 @@ export component App inherits Window {
         keys.focus();
     }
 
-    changed rail-can-dock => {
+    changed rail-can-expand => {
         if (root.rail-overlay-open) {
             root.close-rail-overlay();
         }
@@ -961,9 +962,9 @@ export component App inherits Window {
                 open-settings => { root.open-settings(); }
                 add-pane(kind) => { Editor.dock-add(kind); }
                 codex-chat-available: CodexChat.available;
-                session-rail-visible: root.active-rail-visible;
+                session-rail-visible: root.rail-overlay-open || (root.rail-can-expand && root.rail-visible);
                 session-rail-toggled => {
-                    if (root.rail-can-dock) {
+                    if (root.rail-can-expand) {
                         root.rail-visible = !root.rail-visible;
                         if (!root.rail-visible) { keys.focus(); }
                     } else if (root.rail-overlay-open) {
@@ -1020,9 +1021,9 @@ export component App inherits Window {
                     ? min(640px, max(304px, CodexChat.panel-width))
                     : min(344px, max(304px, self.width * 0.24));
                 property <length> visible-rail-width: root.rail-can-dock
-                    ? min(root.rail-width, self.width - 900px - Theme.gap)
+                    ? ((root.rail-can-expand && root.rail-visible) || root.rail-overlay-open ? min(root.rail-width, max(180px, self.width - 900px - Theme.gap)) : 48px)
                     : min(root.rail-width, 280px);
-                property <length> left-offset: root.rail-can-dock && self.show-rail ? self.visible-rail-width + Theme.gap : 0px;
+                property <length> left-offset: root.rail-can-dock && self.show-rail ? (root.rail-overlay-open ? 48px : self.visible-rail-width) + Theme.gap : 0px;
                 property <bool> show-rail: root.active-rail-visible;
                 // Reserve the editor's full 900px minimum before docking.
                 property <bool> dock-chat: self.width >= 900px + self.chat-width + self.left-offset + Theme.gap;
@@ -1055,7 +1056,15 @@ export component App inherits Window {
                     width: editor-shell.visible-rail-width;
                     height: editor-shell.height;
                     visible: editor-shell.show-rail;
-                    overlay: !root.rail-can-dock;
+                    overlay: root.rail-overlay-open || !root.rail-can-dock;
+                    compact: root.rail-can-dock && !(root.rail-can-expand && root.rail-visible) && !root.rail-overlay-open;
+                    expand => {
+                        if (root.rail-can-expand) { root.rail-visible = !root.rail-visible; }
+                        else {
+                            if (root.codex-chat-open) { root.close-codex-chat(); }
+                            root.rail-overlay-open = true;
+                        }
+                    }
                     project-name: root.project-name;
                     open-project => {
                         if (root.rail-overlay-open) { root.close-rail-overlay(); }
@@ -1074,9 +1083,7 @@ export component App inherits Window {
                             keys.focus();
                         } else {
                             root.community-visible = false;
-                            if (editor-shell.show-chat && !editor-shell.dock-chat) {
-                                root.close-codex-chat();
-                            }
+                            if (root.codex-chat-open) { root.close-codex-chat(); }
                             if (root.media-seat() < 0) {
                                 if (editor-shell.width - editor-shell.left-offset < 860px && Editor.seats.length > 1) {
                                     let keep-timeline = Editor.seats.length > 1 && Editor.seats[0].kind == PaneKind.timeline;

@@ -94,6 +94,30 @@ impl AppDirs {
         }
     }
 
+    /// Generated runtime data belongs to LocalData for an Inno-installed
+    /// editor, including upgrades from the legacy portable layout.
+    /// An unpacked portable ZIP continues to keep its data beside the executable.
+    pub fn runtime_folder(&self, name: &str) -> PathBuf {
+        #[cfg(windows)]
+        if matches!(name, "cards" | "logs" | "startup")
+            && let Some(portable) = portable_root()
+            && self.data == portable
+            && portable.parent().is_some_and(|app| app.join("unins000.exe").is_file())
+            && let Some(local) = std::env::var_os("LOCALAPPDATA")
+        {
+            let destination = PathBuf::from(local).join(IDENTIFIER).join(name);
+            let source = self.data.join(name);
+            if source.is_dir() && !destination.exists()
+                && let Some(parent) = destination.parent()
+            {
+                let _ = std::fs::create_dir_all(parent);
+                let _ = std::fs::rename(&source, &destination);
+            }
+            return destination;
+        }
+        self.data.join(name)
+    }
+
     /// Both directories under one root. For tests, and for anyone running
     /// a portable build out of a folder.
     pub fn under(root: &Path) -> AppDirs {

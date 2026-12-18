@@ -4,10 +4,12 @@
 import { Wave } from "../primitives/wave.slint";
 import { Theme } from "../theme/theme.slint";
 import { I18n } from "../i18n.slint";
+import { Editor } from "../editor.slint";
+import { FocusButton } from "../primitives/modal.slint";
 import { Tip } from "../primitives/tooltip.slint";
 import { Fmt, Payload } from "../util.slint";
 import { Glyph, Icon } from "../icons.slint";
-import { ClipData, ClipKind, DropData, TimelineTool, TrackData } from "model.slint";
+import { ClipData, ClipKind, DropData, LaneRole, TimelineTool, TrackData } from "model.slint";
 import { ContextMenu, MenuItemData } from "../primitives/context-menu.slint";
 
 // The lanes: the ruler, the banded track stack, the clips on it, the playhead
@@ -31,16 +33,16 @@ import { ContextMenu, MenuItemData } from "../primitives/context-menu.slint";
 // the wrong colour is worse than no ghost.
 global Paint {
     public pure function mark(kind: ClipKind) -> color {
-        return kind == ClipKind.audio ? Theme.kind-audio
-            : kind == ClipKind.image ? Theme.kind-image
-            : kind == ClipKind.text ? Theme.kind-text
-            : kind == ClipKind.filter ? Theme.kind-filter
-            : kind == ClipKind.effect ? Theme.kind-effect
+        return kind == ClipKind.audio ? Theme.timeline-audio
+            : kind == ClipKind.image ? Theme.timeline-image
+            : kind == ClipKind.text ? Theme.timeline-text
+            : kind == ClipKind.filter ? Theme.timeline-filter
+            : kind == ClipKind.effect ? Theme.timeline-effect
             : kind == ClipKind.adjustment ? Theme.kind-adjustment
             : kind == ClipKind.transition ? Theme.kind-transition
             : kind == ClipKind.shape ? Theme.kind-shape
             : kind == ClipKind.sound-layer ? Theme.kind-sound-layer
-            : Theme.kind-video;
+            : Theme.timeline-video;
     }
     public pure function well(kind: ClipKind) -> color {
         return kind == ClipKind.audio ? Theme.kind-audio-well
@@ -687,6 +689,15 @@ component Clip inherits Rectangle {
             }
         }
 
+        double-clicked => {
+            if (!root.finger && !root.locked && !self.on-edge && !self.travelled
+                && root.tool == TimelineTool.select && root.item.kind == ClipKind.text
+                && Editor.selected-count == 1 && Editor.selected-clip.id == root.item.id) {
+                root.caption-draft = root.item.text-body;
+                caption-popup.show();
+            }
+        }
+
         moved => {
             if (self.held) {
                 let x = self.absolute-position.x + self.mouse-x;
@@ -730,6 +741,69 @@ component Clip inherits Rectangle {
         /// Held long enough without travelling: the clip is picked up, and
         /// moves with the finger.
         out property <bool> lifted;
+    }
+
+    property <string> caption-draft;
+    caption-popup := PopupWindow {
+        x: 0px;
+        y: -self.height;
+        width: 320px;
+        height: 164px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.panel;
+            border-radius: Theme.r;
+            border-width: 1px;
+            border-color: Theme.line;
+            VerticalLayout {
+                padding: 10px;
+                spacing: 8px;
+                Text {
+                    text: I18n.t("common.text");
+                    color: Theme.fg;
+                    font-size: Theme.fs;
+                }
+                Rectangle {
+                    background: Theme.well;
+                    border-radius: Theme.r-sm;
+                    vertical-stretch: 1;
+                    clip: true;
+                    input := TextInput {
+                        x: 6px;
+                        y: 6px;
+                        width: parent.width - 12px;
+                        height: parent.height - 12px;
+                        text <=> root.caption-draft;
+                        color: Theme.fg;
+                        font-size: Theme.fs;
+                        single-line: false;
+                        wrap: word-wrap;
+                        init => { self.focus(); }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    FocusButton {
+                        label: I18n.t("common.cancel");
+                        ghost: true;
+                        clicked => { caption-popup.close(); }
+                    }
+                    FocusButton {
+                        label: I18n.t("common.apply");
+                        primary: true;
+                        enabled: Editor.selected-count == 1 && Editor.selected-clip.id == root.item.id;
+                        clicked => {
+                            if (root.caption-draft != root.item.text-body) {
+                                Editor.clip-set-words(root.caption-draft, -1);
+                                Editor.clip-commit();
+                            }
+                            caption-popup.close();
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // A hold's beat: Android's long press, 400 ms. Stopped by a swipe or a release before it.
@@ -1673,7 +1747,10 @@ export component Lanes inherits Rectangle {
             y: root.ruler-height + track.top - root.track-scroll;
             width: parent.width;
             height: track.height;
-            background: Math.mod(row, 2) == 0 ? Theme.lane : Theme.lane-alt;
+            background: track.role == LaneRole.caption ? Theme.kind-text-well
+                : track.role == LaneRole.dialogue || track.role == LaneRole.music ? Theme.kind-audio-well
+                : track.role == LaneRole.primary || track.role == LaneRole.cutaway ? Theme.kind-video-well
+                : Math.mod(row, 2) == 0 ? Theme.lane : Theme.lane-alt;
             visible: self.y + track.height > root.ruler-height && self.y < root.height;
 
             Rectangle {
@@ -2260,7 +2337,10 @@ export component Lanes inherits Rectangle {
         if !root.finger && root.at(root.playhead) >= 0px
             && root.at(root.playhead) <= root.width: Rectangle {
             x: root.at(root.playhead) - self.width / 2;
-            y: root.ruler-height + 6px;
+            // A text clip's first click seeks here. Keep the quick split
+            // above the clip so the second click still reaches its editor.
+            y: Editor.selected-clip.present && Editor.selected-clip.kind == ClipKind.text
+                ? Math.max(0px, root.ruler-height - self.height) : root.ruler-height + 6px;
             width: 18px;
             height: 18px;
             border-radius: 4px;

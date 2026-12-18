@@ -963,6 +963,11 @@ component PosterCard inherits Pressable {
             width: self.preferred-width;
             spacing: 6px;
 
+            if root.project.poster.width > 0 && !root.project.missing && !root.touchy: PosterAction {
+                glyph: Glyph.maximize;
+                label: I18n.t("common.preview");
+                clicked => { cover-popup.show(); }
+            }
             if root.can-reveal && !root.project.missing: PosterAction {
                 glyph: Glyph.folder;
                 label: I18n.t("start.showInFolder");
@@ -973,6 +978,44 @@ component PosterCard inherits Pressable {
                 glyph: Glyph.close;
                 label: I18n.t("start.removeFromList");
                 clicked => { root.forgotten(); }
+            }
+        }
+    }
+
+    cover-popup := PopupWindow {
+        x: 0px;
+        y: 0px;
+        width: 440px;
+        height: 280px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            border-radius: Theme.r;
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.line;
+            Image {
+                x: 8px;
+                y: 8px;
+                width: parent.width - 16px;
+                height: parent.height - 44px;
+                source: root.project.poster;
+                image-fit: contain;
+            }
+            Text {
+                x: 12px;
+                y: parent.height - 30px;
+                width: parent.width - 52px;
+                text: root.project.name;
+                font-size: Theme.fs;
+                color: Theme.fg;
+                overflow: elide;
+            }
+            PosterAction {
+                x: parent.width - 36px;
+                y: parent.height - 36px;
+                glyph: Glyph.close;
+                label: I18n.t("projectHistory.close");
+                clicked => { cover-popup.close(); }
             }
         }
     }

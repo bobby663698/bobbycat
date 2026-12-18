@@ -23,6 +23,18 @@ fn main() -> Result<(), slint::PlatformError> {
         return transcribe_srt::run(std::env::args_os().skip(2))
             .map_err(slint::PlatformError::Other);
     }
+    // Generated effect thumbnails can be rebuilt; this never clears projects,
+    // downloaded models, logs, or a live startup marker.
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--clear-card-cache"))
+        && std::env::args_os().len() == 2
+    {
+        let dirs = concat_host::AppDirs::locate().map_err(slint::PlatformError::Other)?;
+        let folder = dirs.runtime_folder("cards");
+        let removed = concat_host::cards::clear_generated(&folder)
+            .map_err(|err| slint::PlatformError::Other(err.to_string()))?;
+        println!("BobbyCat card cache: removed {removed} files");
+        return Ok(());
+    }
     let launch = launch::parse(std::env::args_os().skip(1));
     // Before the log, the GPU and the window: all this proves is that the
     // executable and the libraries it links were loaded, and it should
@@ -31,6 +43,23 @@ fn main() -> Result<(), slint::PlatformError> {
     if launch == Ok(Launch::Version) {
         use std::io::Write;
         let _ = writeln!(std::io::stdout(), "bobbycat {}", env!("CARGO_PKG_VERSION"));
+        #[cfg(windows)]
+        {
+            let install = std::env::current_exe().ok()
+                .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
+            let config = std::env::var_os("APPDATA").map(std::path::PathBuf::from)
+                .map(|p| p.join(concat_host::dirs::IDENTIFIER));
+            let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from)
+                .map(|p| p.join(concat_host::dirs::IDENTIFIER));
+            let portable = install.as_ref().map(|p| p.join("portable"))
+                .filter(|p| p.is_dir());
+            let installed = install.as_ref().is_some_and(|p| p.join("unins000.exe").is_file());
+            let runtime = if installed { local.as_ref().or(config.as_ref()) }
+                else { portable.as_ref().or(local.as_ref()).or(config.as_ref()) };
+            let _ = writeln!(std::io::stderr(),
+                "diagnostics: install={install:?} logs={:?} pid={} port=none config={:?} localData={local:?}",
+                runtime.map(|p| p.join("logs")), std::process::id(), portable.as_ref().or(config.as_ref()));
+        }
         return Ok(());
     }
     // The API's contract, for a client generator or the docs: no log, no

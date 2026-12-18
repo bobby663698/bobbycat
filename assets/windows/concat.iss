@@ -116,3 +116,13 @@ Name: "{autodesktop}\BobbyCat"; Filename: "{app}\bobbycat.exe"; IconFilename: "{
 
 [Run]
 Filename: "{app}\bobbycat.exe"; Description: "{cm:LaunchProgram,BobbyCat}"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+; Remove only generated portable runtime data.
+Type: filesandordirs; Name: "{app}\portable\cards"
+Type: filesandordirs; Name: "{app}\portable\logs"
+Type: filesandordirs; Name: "{app}\portable\startup"
+Type: dirifempty; Name: "{app}\portable"
+Type: filesandordirs; Name: "{localappdata}\com.bobbycat.editor\cards"
+Type: filesandordirs; Name: "{localappdata}\com.bobbycat.editor\logs"
+Type: filesandordirs; Name: "{localappdata}\com.bobbycat.editor\startup"

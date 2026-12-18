@@ -96,6 +96,9 @@ pub enum Request {
     /// caller knows what to ask for before it asks.
     #[serde(rename = "version")]
     Version,
+    /// Clear only generated effect preview cards from the app runtime cache.
+    #[serde(rename = "runtime.clearCards")]
+    RuntimeClearCards,
 
     /// Creates a project folder under `location`, named `name`, and opens
     /// it. Refuses a folder that already holds a project.
