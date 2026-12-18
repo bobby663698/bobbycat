@@ -401,7 +401,7 @@ impl SettingsPane {
             }
             SettingsMsg::ProxiesChanged(on) => {
                 log::info!("settings: Proxies {}", on_off(on));
-                studio.prefs.proxies = on;
+                studio.prefs.proxies = Some(on);
                 studio.prefs.save(&studio.host.dirs);
                 // On, the media already in the project gets its proxies
                 // straight away (refresh_art's stamp holds the switch);
@@ -827,7 +827,10 @@ impl SettingsPane {
                 })
             });
         match started {
-            Ok(server) => studio.host.server = Some(server),
+            Ok(server) => {
+                log::info!("automation: pid={} address={:?}", std::process::id(), server.json_addr());
+                studio.host.server = Some(server);
+            }
             Err(error) => {
                 studio.prefs.server.enabled = false;
                 studio.prefs.save(&studio.host.dirs);
@@ -1089,7 +1092,7 @@ impl SettingsPane {
                 .position(|level| *level == log::max_level())
                 .unwrap_or(2) as i32,
             playhead_stops: self.playhead_stops,
-            proxies: studio.prefs.proxies,
+            proxies: studio.prefs.proxies_enabled(),
             remember_layout: studio.prefs.remembers_layout(),
             layout_switchable: !crate::platform::phone(),
             gpu: !studio.prefs.draws_in_software(),

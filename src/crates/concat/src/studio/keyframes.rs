@@ -2058,7 +2058,7 @@ impl Studio {
         );
         self.publish_quality(app);
         use concat_host::proxy::Status::{Failed, Pending, Ready};
-        let (ready, pending, failed) = if self.prefs.proxies {
+        let (ready, pending, failed) = if self.prefs.proxies_enabled() {
             self.proxied
                 .values()
                 .fold((0, 0, 0), |(ready, pending, failed), status| match status {
@@ -2281,7 +2281,7 @@ impl Studio {
             self.on_start,
             self.art_pending.len() + self.posters_pending.len(),
             // Proxies switched on in Settings are seen to at once.
-            self.prefs.proxies,
+            self.prefs.proxies_enabled(),
         );
         if self.art_stamp == Some(stamp) {
             if !self.on_start {

@@ -115,4 +115,26 @@ Name: "{autoprograms}\BobbyCat (safe graphics)"; Filename: "{app}\bobbycat.exe";
 Name: "{autodesktop}\BobbyCat"; Filename: "{app}\bobbycat.exe"; IconFilename: "{app}\bobbycat.ico"; Tasks: desktopicon
 
 [Run]
+Filename: "{app}\bobbycat.exe"; Parameters: "--migrate-installed-data"; Flags: runhidden waituntilterminated
 Filename: "{app}\bobbycat.exe"; Description: "{cm:LaunchProgram,BobbyCat}"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "{app}\bobbycat.exe"; Parameters: "--migrate-installed-data"; Flags: runhidden waituntilterminated; RunOnceId: "MigrateInstalledData"
+
+[UninstallDelete]
+; Remove only generated portable runtime data.
+Type: filesandordirs; Name: "{app}\portable\cards"
+Type: filesandordirs; Name: "{app}\portable\logs"
+Type: filesandordirs; Name: "{app}\portable\startup"
+Type: filesandordirs; Name: "{app}\portable\updates"
+Type: files; Name: "{app}\portable\recents.lock"
+Type: files; Name: "{app}\portable\automation.json"
+Type: dirifempty; Name: "{app}\portable"
+Type: dirifempty; Name: "{app}\licenses\fonts"
+Type: dirifempty; Name: "{app}\licenses"
+Type: dirifempty; Name: "{app}\stickers\openmoji"
+Type: dirifempty; Name: "{app}\stickers"
+Type: dirifempty; Name: "{app}"
+Type: filesandordirs; Name: "{localappdata}\com.bobbycat.editor\cards"
+Type: filesandordirs; Name: "{localappdata}\com.bobbycat.editor\logs"
+Type: filesandordirs; Name: "{localappdata}\com.bobbycat.editor\startup"

@@ -954,12 +954,25 @@ export component EditorialDialog inherits Modal {
                             horizontal-stretch: 1;
                             alignment: center;
                             spacing: 3px;
-                            Text {
-                                text: row.context;
-                                color: Theme.fg;
-                                font-size: Theme.fs;
-                                overflow: elide;
-                                accessible-label: row.context;
+                            Rectangle {
+                                height: sentence.preferred-height;
+                                background: sentence-hit.has-hover ? Theme.field-hover : transparent;
+                                border-radius: Theme.r-xs;
+                                accessible-role: button;
+                                accessible-label: row.context + " · " + I18n.t("editorial.jump");
+                                accessible-action-default => { Editorial.jump(row.id, row.marker); }
+                                sentence := Text {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    text: row.context;
+                                    color: sentence-hit.has-hover ? Theme.accent : Theme.fg;
+                                    font-size: Theme.fs;
+                                    overflow: elide;
+                                }
+                                sentence-hit := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { Editorial.jump(row.id, row.marker); }
+                                }
                             }
                             Text {
                                 text: row.time + " · " + I18n.t(row.chapter ? "editorial.chapter"

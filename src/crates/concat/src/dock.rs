@@ -254,32 +254,24 @@ pub fn lay_out(node: &Dock, (x, y, w, h): (f32, f32, f32, f32), out: &mut DockLa
     }
 }
 
-/// The arrangement the editor opens with: the inspector a column down the
-/// whole right side, and in the rest the library and the monitor across the
-/// top and the timeline under both of them. The inspector is the tallest
-/// thing in the window - a stack of sections that would otherwise scroll -
-/// and the timeline gives up its right end to it, which is the end with
-/// nothing on it yet. About 0.22 of the width to the inspector and 0.25 to
-/// the library, which is 0.32 of what is left once the inspector has had
-/// its share; the timeline takes the lower 0.4 of the height.
+/// The default desktop layout keeps the media, preview and inspector above
+/// one full-width timeline. Saved custom layouts still retain their own tree.
 pub fn default_dock() -> Dock {
     Dock::Split {
-        columns: true,
-        ratio: 0.78,
+        columns: false,
+        ratio: 0.6,
         first: Box::new(Dock::Split {
-            columns: false,
-            ratio: 0.6,
+            columns: true,
+            ratio: 0.78,
             first: Box::new(Dock::Split {
                 columns: true,
                 ratio: 0.32,
                 first: Dock::leaf(PaneKind::Media),
                 second: Dock::leaf(PaneKind::Preview),
             }),
-            // The timeline, whose VU meters are a column at its own right
-            // edge (see vu-meter.slint) rather than a seat of their own.
-            second: Dock::leaf(PaneKind::Timeline),
+            second: Dock::leaf(PaneKind::Inspector),
         }),
-        second: Dock::leaf(PaneKind::Inspector),
+        second: Dock::leaf(PaneKind::Timeline),
     }
 }
 
@@ -425,6 +417,18 @@ pub fn nearest_row(heights: &[f32], y: f32) -> i32 {
 #[cfg(test)]
 mod saved_tests {
     use super::*;
+
+    #[test]
+    fn default_timeline_spans_the_bottom() {
+        let mut layout = DockLayout::default();
+        lay_out(&default_dock(), (0.0, 0.0, 1200.0, 720.0), &mut layout);
+        let timeline = layout.seats.iter().find(|seat| seat.kind == PaneKind::Timeline).unwrap();
+        assert_eq!(timeline.x, 0.0);
+        assert_eq!(timeline.width, 1200.0);
+        assert!((timeline.y + timeline.height - 720.0).abs() < 0.01);
+        assert!(layout.seats.iter().filter(|seat| seat.kind != PaneKind::Timeline)
+            .all(|seat| seat.y + seat.height <= timeline.y));
+    }
 
     #[test]
     fn a_dock_comes_back_as_it_was_saved() {

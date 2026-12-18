@@ -24,7 +24,7 @@ use crate::dirs::AppDirs;
 
 /// Where the logs are kept.
 pub fn folder(dirs: &AppDirs) -> PathBuf {
-    dirs.data.join("logs")
+    dirs.runtime_folder("logs")
 }
 
 /// The file this run is writing to, or `None` when there is none - [`open`]

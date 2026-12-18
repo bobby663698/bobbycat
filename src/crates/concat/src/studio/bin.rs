@@ -27,7 +27,7 @@ impl Studio {
         // With proxies on in Settings, a file larger than HD gets a proxy
         // for playback and the filmstrips, written once on the scheduler's
         // proxy lane; see concat_host::proxy. Asked once per file per
-        // project. Off, the default, nothing is written.
+        // project. Turning proxies off stops new requests.
         type Unproxied = (
             String,
             String,
@@ -40,7 +40,7 @@ impl Studio {
             .project()
             .media
             .iter()
-            .filter(|_| self.prefs.proxies)
+            .filter(|_| self.prefs.proxies_enabled())
             .filter(|item| item.kind == model::MediaKind::Video && !item.placeholder)
             .filter(|item| !self.proxied.contains_key(&item.id))
             .filter_map(|item| {

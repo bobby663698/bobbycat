@@ -46,8 +46,10 @@ impl AppDirs {
     /// writes into them - or the `portable` folder beside the executable,
     /// when there is one.
     pub fn locate() -> Result<AppDirs, String> {
-        if let Some(portable) = portable_root() {
-            return Ok(AppDirs::under(&portable));
+        let portable = portable_root();
+        let installed = cfg!(windows) && installed_root();
+        if !installed && let Some(portable) = &portable {
+            return Ok(AppDirs::under(portable));
         }
         let convention = convention(std::env::consts::OS);
         if convention == Convention::Apple {
@@ -66,6 +68,15 @@ impl AppDirs {
             adopt(&config);
             adopt(&data);
             move_data(&config, &data);
+            if installed {
+                if let Some(portable) = portable {
+                    migrate_installed_portable(&portable, &data)
+                        .map_err(|err| format!("Could not migrate installed user data: {err}"))?;
+                }
+                if data.join(INSTALLED_CONFIG).is_file() {
+                    return Ok(AppDirs::under(&data));
+                }
+            }
             Ok(AppDirs { config, data })
         } else {
             // Linux follows the XDG split. Android arrives here too: the
@@ -94,6 +105,13 @@ impl AppDirs {
         }
     }
 
+    /// Generated runtime data belongs to LocalData for an Inno-installed
+    /// editor, including upgrades from the legacy portable layout.
+    /// An unpacked portable ZIP continues to keep its data beside the executable.
+    pub fn runtime_folder(&self, name: &str) -> PathBuf {
+        self.data.join(name)
+    }
+
     /// Both directories under one root. For tests, and for anyone running
     /// a portable build out of a folder.
     pub fn under(root: &Path) -> AppDirs {
@@ -115,6 +133,128 @@ impl AppDirs {
             self.data.clone()
         }
     }
+}
+
+// Keep the old portable configuration active for upgraded desktop installs.
+// Fresh installs retain their normal roaming configuration.
+const INSTALLED_CONFIG: &str = ".installed-portable-config";
+
+fn installed_root() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|app| app.join("unins000.exe").is_file()))
+        .unwrap_or(false)
+}
+
+fn migrate_installed_portable(source: &Path, data: &Path) -> std::io::Result<()> {
+    use std::fs;
+    let entries = fs::read_dir(source)?.collect::<Result<Vec<_>, _>>()?;
+    if entries.iter().any(|entry| {
+        !matches!(
+            entry.file_name().to_str(),
+            Some("cards" | "logs" | "startup" | "updates" | "recents.lock" | "automation.json")
+        )
+    }) {
+        fs::create_dir_all(data)?;
+        fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(data.join(INSTALLED_CONFIG))?;
+    }
+    for entry in entries {
+        let name = entry.file_name();
+        // These are a downloaded installer and process-specific sidecars.
+        // They are removed by the uninstaller, even if currently locked.
+        if matches!(
+            name.to_str(),
+            Some("updates" | "recents.lock" | "automation.json")
+        ) {
+            continue;
+        }
+        let relative = Path::new(&name);
+        migrate_entry(
+            &entry.path(),
+            &data.join(relative),
+            &data.join("portable-migration-conflicts").join(relative),
+        )?;
+    }
+    // The folder can still contain the disposable items listed above.
+    let _ = fs::remove_dir(source);
+    Ok(())
+}
+
+// Merge existing destination directories without overwriting any existing
+// file. Conflicting legacy bytes are retained in a named recovery directory.
+fn migrate_entry(source: &Path, destination: &Path, conflict: &Path) -> std::io::Result<()> {
+    use std::fs;
+    let ty = fs::symlink_metadata(source)?.file_type();
+    if ty.is_symlink() {
+        return Err(std::io::Error::other(
+            "unexpected link in installed portable data",
+        ));
+    }
+    if ty.is_dir() && (!destination.exists() || destination.is_dir()) {
+        fs::create_dir_all(destination)?;
+        for entry in fs::read_dir(source)? {
+            let entry = entry?;
+            migrate_entry(
+                &entry.path(),
+                &destination.join(entry.file_name()),
+                &conflict.join(entry.file_name()),
+            )?;
+        }
+        return fs::remove_dir(source);
+    }
+    let target = if destination.exists() {
+        let mut target = conflict.to_path_buf();
+        let mut suffix = 1;
+        while target.exists() {
+            target = conflict.with_file_name(format!(
+                "{}.{}",
+                conflict.file_name().unwrap().to_string_lossy(),
+                suffix
+            ));
+            suffix += 1;
+        }
+        target
+    } else {
+        destination.to_owned()
+    };
+    if ty.is_dir() {
+        return migrate_entry(source, &target, &target);
+    }
+    if !ty.is_file() {
+        return Err(std::io::Error::other(
+            "unexpected file type in installed portable data",
+        ));
+    }
+    fs::create_dir_all(target.parent().unwrap())?;
+    // Rename on the same volume; across volumes stage the complete copy
+    // before removing the original.
+    if fs::rename(source, &target).is_err() {
+        let temporary = target.with_file_name(format!(
+            ".{}.migration-{}",
+            target.file_name().unwrap().to_string_lossy(),
+            std::process::id()
+        ));
+        let result = (|| {
+            let mut input = fs::File::open(source)?;
+            let mut output = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temporary)?;
+            std::io::copy(&mut input, &mut output)?;
+            output.sync_all()?;
+            drop(output);
+            fs::rename(&temporary, &target)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&temporary);
+        }
+        result?;
+        fs::remove_file(source)?;
+    }
+    Ok(())
 }
 
 /// The folders under `data`, each named where it is made: models, caches
@@ -343,6 +483,35 @@ mod tests {
         adopt(&folder);
         assert!(folder.join("settings.json").is_file());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn installed_portable_migration_preserves_conflicts_and_user_data() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("portable");
+        let data = root.path().join("local");
+        for folder in [&source, &data] {
+            std::fs::create_dir_all(folder.join("titles")).unwrap();
+        }
+        std::fs::write(source.join("settings.json"), b"settings").unwrap();
+        std::fs::write(source.join("titles/a"), b"old").unwrap();
+        std::fs::write(source.join("titles/b"), b"unique").unwrap();
+        std::fs::write(data.join("titles/a"), b"existing").unwrap();
+        std::fs::write(source.join("recents.lock"), b"").unwrap();
+        migrate_installed_portable(&source, &data).unwrap();
+        assert!(data.join(INSTALLED_CONFIG).is_file());
+        assert_eq!(
+            std::fs::read(data.join("settings.json")).unwrap(),
+            b"settings"
+        );
+        assert_eq!(std::fs::read(data.join("titles/a")).unwrap(), b"existing");
+        assert_eq!(std::fs::read(data.join("titles/b")).unwrap(), b"unique");
+        assert_eq!(
+            std::fs::read(data.join("portable-migration-conflicts/titles/a")).unwrap(),
+            b"old"
+        );
+        assert!(source.join("recents.lock").is_file());
+        migrate_installed_portable(&source, &data).unwrap();
     }
 
     /// An older layout's models move to the new home once, and the settings

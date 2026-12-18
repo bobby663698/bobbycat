@@ -134,6 +134,8 @@ component RailEntry inherits Rectangle {
 
 export component SessionRail inherits Rectangle {
     in property <bool> overlay;
+    in property <bool> compact;
+    callback expand();
     in property <string> project-name;
     callback open-project();
     callback show-library(destination: LibraryDestination);
@@ -153,7 +155,64 @@ export component SessionRail inherits Rectangle {
 
     if root.overlay: TouchArea { }
 
+    if root.compact: VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding: 7px;
+        spacing: Theme.space-sm;
+        FocusButton {
+            label: I18n.t("sessionRail.conversations");
+            glyph: Glyph.chevron-right;
+            square: true;
+            large: true;
+            ghost: true;
+            clicked => { root.expand(); }
+        }
+        FocusButton {
+            label: I18n.t("sessionRail.projects");
+            glyph: Glyph.folder;
+            square: true;
+            large: true;
+            ghost: true;
+            clicked => { root.open-project(); }
+        }
+        FocusButton {
+            label: I18n.t("sessionRail.community");
+            glyph: Glyph.chat;
+            square: true;
+            large: true;
+            ghost: true;
+            clicked => { root.show-library(LibraryDestination.community); }
+        }
+        FocusButton {
+            label: I18n.t("sessionRail.library");
+            glyph: Glyph.image;
+            square: true;
+            large: true;
+            ghost: true;
+            clicked => { root.show-library(LibraryDestination.project); }
+        }
+        FocusButton {
+            label: I18n.t("sessionRail.conversations");
+            glyph: Glyph.sparkle;
+            square: true;
+            large: true;
+            ghost: true;
+            clicked => { root.show-chat(); }
+        }
+        Rectangle { vertical-stretch: 1; }
+        FocusButton {
+            label: I18n.t("sessionRail.openSettings");
+            glyph: Glyph.settings;
+            square: true;
+            large: true;
+            ghost: true;
+            clicked => { root.open-settings(); }
+        }
+    }
+
     VerticalLayout {
+        visible: !root.compact;
         width: parent.width;
         height: parent.height;
         padding: Theme.space-sm;
@@ -314,7 +373,7 @@ export component SessionRail inherits Rectangle {
     }
 
     Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }
-    if !root.overlay: ColSplitter {
+    if !root.overlay && !root.compact: ColSplitter {
         x: parent.width - 3px;
         width: 6px;
         pressed => { root.drag-width = root.width; }

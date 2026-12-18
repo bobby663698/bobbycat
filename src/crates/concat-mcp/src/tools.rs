@@ -184,6 +184,15 @@ pub fn catalogue() -> Vec<Tool> {
             action: Action::Version,
         },
         method(
+            "runtime_clear_cards",
+            "Clear generated effect previews",
+            "Remove only generated effect preview card images in BobbyCat's runtime cache. The images will be generated again when needed; projects, preferences, logs and downloaded assets are untouched.",
+            "runtime.clearCards",
+            Raw,
+        )
+        .destroying()
+        .idempotent(),
+        method(
             "project_list",
             "Recent projects",
             "The projects this machine opened most recently, newest first: each one's folder `path`, name, frame size and rate. A project is a folder; every other project tool names it by that `path`.",
@@ -1088,6 +1097,7 @@ mod tests {
             ("autoedit_apply", json!({"path":"/tmp/Cut","recipe":{"source":"snapshot"},"candidate_ids":["id"]})),
             ("voiceover_translate", json!({"path":"/tmp/Cut","target_lang":"zh-CN","endpoint":{"base_url":"http://127.0.0.1:8000/v1","model":"mock"}})),
             ("concat_version", json!({})),
+            ("runtime_clear_cards", json!({})),
             ("project_list", json!({})),
             (
                 "project_create",
@@ -1231,7 +1241,7 @@ mod tests {
         let toolbox = Toolbox::new();
         let listed = toolbox.list();
         let samples = samples();
-        assert_eq!(listed.len(), 50);
+        assert_eq!(listed.len(), 51);
         assert_eq!(listed.len(), samples.len(), "a sample for every tool");
         let mut names: Vec<&str> = listed
             .iter()

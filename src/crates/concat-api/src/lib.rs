@@ -655,6 +655,11 @@ impl Api {
         let view = |view: EditorView| Ok(Reply::View(Box::new(view)));
         match request {
             Request::Version => Ok(Reply::Version(self.version())),
+            Request::RuntimeClearCards => {
+                concat_host::cards::clear_generated(&self.dirs().runtime_folder("cards"))
+                    .map_err(|err| ApiError::new(ErrorCode::Failed, err.to_string()))?;
+                Ok(Reply::Done(Done {}))
+            }
             Request::ProjectCreate {
                 location,
                 name,

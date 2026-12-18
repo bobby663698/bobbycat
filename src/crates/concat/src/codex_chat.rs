@@ -28,6 +28,7 @@ use std::time::{Duration, Instant};
 type ChatResult<T> = Result<T, &'static str>;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const RPC_TIMEOUT: Duration = Duration::from_secs(12);
+const STARTUP_RPC_TIMEOUT: Duration = Duration::from_secs(35);
 // An active edit or export must never expire just because the conversation is long.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const TEXT_INTERVAL: Duration = Duration::from_millis(40);
@@ -646,21 +647,32 @@ impl Server {
     }
 
     fn call(&mut self, method: &str, params: Value, rejected: &'static str) -> ChatResult<Value> {
-        let id = self.send(method, params)?;
-        let deadline = Instant::now() + RPC_TIMEOUT;
-        loop {
-            let remaining = deadline
-                .checked_duration_since(Instant::now())
-                .ok_or("connection-timeout")?;
-            let event = match self.wire.recv_timeout(remaining) {
-                Ok(value) => value,
-                Err(RecvTimeoutError::Timeout) => return Err("connection-timeout"),
-                Err(RecvTimeoutError::Disconnected) => return Err("disconnected"),
+        let began = Instant::now();
+        let result = (|| {
+            let id = self.send(method, params)?;
+            let timeout = match method {
+                "initialize" | "account/read" | "config/read" | "thread/start"
+                | "thread/resume" | "mcpServerStatus/list" => STARTUP_RPC_TIMEOUT,
+                _ => RPC_TIMEOUT,
             };
-            if !self.deny(&event)? && event["id"].as_u64() == Some(id) {
-                return event.get("result").cloned().ok_or(rejected);
+            let deadline = Instant::now() + timeout;
+            loop {
+                let remaining = deadline
+                    .checked_duration_since(Instant::now())
+                    .ok_or("connection-timeout")?;
+                let event = match self.wire.recv_timeout(remaining) {
+                    Ok(value) => value,
+                    Err(RecvTimeoutError::Timeout) => return Err("connection-timeout"),
+                    Err(RecvTimeoutError::Disconnected) => return Err("disconnected"),
+                };
+                if !self.deny(&event)? && event["id"].as_u64() == Some(id) {
+                    return event.get("result").cloned().ok_or(rejected);
+                }
             }
-        }
+        })();
+        log::debug!("Codex RPC method={method} elapsed_ms={} result={}",
+            began.elapsed().as_millis(), result.as_ref().err().copied().unwrap_or("ok"));
+        result
     }
 
     fn initialize(&mut self) -> ChatResult<Vec<String>> {
@@ -2038,15 +2050,28 @@ fn connected(target: &Weak<App>, receive: &Receiver<Action>, last: &mut String,
         std::env::var("USERPROFILE").unwrap_or_else(|_| ".".into())
     ).join("AppData").join("Roaming").join("BobbyCat").join("codex-threads");
     std::fs::create_dir_all(&directory).map_err(|_| "launch-failed")?;
-    let mut server = Server::spawn(&exe, &directory, &[], bridge)?;
-    let overrides = server.initialize()?;
-    if !overrides.is_empty() {
-        drop(server);
-        server = Server::spawn(&exe, &directory, &overrides, bridge)?;
-        if !server.initialize()?.is_empty() {
-            return Err("configuration-blocked");
+    // Retry only the setup handshake, before creating or resuming a thread.
+    // A timed-out thread/start may have succeeded remotely.
+    let connect = || -> ChatResult<Server> {
+        let mut server = Server::spawn(&exe, &directory, &[], bridge)?;
+        let overrides = server.initialize()?;
+        if !overrides.is_empty() {
+            drop(server);
+            server = Server::spawn(&exe, &directory, &overrides, bridge)?;
+            if !server.initialize()?.is_empty() {
+                return Err("configuration-blocked");
+            }
         }
-    }
+        Ok(server)
+    };
+    let mut server = match connect() {
+        Err("connection-timeout" | "disconnected" | "launch-failed") => {
+            log::warn!("Codex startup handshake failed; retrying once");
+            std::thread::sleep(Duration::from_millis(500));
+            connect()?
+        }
+        result => result?,
+    };
     let reconnect = !last.is_empty();
     let start = server.open_thread(&directory, reconnect.then_some(last.as_str()), "configuration-blocked")?;
     let mut thread = start["thread"]["id"]
