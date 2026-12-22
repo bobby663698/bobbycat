@@ -16,6 +16,7 @@ enum Kind {
     Silence,
     Peak,
     NoAudio,
+    TextBoxOutside,
 }
 
 #[derive(Serialize, Debug)]
@@ -26,30 +27,93 @@ struct Issue {
     intentional: bool,
 }
 
+fn chinese(language: &str) -> bool {
+    matches!(language, "zh-Hans" | "zh-TW")
+}
+
+pub(super) fn review_stage(language: &str) -> &'static str {
+    if chinese(language) {
+        "检查成片中的画面和声音…"
+    } else {
+        "Checking exported video and audio…"
+    }
+}
+
+fn report_prefix(language: &str) -> &'static str {
+    if chinese(language) {
+        "BobbyCat-质检-"
+    } else {
+        "BobbyCat-review-"
+    }
+}
+
 impl Issue {
-    fn line(&self) -> String {
-        let label = match self.kind {
-            Kind::Black => "黑场",
-            Kind::Silence => "静音",
-            Kind::Peak => "疑似爆音",
-            Kind::NoAudio => "缺少音轨",
-        };
-        let mark = if self.intentional {
-            " · 已标记为刻意保留"
+    fn line(&self, zh: bool) -> String {
+        let (label, unit, mark) = if zh {
+            let label = match self.kind {
+                Kind::Black => "黑场",
+                Kind::Silence => "静音",
+                Kind::Peak => "疑似爆音",
+                Kind::NoAudio => "缺少音轨",
+                Kind::TextBoxOutside => "字幕或标题的文字框可能越出画幅",
+            };
+            (label, "秒", " · 已标记为刻意保留")
         } else {
-            ""
+            let label = match self.kind {
+                Kind::Black => "Black frames",
+                Kind::Silence => "Silence",
+                Kind::Peak => "Possible clipping",
+                Kind::NoAudio => "No audio track",
+                Kind::TextBoxOutside => "Caption or title box may extend outside the frame",
+            };
+            (label, "s", " · Marked as intentional")
         };
-        format!("{:.2}–{:.2} 秒 · {label}{mark}", self.start, self.end)
+        let mark = if self.intentional { mark } else { "" };
+        format!("{:.2}–{:.2} {unit} · {label}{mark}", self.start, self.end)
     }
 
-    fn tag(&self) -> &'static str {
-        match (self.kind, self.intentional) {
-            (Kind::Black | Kind::Silence, true) => "取消标记",
-            (Kind::Black, false) => "刻意留黑",
-            (Kind::Silence, false) => "刻意静音",
+    fn tag(&self, zh: bool) -> &'static str {
+        match (self.kind, self.intentional, zh) {
+            (Kind::Black | Kind::Silence, true, true) => "取消标记",
+            (Kind::Black, false, true) => "刻意留黑",
+            (Kind::Silence, false, true) => "刻意静音",
+            (Kind::Black | Kind::Silence, true, false) => "Unmark",
+            (Kind::Black | Kind::Silence, false, false) => "Mark intentional",
             _ => "",
         }
     }
+}
+
+// Localize only the app's own diagnostics. Keep recorded errors and system details intact.
+fn english_detail(detail: &str) -> String {
+    match detail {
+        "已停止质检，成片仍保留" => {
+            return "Review stopped. The export was kept.".into();
+        }
+        "已停止质检" => return "Review stopped".into(),
+        "缺少视频轨或有效帧率" => {
+            return "Missing video track or invalid frame rate".into();
+        }
+        "没有可解码画面" => return "No decodable video frames".into(),
+        _ => {}
+    }
+    if let Some((label, reason)) = detail.split_once(" · ") {
+        let label = match label {
+            "画面解码失败" => "Video decoding failed",
+            "音轨解码失败" => "Audio decoding failed",
+            "质检记录未保存" => "Review report could not be saved",
+            _ => return detail.to_owned(),
+        };
+        return format!("{label} · {reason}");
+    }
+    if let Some(times) = detail
+        .strip_prefix("画面仅解码到 ")
+        .and_then(|s| s.strip_suffix(" 秒"))
+        && let Some((end, duration)) = times.split_once(" 秒，文件时长 ")
+    {
+        return format!("Video decoding stopped at {end} s of {duration} s");
+    }
+    detail.to_owned()
 }
 
 #[derive(Default, Serialize)]
@@ -61,6 +125,8 @@ pub(super) struct Review {
     peak: Option<f64>,
     lufs: Option<f64>,
     clipping_runs: u64,
+    text_boxes_checked: usize,
+    text_boxes_skipped: usize,
     issues: Vec<Issue>,
     error: Option<String>,
     #[serde(skip)]
@@ -111,11 +177,51 @@ pub(super) fn record(
 }
 
 impl Review {
-    pub(super) fn check(path: &str, cancel: &AtomicBool) -> Self {
-        let mut report = Self {
-            path: path.to_owned(),
-            ..Self::default()
-        };
+    /// Reuse painted geometry once per text clip, including highlighted word variants.
+    /// No title text, source file names or additional pixel buffers enter the report.
+    pub(super) fn check_titles(
+        &mut self,
+        project: &concat_project::Project,
+        painted: &[concat_host::TitleClip],
+        frame: (u32, u32),
+        rate: f64,
+        offset: f64,
+    ) {
+        let timeline = project.active();
+        let boxes: std::collections::HashMap<_, _> = painted
+            .iter()
+            .map(|title| (title.clip_id.as_str(), title))
+            .collect();
+        for clip in &timeline.clips {
+            if clip.kind != concat_project::model::ClipKind::Text
+                || !clip.text.as_ref().is_some_and(|t| !t.content.trim().is_empty() && t.opacity > 0.)
+                || !timeline.track(&clip.track_id).is_some_and(|t| t.visible)
+                || (clip.opacity <= 0. && clip.keys.is_empty())
+            {
+                continue;
+            }
+            let Some(crosses) = boxes
+                .get(clip.id.as_str())
+                .and_then(|title| Studio::static_text_crosses_edge(clip, title, frame, rate))
+            else {
+                self.text_boxes_skipped += 1;
+                continue;
+            };
+            self.text_boxes_checked += 1;
+            if crosses {
+                let start = clip.start + offset;
+                self.issues.push(Issue {
+                    kind: Kind::TextBoxOutside,
+                    start: (start * rate - 1e-8).ceil().max(0.0) / rate,
+                    end: start + clip.duration,
+                    intentional: false,
+                });
+            }
+        }
+    }
+
+    pub(super) fn check(self, path: &str, cancel: &AtomicBool) -> Self {
+        let mut report = Self { path: path.to_owned(), ..self };
         report.error = report.decode(cancel).err();
         if cancel.load(Ordering::Relaxed) {
             report.error = Some("已停止质检，成片仍保留".into());
@@ -127,7 +233,7 @@ impl Review {
 
     fn save(&mut self) {
         let folder = Path::new(&self.path).parent().unwrap_or(Path::new("."));
-        self.record = match record(folder, "BobbyCat-质检-", self) {
+        self.record = match record(folder, report_prefix(&crate::i18n::current()), self) {
             Ok(name) => name,
             Err(error) => format!("质检记录未保存 · {error}"),
         };
@@ -234,44 +340,88 @@ impl Review {
     }
 
     pub(super) fn summary(&self) -> String {
+        self.summary_for(&crate::i18n::current())
+    }
+
+    fn summary_for(&self, language: &str) -> String {
+        let zh = chinese(language);
         let name = Path::new(&self.path)
             .file_name()
             .unwrap_or_default()
             .to_string_lossy();
-        let mut text = format!("{name} · 解码 {} 帧 · {} 音轨", self.frames, self.tracks);
+        let mut text = if zh {
+            format!("{name} · 解码 {} 帧 · {} 音轨", self.frames, self.tracks)
+        } else {
+            let frame = if self.frames == 1 { "frame" } else { "frames" };
+            let track = if self.tracks == 1 { "track" } else { "tracks" };
+            format!(
+                "{name} · {} {frame} decoded · {} audio {track}",
+                self.frames, self.tracks
+            )
+        };
         if let Some(peak) = self.peak {
             let db = if peak > 0. {
                 format!("{:.1}", 20. * peak.log10())
             } else {
                 "−∞".into()
             };
-            text += &format!(" · 峰值 {db} dBFS");
+            let peak_label = if zh { "峰值" } else { "Peak" };
+            text += &format!(" · {peak_label} {db} dBFS");
         }
         if let Some(lufs) = self.lufs {
             text += &format!(" · {lufs:.1} LUFS");
         }
+        if self.text_boxes_checked + self.text_boxes_skipped > 0 {
+            let (checked, skipped) = (self.text_boxes_checked, self.text_boxes_skipped);
+            if zh {
+                text += &format!(" · 静态文字框已查 {checked} 项，另有 {skipped} 项未查");
+            } else {
+                text += &format!(" · Static text boxes checked: {checked}, skipped: {skipped}");
+            }
+        }
         let remaining = self.issues.iter().filter(|i| !i.intentional).count();
-        text += &format!(" · 待复核 {remaining} 项");
+        if zh {
+            text += &format!(" · 待复核 {remaining} 项");
+        } else {
+            text += &format!(" · {remaining} to review");
+        }
         if self.clipping_runs > 40 {
-            text += &format!(" · 疑似爆音共 {} 处，列出前 40 处", self.clipping_runs);
+            if zh {
+                text += &format!(" · 疑似爆音共 {} 处，列出前 40 处", self.clipping_runs);
+            } else {
+                text += &format!(
+                    " · {} possible clipping events, first 40 shown",
+                    self.clipping_runs
+                );
+            }
         }
         if let Some(err) = &self.error {
-            text += &format!("\n质检未完成 · {err}");
+            if zh {
+                text += &format!("\n质检未完成 · {err}");
+            } else {
+                text += &format!("\nReview incomplete · {}", english_detail(err));
+            }
         }
-        format!("{text}\n{}", self.record)
+        if !zh && self.record.starts_with("质检记录未保存 · ") {
+            format!("{text}\n{}", english_detail(&self.record))
+        } else {
+            format!("{text}\n{}", self.record)
+        }
     }
 
     pub(super) fn rows(&self) -> Vec<slint::SharedString> {
-        self.issues.iter().map(|i| i.line().into()).collect()
+        let zh = chinese(&crate::i18n::current());
+        self.issues.iter().map(|i| i.line(zh).into()).collect()
     }
 
     pub(super) fn tags(&self) -> Vec<slint::SharedString> {
-        self.issues.iter().map(|i| i.tag().into()).collect()
+        let zh = chinese(&crate::i18n::current());
+        self.issues.iter().map(|i| i.tag(zh).into()).collect()
     }
 
     pub(super) fn toggle(&mut self, index: usize) {
         if let Some(issue) = self.issues.get_mut(index)
-            && !issue.tag().is_empty()
+            && matches!(issue.kind, Kind::Black | Kind::Silence)
         {
             issue.intentional = !issue.intentional;
             self.revision += 1;
@@ -286,7 +436,16 @@ impl Review {
             Command, Project,
             commands::{self, IdMint},
         };
-        let at = self.issues.get(index).ok_or("问题已失效")?.start;
+        let zh = chinese(&crate::i18n::current());
+        let at = self
+            .issues
+            .get(index)
+            .ok_or(if zh {
+                "问题已失效"
+            } else {
+                "This issue is no longer available."
+            })?
+            .start;
         let media = concat_host::media::probe(&self.path)?.to_new_media();
         let mut project = Project::new();
         let mut ids = IdMint::default();
@@ -294,7 +453,11 @@ impl Review {
         let media_id = commands::apply(&mut project, &mut ids, Command::AddMedia { item: media })
             .map_err(|e| e.to_string())?
             .created_id
-            .ok_or("无法打开成片")?;
+            .ok_or(if zh {
+                "无法打开成片"
+            } else {
+                "Could not open the export."
+            })?;
         commands::apply(
             &mut project,
             &mut ids,
@@ -304,8 +467,13 @@ impl Review {
             },
         )
         .map_err(|e| e.to_string())?;
-        if !studio.preview_scratch(&project, "成片质检".into()) {
-            return Err("无法预览成片".into());
+        if !studio.preview_scratch(&project, crate::i18n::t("export.reviewResult")) {
+            return Err(if zh {
+                "无法预览成片"
+            } else {
+                "Could not preview the export."
+            }
+            .into());
         }
         studio.source_seek(at);
         if studio.source.as_ref().is_some_and(|source| source.playing) {
@@ -331,6 +499,127 @@ mod tests {
     use super::*;
 
     #[test]
+    fn review_follows_the_display_language_without_changing_saved_data() {
+        let mut review = Review {
+            path: "proj-voice.mp4".into(),
+            frames: 258,
+            tracks: 1,
+            peak: Some(0.5),
+            lufs: Some(-18.2),
+            record: format!("{}abc.json", report_prefix("en")),
+            ..Review::default()
+        };
+        let stored = serde_json::to_value(&review).unwrap();
+        assert_eq!(review_stage("en"), "Checking exported video and audio…");
+        assert_eq!(review_stage("zh-Hans"), "检查成片中的画面和声音…");
+        assert_eq!(
+            review.summary_for("en"),
+            "proj-voice.mp4 · 258 frames decoded · 1 audio track · Peak -6.0 dBFS · -18.2 LUFS · 0 to review\nBobbyCat-review-abc.json"
+        );
+        assert_eq!(
+            review.summary_for("zh-Hans"),
+            "proj-voice.mp4 · 解码 258 帧 · 1 音轨 · 峰值 -6.0 dBFS · -18.2 LUFS · 待复核 0 项\nBobbyCat-review-abc.json"
+        );
+        assert_eq!(serde_json::to_value(&review).unwrap(), stored);
+        review.record = format!("{}old.json", report_prefix("zh-Hans"));
+        assert!(review.summary_for("en").ends_with("BobbyCat-质检-old.json"));
+        review.record = "质检记录未保存 · disk full".into();
+        review.error = Some("音轨解码失败 · invalid data".into());
+        review.clipping_runs = 41;
+        let en = review.summary_for("en");
+        assert!(en.contains("41 possible clipping events, first 40 shown"));
+        assert!(en.contains("Review incomplete · Audio decoding failed · invalid data"));
+        assert!(en.ends_with("Review report could not be saved · disk full"));
+        assert!(
+            review
+                .summary_for("zh-Hans")
+                .contains("质检未完成 · 音轨解码失败")
+        );
+    }
+
+    #[test]
+    fn review_issue_labels_and_actions_follow_the_display_language() {
+        let mut issue = Issue {
+            kind: Kind::Black,
+            start: 0.,
+            end: 1.5,
+            intentional: false,
+        };
+        assert_eq!(issue.line(false), "0.00–1.50 s · Black frames");
+        assert_eq!(issue.tag(false), "Mark intentional");
+        assert_eq!(issue.tag(true), "刻意留黑");
+        issue.kind = Kind::Silence;
+        issue.intentional = true;
+        assert_eq!(issue.line(true), "0.00–1.50 秒 · 静音 · 已标记为刻意保留");
+        assert_eq!(
+            issue.line(false),
+            "0.00–1.50 s · Silence · Marked as intentional"
+        );
+        assert_eq!(issue.tag(false), "Unmark");
+        for kind in [Kind::Peak, Kind::NoAudio, Kind::TextBoxOutside] {
+            issue.kind = kind;
+            assert!(issue.tag(false).is_empty() && issue.tag(true).is_empty());
+        }
+    }
+
+    #[test]
+    fn only_partially_clipped_static_text_is_reported_at_the_exported_scene_time() {
+        use concat_project::model::{Clip, ClipKind, KeyProperty, TextStyle};
+        let mut project = concat_project::Project::new();
+        let timeline = project.active_mut();
+        timeline.tracks.iter_mut().find(|track| track.id == "T2").unwrap().visible = false;
+        let mut painted = Vec::new();
+        // At 200 px wide a 120 px box spans x=40..160 when centred.
+        for (index, (id, x)) in [
+            ("normal", 0.), ("safe-margin-only", 0.17), ("clipped", 0.24),
+            ("parked", 1.), ("moving", 0.24), ("hidden", 0.24), ("transparent", 0.24),
+        ].into_iter().enumerate() {
+            let start = index as f64;
+            let lane = if id == "hidden" { "T2" } else { "T3" };
+            let mut clip = Clip::blank(id, lane, ClipKind::Text, id, start, 1.);
+            clip.text = Some(TextStyle::default());
+            clip.offset_x = x;
+            if id == "moving" {
+                clip.set_key(KeyProperty::OffsetX, 0.5, x, Default::default());
+            }
+            if id == "transparent" { clip.opacity = 0.; }
+            timeline.clips.push(std::sync::Arc::new(clip));
+            painted.push(concat_host::TitleClip {
+                clip_id: id.into(),
+                clip: concat_export::ExportClip::blank(concat_export::ClipKind::Image, start, 1., 0),
+                block: (120, 12), offset: (0, 0), frame: None,
+            });
+        }
+        // Multiple highlight stills from one caption must not repeat the warning.
+        painted.push(painted[2].clone());
+        let mut review = Review::default();
+        review.check_titles(&project, &painted, (200, 100), 30., 2.01);
+        assert_eq!((review.text_boxes_checked, review.text_boxes_skipped), (3, 2));
+        let [issue] = review.issues.as_slice() else { panic!("expected one cropped title") };
+        assert_eq!(issue.kind, Kind::TextBoxOutside);
+        assert!((issue.start - 121. / 30.).abs() < 1e-8 && (issue.end - 5.01).abs() < 1e-8);
+        assert!(issue.line(true).contains("越出画幅") && issue.tag(true).is_empty());
+        assert!(review.summary_for("en").contains("checked: 3, skipped: 2"));
+        let data = serde_json::to_value(&review).unwrap();
+        assert_eq!(data["issues"][0]["kind"], "TextBoxOutside");
+        assert!(!data.to_string().contains("Your text"));
+    }
+
+    #[test]
+    fn unpainted_text_is_unchecked_not_a_pass_or_an_overflow() {
+        use concat_project::model::{Clip, ClipKind, TextStyle};
+        let mut project = concat_project::Project::new();
+        let mut clip = Clip::blank("missing", "T3", ClipKind::Text, "Caption", 0., 1.);
+        clip.text = Some(TextStyle::default());
+        project.active_mut().clips.push(std::sync::Arc::new(clip));
+        let mut review = Review::default();
+        review.check_titles(&project, &[], (1080, 1920), 30., 0.);
+        assert!(review.issues.is_empty());
+        assert_eq!((review.text_boxes_checked, review.text_boxes_skipped), (0, 1));
+        assert!(review.summary_for("zh-Hans").contains("另有 1 项未查"));
+    }
+
+    #[test]
     fn finished_file_is_probed_decoded_and_logged_without_touching_it() {
         let dir = tempfile::tempdir().unwrap();
         let source = concat!(
@@ -339,7 +628,7 @@ mod tests {
         );
         let file = dir.path().join("candidate.mov");
         std::fs::copy(source, &file).unwrap();
-        let review = Review::check(file.to_str().unwrap(), &AtomicBool::new(false));
+        let review = Review::default().check(file.to_str().unwrap(), &AtomicBool::new(false));
         assert!(review.error.is_none(), "{:?}", review.error);
         assert!(review.frames > 0 && review.tracks > 0 && review.peak.is_some_and(|v| v > 0.));
         assert!(dir.path().join(&review.record).is_file());
@@ -349,7 +638,7 @@ mod tests {
         );
 
         std::fs::write(&file, b"invalid movie").unwrap();
-        let failed = Review::check(file.to_str().unwrap(), &AtomicBool::new(false));
+        let failed = Review::default().check(file.to_str().unwrap(), &AtomicBool::new(false));
         assert!(failed.error.is_some());
         assert!(dir.path().join(&failed.record).is_file());
     }

@@ -4,7 +4,7 @@
 import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
-import { Button, CopyChip, DialogRow, DialogSection, Field, Progress } from "../primitives/modal.slint";
+import { Button, FocusButton, CopyChip, DialogRow, DialogSection, Field, Progress } from "../primitives/modal.slint";
 import { NumberField } from "../primitives/number-field.slint";
 import { Select } from "../primitives/select.slint";
 import { Switch } from "../inspector/controls.slint";
@@ -55,6 +55,7 @@ export struct ExportData {
     scope: int,
     /// The scope labels, "This timeline" / "This scene" / "All scenes".
     scopes: [string],
+    preview-enabled: bool,
     preview-start: float,
     preview-end: float,
     resolution: int,
@@ -216,7 +217,9 @@ component PreviewSection inherits DialogSection {
             image-fit: contain;
         }
         if !root.in-range: Text {
-            text: I18n.t("export.scope");
+            text: I18n.t("app.previewOutside");
+            wrap: word-wrap;
+            font-size: Theme.fs-sm;
             color: Theme.fg-muted;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -272,7 +275,7 @@ component PreviewSection inherits DialogSection {
     Text {
         text: Fmt.frames-timecode(root.range-start, root.frame-rate) + " — "
             + Fmt.frames-timecode(root.range-end, root.frame-rate);
-        color: Theme.fg-dim;
+        color: Theme.fg-muted;
         font-family: Theme.font-technical;
         font-size: Theme.fs-sm;
     }
@@ -292,10 +295,20 @@ component SummarySection inherits DialogSection {
         VerticalLayout {
             spacing: 1px;
 
+            if root.data.scope >= 0 && root.data.scope < root.data.scopes.length: Fact {
+                label: I18n.t("app.exportRange");
+                value: root.data.scopes[root.data.scope];
+            }
             Fact { label: I18n.t("export.format"); value: root.data.format + " · " + root.data.encoding; }
             Fact { label: I18n.t("common.duration"); value: root.data.duration; }
             Fact { label: I18n.t("export.contents"); value: root.data.contents; }
         }
+    }
+    if root.data.scope == 1 || root.data.scope == 2: Text {
+        text: I18n.t("app.previewTimelineOnly");
+        color: Theme.fg-muted;
+        font-size: Theme.fs-sm;
+        wrap: word-wrap;
     }
 }
 
@@ -328,10 +341,10 @@ component DestinationSection inherits DialogSection {
     // you are editing is never the part that gets truncated away.
     Text {
         text: root.data.path;
-        color: Theme.fg-dim;
+        color: Theme.fg-muted;
         font-family: Theme.font-technical;
         font-size: Theme.fs-sm;
-        overflow: elide;
+        wrap: char-wrap;
     }
 }
 
@@ -485,7 +498,7 @@ component ExportQueueSection inherits DialogSection {
     in property <[ExportQueueRow]> rows;
     callback action(action: ExportQueueAction, index: int);
 
-    title: I18n.t("export.queueTitle");
+    title: I18n.t("export.queueTitle") + " · \{root.rows.length}";
     first: true;
 
     VerticalLayout {
@@ -500,7 +513,7 @@ component ExportQueueSection inherits DialogSection {
                 spacing: 4px;
 
                 Text {
-                    text: row.status;
+                    text: "#\{index + 1}  " + row.status;
                     color: Theme.fg;
                     font-size: Theme.fs;
                     font-weight: Theme.weight-title;
@@ -538,7 +551,7 @@ component ExportQueueSection inherits DialogSection {
                     spacing: 6px;
 
                     if row.review: Button {
-                        label: "查看质检";
+                        label: I18n.t("export.viewReview");
                         clicked => { root.action(ExportQueueAction.review-open, index); }
                     }
                     if row.retry: Button {
@@ -554,6 +567,16 @@ component ExportQueueSection inherits DialogSection {
             }
         }
     }
+}
+
+component ExportAction inherits FocusButton {
+    in property <ExportData> data;
+    primary: true;
+    large: true;
+    glyph: Glyph.export;
+    label: root.data.empty ? I18n.t("export.nothingToExport")
+        : I18n.t("export.exportEstimate") + root.data.size-chosen;
+    enabled: !root.data.empty && root.data.name != "";
 }
 
 // What is under the groups: the failure, the progress, the result, and
@@ -712,36 +735,33 @@ component ExportFooter inherits VerticalLayout {
         }
     }
 
-    if !root.phone && !root.running && !root.data.queue-working:
-    HorizontalLayout {
+    property <bool> ready: !root.running && !root.data.queue-working && root.data.phase != ExportPhase.done;
+    if !root.phone && !root.running && !root.data.queue-working
+        && (root.ready || root.data.queue-pending): HorizontalLayout {
         alignment: end;
-        spacing: 6px;
-
-        if root.data.phase != ExportPhase.done: Button {
+        spacing: 8px;
+        if root.ready: FocusButton {
+            large: true;
             label: I18n.t("export.queueAdd");
             enabled: !root.data.empty && root.data.name != "";
             clicked => { root.queue-action(ExportQueueAction.add, -1); }
         }
-        if root.data.queue-pending: Button {
+        if root.data.queue-pending: FocusButton {
+            large: true;
             label: I18n.t("export.queueStart");
             clicked => { root.queue-action(ExportQueueAction.start, -1); }
         }
-    }
-
-    if !root.data.queue-working && (root.data.phase == ExportPhase.idle || root.data.phase == ExportPhase.failed):
-    HorizontalLayout {
-        alignment: root.narrow ? stretch : end;
-        Button {
-            block: true;
-            primary: true;
-            large: true;
-            min-width: root.narrow ? 0px : 320px;
-            glyph: Glyph.export;
-            label: root.data.empty ? I18n.t("export.nothingToExport")
-                : I18n.t("export.exportEstimate") + root.data.size-chosen;
-            enabled: !root.data.empty && root.data.name != "";
+        if root.ready && !root.narrow: ExportAction {
+            data: root.data;
+            min-width: 240px;
             clicked => { root.begin(); }
         }
+    }
+
+    if (root.narrow || root.phone) && root.ready: ExportAction {
+        block: true;
+        data: root.data;
+        clicked => { root.begin(); }
     }
 }
 
@@ -760,6 +780,7 @@ component Measure inherits HorizontalLayout {
 }
 
 export component ExportDialog inherits Rectangle {
+    in property <bool> macos;
     in property <ExportData> data;
     /// A finger drives it: the body scrolls under a drag as well as a wheel.
     in property <bool> phone;
@@ -811,12 +832,24 @@ export component ExportDialog inherits Rectangle {
     // the way out is seen as well as the way in.
     visible: root.data.open || root.lowered < 1;
 
-    sheet := Rectangle {
+    property <bool> opened: root.data.open;
+    changed opened => { if (root.opened) { sheet.focus(); } }
+
+    sheet := FocusScope {
         x: 0;
         y: root.height * root.lowered;
         width: root.width;
         height: root.height;
-        background: Theme.panel;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            if (root.opened && (event.text == Key.Escape || event.text == Key.Back)) {
+                if (!root.running) { root.closed(); }
+                return accept;
+            }
+            return reject;
+        }
+        Rectangle { background: Theme.panel; }
 
         // Nothing under the sheet takes a press while it is up.
         TouchArea { }
@@ -839,15 +872,20 @@ export component ExportDialog inherits Rectangle {
                     background: Theme.line;
                 }
 
-                // The close on the trailing edge and the title centred
-                // against the whole strip. Nothing on the leading edge:
-                // that corner is the window's traffic lights on a Mac, and
-                // the format is in the Summary anyway.
                 HorizontalLayout {
-                    padding-left: Theme.pad;
+                    padding-left: root.macos ? 86px : Theme.pad;
                     padding-right: 12px;
                     spacing: 8px;
 
+                    if !root.phone && !root.running: VerticalLayout {
+                        alignment: center;
+                        FocusButton {
+                            ghost: true;
+                            glyph: Glyph.chevron-left;
+                            label: I18n.t("app.goBack");
+                            clicked => { root.closed(); }
+                        }
+                    }
                     Rectangle { horizontal-stretch: 1; }
 
                     // Gone, not disabled, while a job is running: there is
@@ -910,7 +948,8 @@ export component ExportDialog inherits Rectangle {
                     padding-bottom: 16px;
 
                     if !root.phone && root.data.review-summary != "" && !root.data.queue-working && root.data.phase != ExportPhase.running: DialogSection {
-                        title: "成片质检";
+                        title: root.data.phase == ExportPhase.done ? I18n.t("export.reviewResult")
+                            : I18n.t("export.previousReview");
                         first: true;
                         VerticalLayout {
                             spacing: 6px;
@@ -939,7 +978,7 @@ export component ExportDialog inherits Rectangle {
                                     }
                                 }
                                 Button {
-                                    label: "回看";
+                                    label: I18n.t("common.preview");
                                     clicked => { root.queue-action(ExportQueueAction.review-jump, i); }
                                 }
                                 if root.data.review-tags[i] != "": Button {
@@ -952,12 +991,12 @@ export component ExportDialog inherits Rectangle {
                     }
 
                     if !root.phone && !root.data.queue-working && root.data.phase == ExportPhase.idle && root.data.scope == 0 && !root.data.empty: DialogSection {
-                        title: "批量成片";
+                        title: I18n.t("export.batchProjects");
                         first: true;
                         VerticalLayout {
                             spacing: 6px;
                             Text {
-                                text: "JSON 数组每项填 name、start、end，起止时间单位为秒。选择原工程之外的导出目录，导入后会按区间另存项目，再点开始队列。";
+                                text: I18n.t("export.batchProjectsHelp");
                                 color: Theme.fg-muted;
                                 font-size: Theme.fs-sm;
                                 wrap: word-wrap;
@@ -965,7 +1004,7 @@ export component ExportDialog inherits Rectangle {
                             HorizontalLayout {
                                 alignment: start;
                                 Button {
-                                    label: "从清单另存项目";
+                                    label: I18n.t("export.batchProjectsImport");
                                     enabled: root.data.name != "";
                                     clicked => { root.queue-action(ExportQueueAction.import-list, -1); }
                                 }
@@ -1025,7 +1064,9 @@ export component ExportDialog inherits Rectangle {
                                 range-end: root.data.scope == 3 ? root.data.preview-end : root.duration-seconds;
                                 frame-rate: root.frame-rate;
                                 see-through: root.data.see-through;
-                                seek(seconds) => { root.seek(seconds); }
+                                seek(seconds) => {
+                                    if (root.data.preview-enabled) { root.seek(seconds); }
+                                }
                             }
                             SummarySection { data: root.data; }
                             DestinationSection {
@@ -1069,7 +1110,9 @@ export component ExportDialog inherits Rectangle {
                                 range-end: root.data.scope == 3 ? root.data.preview-end : root.duration-seconds;
                                 frame-rate: root.frame-rate;
                                 see-through: root.data.see-through;
-                                seek(seconds) => { root.seek(seconds); }
+                                seek(seconds) => {
+                                    if (root.data.preview-enabled) { root.seek(seconds); }
+                                }
                             }
                             SummarySection { data: root.data; }
                         }

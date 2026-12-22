@@ -26,6 +26,7 @@ import { KeyframesPane } from "keyframes-pane.slint";
 export component Seat inherits Rectangle {
     /// What to show here.
     in property <PaneKind> kind;
+    in property <bool> review-only;
     /// Which box this is, 0..3. Travels in the drag payload so a drop can say
     /// where the panel came from.
     in property <int> index;
@@ -191,6 +192,7 @@ export component Seat inherits Rectangle {
             pane-removable: Editor.seats.length > 1;
             pane-removed => { root.removed(); }
 
+            review-only: root.review-only;
             previewing: Editor.library-audition != "";
             preview-ended => { Editor.library-audition-filter(Editor.library-audition); }
             output-width: Editor.output-width;
@@ -216,7 +218,7 @@ export component Seat inherits Rectangle {
             stroke-path: Editor.stroke-path;
             stroke-width: Editor.stroke-width;
             stroke-erase: Editor.stroke-erase;
-            painting: Editor.painting && Editor.selected-clip.cutout == 2;
+            painting: !root.review-only && Editor.painting && Editor.selected-clip.cutout == 2;
             picking: Editor.picking-colour && !SourcePreview.open;
 
             play-toggled => { Editor.play-toggled(); }
@@ -322,6 +324,7 @@ export component Seat inherits Rectangle {
 
             project-name: Editor.project-name;
             project-folder: Editor.project-folder;
+            folder-summary: Editor.folder-summary;
             timeline-name: Editor.timeline-name;
             project-output: Editor.project-output;
             project-rate: Editor.project-rate;
@@ -373,7 +376,7 @@ export component Seat inherits Rectangle {
             // the panel out of the very seat being split — both of which are
             // "nothing happens", and a target that lights up and then does
             // nothing is worse than one that never lit up.
-            return Payload.pane-seat(Payload.text(event.data)) >= 0
+            return !root.review-only && Payload.pane-seat(Payload.text(event.data)) >= 0
                 && Payload.pane-seat(Payload.text(event.data)) != root.index
                 ? DragAction.move : DragAction.none;
         }

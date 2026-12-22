@@ -27,6 +27,7 @@ export struct EditorialMulticamData {
     can-create: bool,
     can-cut: bool,
     can-move-cut: bool,
+    sync-busy: bool,
     angle-a: string,
     angle-b: string,
     master: string,
@@ -417,6 +418,13 @@ export component EditorialDialog inherits Modal {
                     text: Editorial.data.multicam.sync-label;
                     color: Theme.fg-muted;
                     font-size: Theme.fs-sm;
+                }
+                EditorialButton {
+                    label: Editorial.data.multicam.sync-busy
+                        ? (I18n.lang == "zh-Hans" ? "正在对齐音频…" : "Aligning audio…")
+                        : (I18n.lang == "zh-Hans" ? "自动音频对齐 B 机位" : "Align camera B by audio");
+                    enabled: !Editorial.data.multicam.sync-busy;
+                    clicked => { Editorial.multicam-action(EditorialMulticamAction.correct, false, "auto-audio"); }
                 }
                 HorizontalLayout {
                     spacing: 8px;

@@ -97,6 +97,7 @@ pub struct TimelinePane {
     /// Seconds from the start of the cut at the lanes' left edge.
     pub scroll_left: f32,
     pub seconds_per_pixel: f32,
+    auto_frame: bool,
     pub tool: TimelineTool,
     pub snap: bool,
     /// Hand tool: wheel and drag pan time instead of scrolling the stack.
@@ -120,6 +121,7 @@ impl Default for TimelinePane {
         Self {
             scroll_left: 0.0,
             seconds_per_pixel: 0.05,
+            auto_frame: true,
             tool: TimelineTool::Select,
             snap: true,
             pan_mode: false,
@@ -134,6 +136,10 @@ impl TimelinePane {
     /// Applies one message. The studio is the rest of the window; while
     /// this runs the studio's copy of the pane is a blank it must not read.
     pub fn update(&mut self, msg: TimelineMsg, studio: &mut Studio) {
+        if matches!(&msg, TimelineMsg::Zoomed { .. } | TimelineMsg::ZoomIn | TimelineMsg::ZoomOut
+            | TimelineMsg::ZoomToFit(_) | TimelineMsg::Scrolled(_)) {
+            self.auto_frame = false;
+        }
         match msg {
             TimelineMsg::ToolChanged(tool) => self.tool = tool,
             TimelineMsg::PanChanged(on) => self.pan_mode = on,
@@ -208,13 +214,23 @@ impl TimelinePane {
             }
             TimelineMsg::Resized(width) => {
                 self.width = width.max(0.0);
+                self.frame_content(studio.duration());
                 self.recentre(studio.playhead);
             }
             TimelineMsg::Reset => {
                 self.scroll_left = 0.0;
                 self.lane_view.clear();
+                self.auto_frame = true;
+                self.frame_content(studio.duration());
                 self.recentre(studio.playhead);
             }
+        }
+    }
+
+    /// Follow the initial cut until the editor deliberately pans or zooms.
+    pub fn frame_content(&mut self, duration: f32) {
+        if self.auto_frame && !self.centred && self.width > 1.0 && duration > 0.0 {
+            self.seconds_per_pixel = (duration * 1.3 / self.width).clamp(ZOOM_IN_LIMIT, ZOOM_OUT_LIMIT);
         }
     }
 
@@ -292,6 +308,16 @@ impl TimelinePane {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_cut_uses_the_view_and_manual_zoom_wins() {
+        let mut lanes = TimelinePane { width: 650.0, ..Default::default() };
+        lanes.frame_content(5.0);
+        assert!((lanes.seconds_per_pixel - 0.01).abs() < 0.0001);
+        lanes.auto_frame = false;
+        lanes.frame_content(35.0);
+        assert!((lanes.seconds_per_pixel - 0.01).abs() < 0.0001);
+    }
 
     fn pane(width: f32, scroll_left: f32, seconds_per_pixel: f32) -> TimelinePane {
         TimelinePane {

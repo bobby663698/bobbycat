@@ -1559,19 +1559,7 @@ component LearnGrid inherits Rectangle {
     }
 }
 
-// A soft light of colour behind the news card: a radial fade from `tint`
-// to nothing, sized and placed by its parent, so several overlap into one
-// glow the way paint runs together.
-component Glow inherits Rectangle {
-    in property <color> tint;
-    border-radius: self.width / 2;
-    background: @radial-gradient(circle, root.tint 0%, root.tint.with-alpha(0.55) 34%, root.tint.with-alpha(0) 70%);
-}
-
-// What is new in BobbyCat, as a card of warm light: orange running into
-// rose, magenta and a deep violet, with the line in large white type over
-// it. Its own colours in either theme - it is a picture, not a surface -
-// and a press opens the post that tells the rest.
+// Release notes are secondary to opening a project.
 component NewsCard inherits Pressable {
     in property <string> title;
     in property <string> note;
@@ -1579,32 +1567,18 @@ component NewsCard inherits Pressable {
     in property <bool> compact;
 
     label: root.title;
-    radius: root.compact ? 22px : 28px;
-    background: #e5475f;
+    radius: 12px;
+    background: root.lit ? Theme.field-hover : Theme.raised;
     clip: true;
 
-    Glow { x: -root.width * 0.55; y: root.height * 0.05; width: root.width * 1.25; height: self.width; tint: #f8b640; }
-    Glow { x: root.width * 0.35; y: -root.height * 0.9; width: root.width * 1.0; height: self.width; tint: #f06a3c; }
-    Glow { x: root.width * 0.25; y: root.height * 0.05; width: root.width * 0.95; height: self.width; tint: #e43fd6; }
-    Glow { x: root.width * 0.5; y: root.height * 0.25; width: root.width * 1.0; height: self.width; tint: #4a12d9; }
-    Glow { x: root.width * 0.72; y: root.height * 0.55; width: root.width * 0.7; height: self.width; tint: #3a0bc2; }
-    Glow { x: -root.width * 0.3; y: root.height * 0.72; width: root.width * 0.55; height: self.width; tint: #5c0f3c; }
-
-    // A wash of light under the pointer, the card's own hover.
-    Rectangle {
-        background: #ffffff;
-        opacity: root.lit ? 0.07 : 0.0;
-        animate opacity { duration: 160ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
-    }
-
     VerticalLayout {
-        padding: root.compact ? 22px : 30px;
+        padding: root.compact ? 16px : 22px;
         spacing: 10px;
 
         Text {
             text: root.title;
-            color: #ffffff;
-            font-size: root.compact ? 24px : 31px;
+            color: Theme.fg;
+            font-size: root.compact ? 18px : 22px;
             font-weight: 500;
             letter-spacing: -0.6px;
             wrap: word-wrap;
@@ -1616,7 +1590,7 @@ component NewsCard inherits Pressable {
             spacing: 6px;
             Text {
                 text: root.note;
-                color: #ffffff;
+                color: Theme.fg-muted;
                 opacity: 0.9;
                 font-size: Theme.fs-lg;
                 font-weight: 500;
@@ -1629,7 +1603,7 @@ component NewsCard inherits Pressable {
                     glyph: Glyph.arrow-up-right;
                     size: 14px;
                     weight: 2.2;
-                    tint: #ffffff;
+                    tint: Theme.accent;
                 }
             }
         }
@@ -1679,8 +1653,8 @@ component WideHome inherits Rectangle {
     /// Room for the news card at the end of the hero.
     property <bool> aside: root.content-w >= 1000px;
     property <length> aside-w: root.content-w >= 1300px ? 360px : 330px;
-    property <length> hero-pad: root.content-w >= 1200px ? 36px : 28px;
-    property <length> hero-h: root.aside ? 288px : 252px;
+    property <length> hero-pad: root.content-w >= 1200px ? 28px : 20px;
+    property <length> hero-h: root.aside ? 212px : 190px;
     /// The column the words and the verbs stand in, inside the hero.
     property <length> left-w: root.aside
         ? root.content-w - root.aside-w - 2 * root.hero-pad - 24px
@@ -1709,33 +1683,13 @@ component WideHome inherits Rectangle {
                 width: parent.width;
                 spacing: 0px;
 
-                // ── the hero ─────────────────────────────────────────
-                // One surface for the first screen: the greeting and the
-                // verbs on it, the news at its end, and the accent's light
-                // running in from the corners rather than a flat fill.
                 hero := Rectangle {
                     height: Math.max(root.hero-h, hero-body.preferred-height + 2 * root.hero-pad);
-                    border-radius: 30px;
+                    border-radius: 16px;
                     background: Theme.launch-panel;
                     border-width: 1px;
                     border-color: Theme.line;
                     clip: true;
-
-                    Glow {
-                        x: root.content-w - 420px;
-                        y: -260px;
-                        width: 640px;
-                        height: self.width;
-                        tint: Theme.accent.with-alpha(0.30);
-                    }
-
-                    Glow {
-                        x: -200px;
-                        y: root.hero-h - 240px;
-                        width: 440px;
-                        height: self.width;
-                        tint: Theme.accent.with-alpha(0.10);
-                    }
 
                     hero-body := VerticalLayout {
                         x: root.hero-pad;
@@ -1748,14 +1702,9 @@ component WideHome inherits Rectangle {
                             text: root.recents-total == 0
                                 ? I18n.t("start.welcome")
                                 : I18n.t("start.welcomeBack");
-                            // The one display-sized line in the app, set the
-                            // way the website sets its headline: medium
-                            // weight, tight tracking, the ink running into
-                            // the accent.
-                            color: @linear-gradient(90deg, Theme.fg 0%, Theme.fg 30%, Theme.accent.mix(Theme.fg, 0.55) 100%);
-                            font-size: Math.max(32px, Math.min(44px, root.left-w / 13));
-                            font-weight: 500;
-                            letter-spacing: -1.4px;
+                            color: Theme.fg;
+                            font-size: Math.max(24px, Math.min(32px, root.left-w / 18));
+                            font-weight: Theme.weight-title;
                             width: root.left-w;
                             wrap: word-wrap;
                         }
@@ -1763,9 +1712,7 @@ component WideHome inherits Rectangle {
                         Rectangle { height: 10px; }
 
                         Text {
-                            text: root.recents-total == 0
-                                ? I18n.t("start.welcomeNote")
-                                : I18n.t("start.welcomeBackNote");
+                            text: root.can-drop ? I18n.t("app.quickNote") : I18n.t("start.welcomeBackNote");
                             color: Theme.fg-muted;
                             font-size: Theme.fs-lg;
                             width: root.left-w;

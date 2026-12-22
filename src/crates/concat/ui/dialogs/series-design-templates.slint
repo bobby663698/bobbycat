@@ -6,6 +6,7 @@ import { Theme } from "../theme/theme.slint";
 import { Button, Modal } from "../primitives/modal.slint";
 import { FocusRing } from "../primitives/focus-ring.slint";
 import { Select } from "../primitives/select.slint";
+import { TemplatePicker } from "series-project-templates.slint";
 
 export struct SeriesDesignTemplateRow {
     id: string,
@@ -64,7 +65,8 @@ export component SeriesDesignTemplates inherits Modal {
     private property <bool> confirm-replacement: root.data.replacement-required
         && root.selected-kind == root.pending-kind && name-edit.text == root.pending-name;
     private property <bool> save-ready: !root.data.busy && root.data.can-save && name-edit.text != "";
-    private property <bool> selected-entry: root.selected-index >= 0 && root.selected-index < root.entries.length;
+    private property <bool> selected-entry: root.selected-index >= 0 && root.selected-index < root.entries.length
+        && entry-select.selected-visible;
     private property <bool> apply-ready: !root.data.busy && root.data.can-apply && root.selected-entry;
 
     open: root.data.open;
@@ -76,6 +78,7 @@ export component SeriesDesignTemplates inherits Modal {
         if (root.open) {
             root.pending-kind = -1;
             name-edit.text = "";
+            entry-select.clear-search();
             root.selected-kind = 0;
             root.kind-picked(root.selected-kind);
             kind-select.take-focus();
@@ -83,8 +86,6 @@ export component SeriesDesignTemplates inherits Modal {
             root.restore-entry-focus();
         }
     }
-
-    changed selected-index => { entry-select.current = root.selected-index; }
 
     scope := FocusScope {
         focus-on-tab-navigation: false;
@@ -99,7 +100,7 @@ export component SeriesDesignTemplates inherits Modal {
             if (event.text == Key.Tab || event.text == Key.Backtab) {
                 return reject;
             }
-            if (name-edit.has-focus) {
+            if (name-edit.has-focus || entry-select.typing) {
                 return reject;
             }
             if (event.modifiers.control || event.modifiers.alt || event.modifiers.meta) {
@@ -147,6 +148,7 @@ export component SeriesDesignTemplates inherits Modal {
                     current <=> root.selected-kind;
                     changed(index) => {
                         root.pending-kind = -1;
+                        entry-select.clear-search();
                         root.kind-picked(index);
                     }
                 }
@@ -222,15 +224,13 @@ export component SeriesDesignTemplates inherits Modal {
             HorizontalLayout {
                 spacing: 8px;
 
-                entry-select := Select {
-                    accessible-role: combobox;
-                    accessible-label: I18n.t("mediaPane.myTemplates");
+                entry-select := TemplatePicker {
+                    label: I18n.t("mediaPane.myTemplates");
                     enabled: !root.data.busy && root.entries.length > 0;
-                    accessible-enabled: self.enabled;
-                    placeholder: I18n.t(root.entries.length > 0 ? "seriesDesign.pickTemplate" : "seriesDesign.noTemplates");
-                    options: root.entry-names;
-                    current: root.selected-index;
-                    changed(index) => {
+                    empty-label: I18n.t("seriesDesign.noTemplates");
+                    names: root.entry-names;
+                    selected: root.selected-index;
+                    picked(index) => {
                         if (index >= 0 && index < root.entries.length) {
                             root.template-picked(root.entries[index].id);
                         }
@@ -240,7 +240,7 @@ export component SeriesDesignTemplates inherits Modal {
                 apply-action := DesignTemplateAction {
                     label: I18n.t("common.apply");
                     enabled: root.apply-ready;
-                    clicked => { root.apply-template(root.entries[root.selected-index].id); }
+                    clicked => { if (root.apply-ready) { root.apply-template(root.entries[root.selected-index].id); } }
                 }
             }
 

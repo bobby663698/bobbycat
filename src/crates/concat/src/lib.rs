@@ -45,6 +45,7 @@ mod gpu;
 mod openfilm;
 mod grading;
 mod caption_assist;
+mod material_audio;
 mod host;
 mod i18n;
 /// The iPhone's pickers and its way to Photos; see the module.
@@ -330,7 +331,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                     let to_library = studio.sounds.shown
                         && !paths.is_empty()
                         && paths.iter().all(|path| concat_host::sounds::is_sound(path));
-                    if studio.on_start {
+                    if studio.source.as_ref().is_some_and(|s| s.return_to_ai || s.return_to_tracking) {
+                        studio.warn(&format!("{} · Esc {}", i18n::t("ai.preview"), i18n::t("phone.back")));
+                    } else if studio.on_start {
                         // On the launch screen there is no project to
                         // import into: a dropped project opens, and media
                         // starts one.
@@ -985,12 +988,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         state.set_compact(width < studio::COMPACT_WIDTH);
     }));
     editor.on_dock_set(on_dock!(|state, seat: i32, kind: PaneKind| {
-        let Some(path) = state.dock.leaf_path(seat.max(0) as usize) else {
-            return;
-        };
-        if let Dock::Leaf(held) = state.dock.at_mut(&path) {
-            *held = kind;
-        }
+        state.dock.change_pane(seat.max(0) as usize, kind);
     }));
     editor.on_dock_dropped(on_dock!(|state, from: i32, onto: i32, side: DockSide| {
         let (from, onto) = (from.max(0) as usize, onto.max(0) as usize);
@@ -1161,8 +1159,193 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             );
         });
     });
+    editor.on_analysis_filter_changed(on_window!(|state, index: i32| {
+        state.media.analysis_filter = index.clamp(0, 5);
+    }));
+    editor.on_analysis_start(on_window!(|state| {
+        if state.media.analysis_visible() && state.media.analysis_cancel.is_some() { return; }
+        if state.media.selected.len() > 1 {
+            state.analyze_selected_media();
+            return;
+        }
+        let Some(id) = state.media.selected.iter().next().cloned() else { return; };
+        let Some(item) = state.project().media_by_id(&id).cloned() else { return; };
+        let Some(session) = state.session.as_ref() else { return; };
+        let root = std::path::PathBuf::from(session.path());
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        state.media.begin_analysis(&id, cancel.clone());
+        state.media.analysis_status = item.name.clone();
+        let worker = cancel.clone();
+        let analyzed_name = item.name.clone();
+        let dirs = state.host.dirs.clone();
+        let transcriber = state.host.transcriber.clone();
+        let model = state.prefs.transcriber_model.clone();
+        let language = state.prefs.caption_language.clone();
+        let others: Vec<_> = state.project().media.iter().filter(|other| other.id != item.id).map(|other| (other.id.clone(), other.name.clone(), other.path.clone())).collect();
+        host::spawn_long_in_project(move || {
+            let (visual, _) = concat_host::material_index::analyze_visual(&root, &item.id, std::path::Path::new(&item.path), &worker)?;
+            let mut comparisons = Vec::new();
+            for (id, name, path) in others {
+                if worker.load(std::sync::atomic::Ordering::Relaxed) { return Err("material analysis cancelled".into()); }
+                if let Some(other) = concat_host::material_index::cached_visual(&root, &id, std::path::Path::new(&path)) {
+                    let exact = visual.source_sha256 == other.source_sha256;
+                    let matches = concat_host::material_index::similar_shots(&other, &visual);
+                    if exact || !matches.is_empty() { comparisons.push((name, exact, matches)); }
+                }
+            }
+            let source = std::path::Path::new(&item.path);
+            let (probe, _) = concat_host::material_index::analyze_probe(&root, &item.id, source, &worker)?;
+            let audio = material_audio::analyze_audio(&root, source, &probe, &worker);
+            let speech = match &audio {
+                Ok(audio) => material_audio::analyze_speech(&root, source, &probe, audio, &dirs, &transcriber, model.as_deref(), language, &worker),
+                Err(_) => Ok(None),
+            };
+            if worker.load(std::sync::atomic::Ordering::Relaxed) { return Err("material analysis cancelled".into()); }
+            let previews = concat_host::material_index::shot_previews(&root, &visual);
+            Ok::<_, String>((visual, comparisons, audio, speech, previews, probe.media.dimensions))
+        }, move |studio, _, _, result| {
+            if !studio.media.analysis_cancel.as_ref().is_some_and(|flag| std::sync::Arc::ptr_eq(flag, &cancel)) { return; }
+            studio.media.analysis_cancel = None;
+            match result {
+                Ok((record, comparisons, audio, speech, previews, dimensions)) => {
+                    let id = record.asset_id.clone();
+                    let chinese = i18n::current() == "zh-Hans";
+                    let mut rows = Vec::new();
+                    for (number, shot) in record.shots.iter().enumerate() {
+                        rows.push((1, if chinese { format!("镜头 {}", number + 1) } else { format!("Shot {}", number + 1) }, shot.start_us, shot.end_us));
+                    }
+                    for flag in &record.quality_flags {
+                        let label = match (chinese, flag.code.as_str()) {
+                            (true, "dark") => "暗场候选",
+                            (true, "freeze") => "冻结候选",
+                            (true, "bright-luma") => "疑似过曝（大面积亮白）",
+                            (false, "dark") => "Dark candidate",
+                            (false, "freeze") => "Freeze candidate",
+                            (false, "bright-luma") => "Near-white candidate",
+                            (true, _) => "画面质量候选",
+                            (false, _) => "Visual quality candidate",
+                        };
+                        rows.push((2, label.into(), flag.start_us, flag.end_us));
+                    }
+                    for flag in record.low_edge_candidates.as_deref().unwrap_or_default() {
+                        let label = if chinese { "低边缘细节候选（粗抽样）" } else { "Low edge detail candidate (coarse samples)" };
+                        rows.push((2, label.into(), flag.start_us, flag.end_us));
+                    }
+                    for (a, b, _) in concat_host::material_index::similar_shots(&record, &record) {
+                        if a >= b { continue; }
+                        let shot = &record.shots[b];
+                        rows.push((3, if chinese { format!("与镜头 {} 相似", a + 1) } else { format!("Similar to shot {}", a + 1) }, shot.start_us, shot.end_us));
+                    }
+                    for (name, exact, matches) in comparisons {
+                        if exact {
+                            rows.push((3, if chinese { format!("文件完全重复：{name}") } else { format!("Exact duplicate: {name}") }, 0, record.shots.last().map_or(0, |shot| shot.end_us)));
+                        } else {
+                            for (other, current, _) in matches {
+                                let shot = &record.shots[current];
+                                rows.push((3, if chinese { format!("与 {name} 镜头 {} 相似", other + 1) } else { format!("Similar to {name}, shot {}", other + 1) }, shot.start_us, shot.end_us));
+                            }
+                        }
+                    }
+                    match audio {
+                        Ok(audio) if audio.stream.is_some() => {
+                            let channel = audio.stream.unwrap();
+                            let loudness = audio.integrated_lufs.map_or_else(|| "—".to_owned(), |value| format!("{value:.1} LUFS"));
+                            let peak = audio.sample_peak.filter(|&value| value > 0.0).map_or_else(|| "—".to_owned(), |value| format!("{:.1} dBFS", 20.0 * value.log10()));
+                            let label = if chinese { format!("音轨 {channel} · 响度 {loudness} · 峰值 {peak}") } else { format!("Stream {channel} · loudness {loudness} · peak {peak}") };
+                            rows.push((4, label, 0, audio.duration_us.unwrap_or(0)));
+                            if let Some(bpm) = audio.bpm {
+                                rows.push((4, format!("{bpm:.1} BPM"), 0, 0));
+                                for (index, at) in audio.beats_us.iter().copied().enumerate() {
+                                    rows.push((4, if chinese { format!("节拍 {}", index + 1) } else { format!("Beat {}", index + 1) }, at, at));
+                                }
+                            } else { rows.push((4, if chinese { "未检测到稳定节拍".into() } else { "No steady beat detected".into() }, 0, 0)); }
+                            match speech {
+                                Ok(Some(speech)) => {
+                                    if speech.segments.is_empty() { rows.push((5, if chinese { "未识别到语音".into() } else { "No speech recognized".into() }, 0, 0)); }
+                                    for segment in speech.segments { rows.push((5, segment.text, segment.start_us, segment.end_us)); }
+                                }
+                                Ok(None) => rows.push((5, if chinese { "没有可用的本地转写模型或音频为空".into() } else { "No installed transcription model or empty audio".into() }, 0, 0)),
+                                Err(error) => rows.push((5, if chinese { format!("语音分析暂不可用：{error}") } else { format!("Speech analysis unavailable: {error}") }, 0, 0)),
+                            }
+                        }
+                        Ok(_) => {
+                            let label = if chinese { "素材不含音轨" } else { "Source has no audio track" };
+                            rows.push((4, label.into(), 0, 0));
+                            rows.push((5, label.into(), 0, 0));
+                        }
+                        Err(error) => {
+                            rows.push((4, if chinese { format!("音频分析暂不可用：{error}") } else { format!("Audio analysis unavailable: {error}") }, 0, 0));
+                            rows.push((5, if chinese { "语音分析暂不可用".into() } else { "Speech analysis unavailable".into() }, 0, 0));
+                        }
+                    }
+                    let (shots, flags) = (record.shots.len(), record.quality_flags.len()
+                        + record.low_edge_candidates.as_ref().map_or(0, Vec::len));
+                    studio.media.analysis_status = if chinese {
+                        format!("{shots} 个镜头，{flags} 个画面候选 · {analyzed_name}")
+                    } else {
+                        let shot = if shots == 1 { "shot" } else { "shots" };
+                        let candidate = if flags == 1 { "candidate" } else { "candidates" };
+                        format!("{shots} {shot}, {flags} quality {candidate} · {analyzed_name}")
+                    };
+                    let aspect = dimensions.filter(|[w, h]| *w > 0 && *h > 0)
+                        .map_or(36.0 / 32.0, |[w, h]| w as f32 / h as f32);
+                    // Each shot occupies the corresponding leading row. Other results keep their icon.
+                    studio.media.analysis_rows = rows.into_iter().enumerate().map(|(i, (kind, label, start, end))| crate::ui::MaterialAnalysisRow {
+                        label: label.into(), kind,
+                        aspect, thumbnail: previews.get(i).and_then(Option::as_deref)
+                            .filter(|pixels| kind == 1 && pixels.len() == 36 * 32 * 4)
+                            .map(|pixels| slint::Image::from_rgba8(
+                                slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(pixels, 36, 32)
+                            )).unwrap_or_default(),
+                        range: if start == 0 && end == 0 && kind >= 4 {
+                            Default::default()
+                        } else if start == end {
+                            format!("{:.2}s", start as f64 / 1_000_000.0).into()
+                        } else {
+                            format!("{:.2}–{:.2}s", start as f64 / 1_000_000.0, end as f64 / 1_000_000.0).into()
+                        },
+                        asset_id: id.as_str().into(), seconds: start as f32 / 1_000_000.0,
+                    }).collect();
+                }
+                Err(error) => studio.media.analysis_status = if cancel.load(std::sync::atomic::Ordering::Relaxed) && i18n::current() == "zh-Hans" {
+                    "已取消素材分析".into()
+                } else { error },
+            }
+        });
+    }));
+    editor.on_analysis_cancel(on_window!(|state| {
+        if let Some(cancel) = state.media.analysis_cancel.as_ref() {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            state.media.analysis_status = if i18n::current() == "zh-Hans" { "正在取消分析…".into() } else { "Cancelling analysis…".into() };
+        }
+    }));
+    editor.on_analysis_seek(on_window!(|state, id: SharedString, seconds: f32| {
+        if !state.media.current_analysis() || !state.media.selected.contains(id.as_str()) { return; }
+        if state.project().media_by_id(id.as_str()).is_some() {
+            let row = state.media.row_of(id.as_str()).unwrap_or(-1);
+            state.preview_media(id.as_str(), row);
+            state.source_seek(f64::from(seconds));
+            let at = (f64::from(seconds).max(0.0) * 1_000_000.0).round() as u64;
+            let mut locations = state.timeline().clips.iter()
+                .filter(|clip| clip.media_id == id.as_str())
+                .filter_map(|clip| concat_host::material_index::source_point_on_clip(clip, at))
+                .collect::<Vec<_>>();
+            locations.sort_by(f64::total_cmp);
+            let chinese = i18n::current() == "zh-Hans";
+            let times = locations.iter().map(|time| format!("{time:.2}s")).collect::<Vec<_>>();
+            let locations = times.join(", ");
+            state.media.analysis_status = if chinese {
+                if locations.is_empty() { format!("源素材 {:.2}s · 当前时间线未使用此位置", seconds) }
+                else { format!("源素材 {:.2}s · 时间线 {}", seconds, locations) }
+            } else if locations.is_empty() {
+                format!("Source {:.2}s · not placed at this point", seconds)
+            } else {
+                format!("Source {:.2}s · timeline {}", seconds, locations)
+            };
+        }
+    }));
     editor.on_media_activate(on_window!(|state, id: i32| {
-        state.place_at_playhead(&format!("media:{id}"));
+        state.activate_media(id);
     }));
     editor.on_media_add_picked(on_window!(|state, at_end: bool| {
         state.handle(Msg::Media(MediaMsg::AddPicked { at_end }));
@@ -1693,6 +1876,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_clip_audio_review_rescan(on_window!(|state| {
         state.rescan_clip_audio();
     }));
+    app.on_clip_audio_review_normalize(on_window!(|state| {
+        state.apply_clip_audio_gain();
+    }));
     app.on_clip_audio_review_locate(on_window!(|state, index: i32| {
         state.locate_clip_audio(index);
     }));
@@ -1702,12 +1888,13 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_clip_attributes_dismiss(on_window!(|state| {
         state.close_clip_attributes();
     }));
+    app.global::<ui::TemplateSearch>().on_filter(template_matches);
     app.on_template_project_picked(on_window!(|state, id: SharedString| { state.pick_project_template(id.as_str()); }));
     app.on_template_slot_picked(on_window!(|state, id: SharedString| { state.pick_project_slot(id.as_str()); }));
     app.on_template_media(on_window!(|state, template: SharedString, slot: SharedString| {
         state.choose_project_template_media(template.as_str(), slot.as_str());
     }));
-    app.on_template_name(on_window!(|state, name: SharedString| { state.project_templates.name = name.to_string(); }));
+    app.on_template_name(on_window!(|state, name: SharedString| { state.project_templates.edit_name(name.as_str()); }));
     app.on_template_destination(on_window!(|state| { state.choose_project_template_destination(); }));
     app.on_template_create(on_window!(|state| { state.create_project_from_template(); }));
     app.on_template_dismiss(on_window!(|state| { state.project_templates = Default::default(); }));
@@ -1811,11 +1998,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         state.seek(seconds);
     }));
     editor.on_step_frames(on_lanes!(|state, frames: f32| {
-        state.stop_glide();
-        state.pause();
-        let fps = state.frame_rate().round().max(1.0);
-        let at = (state.playhead * fps).round() + frames;
-        state.seek(at / fps);
+        state.step_frames(frames);
     }));
     editor.on_ratio_changed(on_window!(|state, index: i32| {
         state.set_output((index.max(0) as usize).min(OUTPUTS.len() - 1));
@@ -1898,6 +2081,12 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             },
         )));
     }));
+    assist.on_word_cut_preview(on_window!(|state, id: SharedString, index: i32| {
+        state.handle(Msg::Captions(CaptionsMsg::WorkbenchWordCut(id.to_string(), index, false)));
+    }));
+    assist.on_word_cut_apply(on_window!(|state, id: SharedString, index: i32| {
+        state.handle(Msg::Captions(CaptionsMsg::WorkbenchWordCut(id.to_string(), index, true)));
+    }));
     let caption_workbench = app.global::<crate::ui::CaptionWorkbench>();
     caption_workbench.on_bilingual_confirm(on_window!(|state, source: SharedString, translation: SharedString| {
         state.handle(Msg::Captions(CaptionsMsg::BilingualConfirm(source.to_string(), translation.to_string())));
@@ -1943,6 +2132,15 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     caption_workbench.on_correction_confirm(on_window!(|state, id: SharedString, confirmed: bool| {
         state.handle(Msg::Captions(CaptionsMsg::WorkbenchConfirm(id.to_string(), confirmed)));
+    }));
+    caption_workbench.on_correction_confirm_all(on_window!(|state, confirmed: bool| {
+        state.handle(Msg::Captions(CaptionsMsg::WorkbenchConfirmAll(confirmed)));
+    }));
+    caption_workbench.on_correction_scope(on_window!(|state, all: bool| {
+        state.handle(Msg::Captions(CaptionsMsg::WorkbenchCorrectionScope(all)));
+    }));
+    caption_workbench.on_auto_wrap(on_window!(|state| {
+        state.handle(Msg::Captions(CaptionsMsg::WorkbenchAutoWrap));
     }));
     caption_workbench.on_correction_apply(on_window!(|state| {
         state.handle(Msg::Captions(CaptionsMsg::WorkbenchReplace));
@@ -2395,14 +2593,14 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             let Some(action) = action else {
                 return;
             };
-            // The tracking audition may play, but editor chords may not alter its source project.
+            // AI and tracking previews allow playback but not editor shortcuts on the source project.
             if action != "play"
                 && shell
                     .studio
                     .borrow()
                     .source
                     .as_ref()
-                    .is_some_and(|source| source.return_to_tracking)
+                    .is_some_and(|source| source.return_to_ai || source.return_to_tracking)
             {
                 handled = true;
                 return;
@@ -2440,10 +2638,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                     };
                     {
                         let mut state = shell.studio.borrow_mut();
-                        state.pause();
-                        let fps = state.frame_rate().round().max(1.0);
-                        let at = (state.playhead * fps).round() + frames;
-                        state.seek(at / fps);
+                        state.step_frames(frames);
+                        if state.source.is_some() {
+                            state.publish_source(&app);
+                        }
                     }
                     shell.studio.borrow_mut().refresh_art();
                     shell.studio.borrow().publish_lanes(&app, &shell.models);
@@ -2604,6 +2802,18 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         state.handle(Msg::Ai(AiMsg::SaveModel {
             base: base.to_string(), model: model.to_string(), key: key.to_string(), key_env: key_env.to_string(), protocol,
         }));
+    }));
+    app.on_ai_vision_prepare(on_window!(|state| {
+        state.handle(Msg::Ai(AiMsg::PrepareVision));
+    }));
+    app.on_ai_vision_consent(on_window!(|state, on: bool| {
+        state.handle(Msg::Ai(AiMsg::VisionConsent(on)));
+    }));
+    app.on_ai_vision_ask(on_window!(|state| {
+        state.handle(Msg::Ai(AiMsg::VisionAsk));
+    }));
+    app.on_ai_vision_capability(on_window!(|state, on: bool| {
+        state.handle(Msg::Ai(AiMsg::VisionCapability(on)));
     }));
     app.on_ai_asked(on_window!(|state| {
         state.handle(Msg::Ai(AiMsg::Ask));
@@ -3224,6 +3434,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                         }
                         "undo" => state.undo(),
                         "redo" => state.redo(),
+                        "copy" | "paste" => state.shortcut(action.as_str()),
                         "snap" => state.handle(Msg::Timeline(TimelineMsg::SnapToggled)),
                         "pan" => {
                             let on = !state.lanes.pan_mode;
@@ -3563,6 +3774,11 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         Shell::with(|_, app| platform::apply_ui_scale(app.window()));
     });
 
+    #[cfg(windows)]
+    slint::Timer::single_shot(std::time::Duration::from_secs(3), || {
+        Shell::with(|shell, _| shell.studio.borrow().host.monitor.warm_shaders());
+    });
+
     let result = app.run();
     drop(reader_sweep);
     if result.is_ok() {
@@ -3854,6 +4070,34 @@ fn leave(code: i32) -> ! {
     std::process::exit(code);
 }
 
+fn template_matches(
+    names: ModelRc<SharedString>,
+    selected: i32,
+    query: SharedString,
+) -> ui::TemplateMatches {
+    use slint::Model;
+    let query = query.trim().to_lowercase();
+    let mut labels = Vec::new();
+    let mut indices = Vec::new();
+    let mut current = -1;
+    for (index, name) in names.iter().enumerate() {
+        if !query.is_empty() && !name.to_lowercase().contains(query.as_str()) {
+            continue;
+        }
+        let index = index as i32;
+        if index == selected {
+            current = indices.len() as i32;
+        }
+        labels.push(name);
+        indices.push(index);
+    }
+    ui::TemplateMatches {
+        names: ModelRc::new(VecModel::from(labels)),
+        indices: ModelRc::new(VecModel::from(indices)),
+        current,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::close_window;
@@ -3861,6 +4105,25 @@ mod tests {
     use std::path::Path;
 
     use concat_host::{Session, projects};
+
+    #[test]
+    fn template_search_maps_duplicate_names_without_selecting_hidden_rows() {
+        use slint::{Model, ModelRc, SharedString, VecModel};
+        let labels: Vec<SharedString> = ["片头", "Logo 标题", "片尾", "Logo 标题"]
+            .into_iter()
+            .map(Into::into)
+            .collect();
+        let names = ModelRc::new(VecModel::from(labels));
+        let hits = super::template_matches(names.clone(), 3, "  LOGO 标  ".into());
+        assert_eq!(hits.indices.iter().collect::<Vec<_>>(), vec![1, 3]);
+        assert_eq!(hits.current, 1);
+        assert_eq!(super::template_matches(names.clone(), 2, "标题".into()).current, -1);
+        let empty = super::template_matches(names.clone(), 2, "无匹配".into());
+        assert_eq!(empty.current, -1);
+        assert_eq!(empty.names.row_count(), 0);
+        assert_eq!(super::template_matches(names.clone(), -1, "片头".into()).current, -1);
+        assert_eq!(super::template_matches(names, 2, "".into()).current, 2);
+    }
 
     /// A scratch folder that removes itself when the test ends, pass, fail or
     /// panic. Its name carries the process id and the thread's so two tests

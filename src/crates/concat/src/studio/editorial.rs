@@ -38,6 +38,7 @@ const COLORS: [(BookmarkColor, u32); 6] = [
 #[derive(Default)]
 pub(super) struct EditorialPane {
     pub(super) open: bool,
+    pub(super) multicam_sync_busy: bool,
     pub(super) query: String,
     tab: EditorialTab,
     pub(super) rules: super::editorial_rules::EditorialRules,

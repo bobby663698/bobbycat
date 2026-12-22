@@ -6,7 +6,7 @@ Each sound is copied into the app's cache on first use and checked against
 its SHA-256. A catalogue refresh can still add downloadable entries.
 
 `tools/make_audio.py` writes the original CC0-1.0 WAVs and their manifest.
-`assets/audio/community/` contains Kenney CC0-1.0 sound effects, with their
+`assets/audio/community/` contains CC0-1.0 sound effects and music from Kenney, IndieDevs and artisticdude, with their
 author and original pack URL in a separate manifest. `bundled.rs` lists the
 files compiled from those two catalogues. Regenerating the original sounds
 leaves the community catalogue and its files intact.

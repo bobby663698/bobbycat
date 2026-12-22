@@ -29,6 +29,8 @@ export struct SoundCardData {
     wave: string,
     /// A second line beside the length: a category, a licence.
     detail: string,
+    attribution: string,
+    keywords: string,
     /// "Remove from library" is offered: a sound of the user's own.
     removable: bool,
     /// On disk and ready to play or lay down. A sound that is not is
@@ -135,12 +137,15 @@ export component SoundRow inherits Rectangle {
     in property <bool> draggable: true;
     in property <bool> external-playing;
     in property <string> attribution;
+    in property <string> detail: root.item.detail;
     in property <string> duration-label;
 
     callback preview();
     callback add();
     callback remove();
 
+    // Keep the row height fixed: the sound catalogue also embeds these rows.
+    property <bool> compact: !root.touch-sized && root.width < 176px;
     property <bool> playing-row: root.external-playing || (SourcePreview.card == root.item.id && root.item.id != "");
     property <bool> playing: root.external-playing || (root.playing-row && SourcePreview.playing);
     property <string> duration-text: root.duration-label == ""
@@ -148,7 +153,7 @@ export component SoundRow inherits Rectangle {
     property <string> payload: root.touch-sized || !root.draggable ? ""
         : "sound:\{root.item.id}:\{root.item.name}";
 
-    height: root.touch-sized ? 56px : 44px;
+    height: !self.visible ? 0px : root.touch-sized ? 56px : 44px;
     border-radius: Theme.r;
     background: root.playing-row ? Theme.field-active
         : card.has-hover ? Theme.field : Colors.transparent;
@@ -168,15 +173,28 @@ export component SoundRow inherits Rectangle {
             clicked => { root.preview(); }
             double-clicked => { root.add(); }
 
+            if root.compact: Text {
+                x: 3px;
+                y: 0px;
+                width: Math.max(0px, parent.width - 6px);
+                height: 18px;
+                text: root.item.name;
+                color: Theme.fg;
+                font-size: Theme.fs-sm;
+                vertical-alignment: center;
+                overflow: elide;
+            }
             HorizontalLayout {
-                padding-left: 6px;
-                padding-right: 6px;
-                spacing: 8px;
+                y: root.compact ? 18px : 0px;
+                height: parent.height - self.y;
+                padding-left: root.compact ? 3px : 6px;
+                padding-right: root.compact ? 3px : 6px;
+                spacing: root.compact ? 3px : 8px;
 
                 VerticalLayout {
                     alignment: center;
                     Rectangle {
-                        width: root.touch-sized ? 40px : 32px;
+                        width: root.compact ? 22px : root.touch-sized ? 40px : 32px;
                         height: self.width;
                         border-radius: Theme.r-sm;
                         background: Theme.kind-audio-well;
@@ -186,7 +204,7 @@ export component SoundRow inherits Rectangle {
                             y: (parent.height - self.height) / 2;
                             glyph: root.playing ? Glyph.pause
                                 : !root.item.ready && root.item.progress < 0 && !card.has-hover ? Glyph.import
-                                : (card.has-hover || root.touch-sized) ? Glyph.play
+                                : (root.compact || card.has-hover || root.touch-sized) ? Glyph.play
                                 : Glyph.music;
                             size: parent.width * 0.42;
                             tint: Theme.kind-audio;
@@ -199,14 +217,15 @@ export component SoundRow inherits Rectangle {
                     alignment: center;
                     spacing: 2px;
 
-                    Text {
+                    if !root.compact: Text {
                         text: root.item.name;
                         color: Theme.fg;
                         font-size: root.touch-sized ? Theme.fs : Theme.fs-sm;
                         overflow: elide;
                     }
                     Text {
-                        text: root.duration-text + (root.item.detail == "" ? "" : " · " + root.item.detail);
+                        min-width: 0px;
+                        text: root.duration-text + (root.compact || root.detail == "" ? "" : " · " + root.detail);
                         color: Theme.fg-dim;
                         font-family: Theme.font-technical;
                         font-size: Theme.fs-xs;
@@ -214,7 +233,7 @@ export component SoundRow inherits Rectangle {
                     }
                 }
 
-                if root.item.wave != "": VerticalLayout {
+                if root.item.wave != "" && (root.touch-sized || root.width >= 240px): VerticalLayout {
                     alignment: center;
                     Wave {
                         width: root.touch-sized ? 56px : 64px;
@@ -264,24 +283,31 @@ export component SoundRow inherits Rectangle {
         }
     }
 
-    Tip { text: root.attribution; active: card.has-hover; }
+    Tip {
+        text: root.compact && root.attribution == "" ? root.item.name : root.attribution;
+        active: card.has-hover;
+    }
 
     /// The cross is shown under the pointer on a desk, where a permanent
     /// one on every row is a list's worth of invitations to lose a sound,
-    /// and always on a phone, which has no pointer to be under.
-    property <bool> removable-shown: root.item.removable && (card.has-hover || root.touch-sized);
+    /// and always on a phone or a compact row so its controls stay put.
+    property <bool> removable-shown: root.item.removable && (card.has-hover || root.touch-sized || root.compact);
 }
 
 // The rows of a shelf, one under another.
 export component SoundList inherits VerticalLayout {
     in property <[SoundCardData]> items;
     in property <bool> touch-sized;
+    in property <string> query;
     /// A row's sound went onto the timeline: a phone's sheet goes down.
     callback added(id: string);
 
-    spacing: 2px;
+    // A hidden row still consumes its layout spacing.
+    spacing: root.query == "" ? 2px : 0px;
 
     for entry in root.items: SoundRow {
+        property <string> terms: (entry.name + " " + entry.detail).to-lowercase();
+        visible: root.query == "" || self.terms.replace-all(root.query, "") != self.terms;
         item: entry;
         touch-sized: root.touch-sized;
         preview => { Sounds.preview(entry.id); }
@@ -297,13 +323,17 @@ export component SoundList inherits VerticalLayout {
 // its name, and a line under it. A click opens Text to speech on it; a
 // saved voice of the user's own has a bin, under the pointer.
 export component VoiceRow inherits Rectangle {
+    in property <bool> compact;
     in property <VoiceCardData> item;
     in property <bool> touch-sized;
+    in property <string> query;
 
     callback open();
     callback remove();
 
-    height: root.touch-sized ? 56px : 44px;
+    property <string> terms: (root.item.name + " " + root.item.detail).to-lowercase();
+    visible: root.query == "" || root.terms.replace-all(root.query, "") != root.terms;
+    height: !self.visible ? 0px : root.touch-sized ? 56px : 44px;
     border-radius: Theme.r;
     background: card.has-hover ? Theme.field : Colors.transparent;
 
@@ -318,7 +348,7 @@ export component VoiceRow inherits Rectangle {
             padding-right: 6px;
             spacing: 8px;
 
-            VerticalLayout {
+            if !root.compact: VerticalLayout {
                 alignment: center;
                 Avatar {
                     data: root.item.avatar;
@@ -374,25 +404,33 @@ component ShelfHeading inherits Text {
 // `@children` cannot sit inside a conditional, so a caller shows its
 // button only while the shelf is the voices.
 export component VoiceList inherits VerticalLayout {
+    in property <bool> compact;
     /// The Styles shelf rather than the voices.
     in property <bool> styles;
     in property <bool> touch-sized;
+    in property <string> query;
+    private property <[VoiceCardData]> personal: root.styles ? [] : Sounds.voices-saved;
+    out property <bool> no-matches: root.query != ""
+        && saved.preferred-height == 0px && choices.preferred-height == 0px
+        && (root.styles || Sounds.voices-ready || Sounds.voices-saved.length > 0);
     callback opened(id: string);
 
     spacing: 2px;
 
     if !root.styles: ShelfHeading { text: I18n.t("voices.yours"); }
     @children
-    if !root.styles && Sounds.voices-saved.length == 0: Text {
+    if !root.styles && root.query == "" && Sounds.voices-saved.length == 0: Text {
         text: I18n.t("voices.noneSavedYet");
         color: Theme.fg-dim;
         font-size: Theme.fs-sm;
         wrap: word-wrap;
     }
-    if !root.styles: VerticalLayout {
-        spacing: 2px;
-        for entry in Sounds.voices-saved: VoiceRow {
+    saved := VerticalLayout {
+        spacing: root.query == "" ? 2px : 0px;
+        for entry in root.personal: VoiceRow {
             item: entry;
+            compact: root.compact;
+            query: root.query;
             touch-sized: root.touch-sized;
             open => {
                 Sounds.voice-open(entry.id);
@@ -401,36 +439,28 @@ export component VoiceList inherits VerticalLayout {
             remove => { Sounds.voice-remove(entry.id); }
         }
     }
-    if !root.styles: Rectangle { height: 8px; }
-    if !root.styles: ShelfHeading { text: I18n.t("voices.builtIn"); }
+    if !root.styles && root.query == "": Rectangle { height: 8px; }
+    if !root.styles && (choices.preferred-height > 0px || !Sounds.voices-ready): ShelfHeading {
+        text: I18n.t("voices.builtIn");
+    }
     if !root.styles && !Sounds.voices-ready: Text {
         text: I18n.t("voices.noModel");
         color: Theme.fg-dim;
         font-size: Theme.fs-sm;
         wrap: word-wrap;
     }
-    if !root.styles: VerticalLayout {
-        spacing: 2px;
-        for entry in Sounds.voices-builtin: VoiceRow {
-            item: entry;
-            touch-sized: root.touch-sized;
-            open => {
-                Sounds.voice-open(entry.id);
-                root.opened(entry.id);
-            }
-        }
-    }
-
-    if root.styles: Text {
+    if root.styles && root.query == "": Text {
         text: I18n.t("voices.stylesHint");
         color: Theme.fg-muted;
         font-size: Theme.fs-sm;
         wrap: word-wrap;
     }
-    if root.styles: VerticalLayout {
-        spacing: 2px;
-        for entry in Sounds.styles: VoiceRow {
+    choices := VerticalLayout {
+        spacing: root.query == "" ? 2px : 0px;
+        for entry in (root.styles ? Sounds.styles : Sounds.voices-builtin): VoiceRow {
             item: entry;
+            compact: root.compact;
+            query: root.query;
             touch-sized: root.touch-sized;
             open => {
                 Sounds.voice-open(entry.id);

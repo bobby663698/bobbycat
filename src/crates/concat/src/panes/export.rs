@@ -133,6 +133,22 @@ impl ExportScope {
     }
 }
 
+/// One output file. Scene timelines play back to back in this file;
+/// separate jobs in the queue have their own ranges.
+#[derive(Default)]
+struct ExportSummary {
+    seconds: f64,
+    clips: usize,
+    titles: usize,
+    chapter: Option<shorts::Span>,
+}
+
+impl ExportSummary {
+    fn size_bytes(&self, kbps: u32) -> f32 {
+        (kbps as f32 * 1000.0 + AUDIO_BPS) * self.seconds as f32 / 8.0
+    }
+}
+
 /// Everything a render needs from the edit and its form.
 #[derive(Clone)]
 struct ExportPlan {
@@ -148,6 +164,8 @@ struct ExportPlan {
 /// The export sheet's state.
 pub struct ExportPane {
     pub open: bool,
+    /// Project epoch, timeline and playhead before the sheet borrowed the monitor.
+    preview_origin: Option<(u64, String, f32)>,
     pub name: String,
     pub folder: String,
     pub resolution: usize,
@@ -183,6 +201,7 @@ impl Default for ExportPane {
     fn default() -> Self {
         Self {
             open: false,
+            preview_origin: None,
             name: t("common.untitledProject"),
             // An iPhone's sandbox has no Movies the app may make, as it has
             // no Desktop (#299); Documents is the folder Files shows, and a
@@ -224,6 +243,15 @@ impl ExportPane {
         match msg {
             msg @ (ExportMsg::Open | ExportMsg::OpenChapter(_)) => {
                 studio.flush_commit();
+                if !self.open || self.entry_playhead(studio).is_none() {
+                    self.preview_origin = studio.session.as_ref().map(|session| {
+                        (
+                            crate::host::project_epoch(),
+                            session.project().active().id.clone(),
+                            studio.playhead,
+                        )
+                    });
+                }
                 self.open = true;
                 self.reset_queue_for_project();
                 if self.phase == ExportPhase::Running {
@@ -244,7 +272,11 @@ impl ExportPane {
                     }
                 }
             }
-            ExportMsg::Close => self.open = false,
+            ExportMsg::Close => {
+                self.restore_playhead(studio);
+                self.preview_origin = None;
+                self.open = false;
+            }
             ExportMsg::NameEdited(name) => self.name = name,
             ExportMsg::RateChanged(index) => {
                 self.rate = (index.max(0) as usize).min(Self::rates(studio).len() - 1);
@@ -304,7 +336,13 @@ impl ExportPane {
             }
             ExportMsg::Start => self.start(studio),
             ExportMsg::Overwrite => self.begin(studio, true),
-            ExportMsg::Queue(action, index) => self.queue_action(action, index, studio),
+            ExportMsg::Queue(action, index) => {
+                self.queue_action(action, index, studio);
+                // A successful review jump closed the sheet onto the finished file.
+                if !self.open {
+                    self.preview_origin = None;
+                }
+            }
             ExportMsg::QueueFolderChosen {
                 index,
                 previous,
@@ -318,13 +356,16 @@ impl ExportPane {
             ExportMsg::QueueFinished(index, result, format) => {
                 self.finish_queue_item(index, result, format, studio)
             }
-            ExportMsg::Cancel if self.queue_active().is_some() => {
-                self.cancel_queue(studio);
-            }
             ExportMsg::Cancel => {
-                studio.host.exporter.cancel();
-                self.phase = ExportPhase::Idle;
-                self.progress = 0.0;
+                if self.queue_active().is_some() {
+                    self.cancel_queue(studio);
+                } else {
+                    studio.host.exporter.cancel();
+                    self.phase = ExportPhase::Idle;
+                    self.progress = 0.0;
+                }
+                // The form stays open and can scrub again before dismissal.
+                self.restore_playhead(studio);
             }
             ExportMsg::Progress {
                 fraction,
@@ -377,6 +418,22 @@ impl ExportPane {
                 self.message = error.clone();
                 studio.notify(&tf("export.exportFailed", &[&error]), true);
             }
+        }
+    }
+
+    fn entry_playhead(&self, studio: &Studio) -> Option<f32> {
+        let (epoch, timeline, head) = self.preview_origin.as_ref()?;
+        let active = studio.session.as_ref()?.project().active();
+        (*epoch == crate::host::project_epoch() && *timeline == active.id).then_some(*head)
+    }
+
+    fn restore_playhead(&self, studio: &mut Studio) {
+        if self.open
+            && studio.source.is_none()
+            && let Some(head) = self.entry_playhead(studio)
+            && studio.playhead != head
+        {
+            studio.seek(head);
         }
     }
 
@@ -543,14 +600,7 @@ impl ExportPane {
     /// The file's size, in bytes: the bitrate is an average the encoder
     /// keeps to, so this is what is written, give or take.
     pub fn size_bytes(&self, studio: &Studio) -> f32 {
-        let video = self.target_kbps(studio) as f32 * 1000.0;
-        let seconds = if self.scope == ExportScope::Chapter {
-            self.chapter_span(studio)
-                .map_or(0.0, |span| (span.end - span.start) as f32)
-        } else {
-            studio.duration()
-        };
-        (video + AUDIO_BPS) * seconds.max(1.0) / 8.0
+        self.summary(studio).size_bytes(self.target_kbps(studio))
     }
 
     /// The codec a sheet opens on follows the canvas (#456): a timeline
@@ -634,30 +684,40 @@ impl ExportPane {
         editorial::chapter_span(studio.timeline(), &marker.id)
     }
 
-    /// Whether the part of the project this export writes has any clip.
-    /// A scene can be empty while another holds the whole edit, so this
-    /// follows the scope rather than only looking at the active timeline.
-    fn has_content(&self, studio: &Studio) -> bool {
-        match self.scope {
-            ExportScope::Timeline => !studio.timeline().clips.is_empty(),
-            ExportScope::Chapter => self.chapter_span(studio).is_some_and(|span| {
-                studio
-                    .timeline()
-                    .clips
-                    .iter()
-                    .any(|clip| clip.start < span.end && clip.start + clip.duration > span.start)
-            }),
-            ExportScope::Scene | ExportScope::AllScenes => {
-                self.export_timeline_ids(studio).iter().any(|id| {
-                    studio
-                        .project()
-                        .timelines
-                        .iter()
-                        .find(|timeline| timeline.id == **id)
-                        .is_some_and(|timeline| !timeline.clips.is_empty())
-                })
+    fn summary(&self, studio: &Studio) -> ExportSummary {
+        let mut summary = ExportSummary::default();
+        if self.scope == ExportScope::Chapter {
+            let Some(span) = self.chapter_span(studio) else {
+                return summary;
+            };
+            summary.chapter = Some(span);
+        }
+        let active = studio.timeline();
+        let timelines = &studio.project().timelines;
+        for id in self.export_timeline_ids(studio) {
+            let timeline = if id == active.id.as_str() {
+                active
+            } else if let Some(other) = timelines.iter().find(|timeline| timeline.id == id) {
+                other.as_ref()
+            } else {
+                continue;
+            };
+            summary.seconds += summary
+                .chapter
+                .map_or_else(|| timeline.duration(), |span| span.end - span.start);
+            for clip in &timeline.clips {
+                if summary.chapter.is_some_and(|span| {
+                    clip.start >= span.end || clip.start + clip.duration <= span.start
+                }) {
+                    continue;
+                }
+                summary.clips += 1;
+                if clip.kind == concat_project::model::ClipKind::Text {
+                    summary.titles += 1;
+                }
             }
         }
+        summary
     }
 
     /// The timelines this export plays, in order. Scenes come first in strip
@@ -720,7 +780,7 @@ impl ExportPane {
         let Some(session) = studio.session.as_ref() else {
             return Err(t("export.nothingTimelineExport"));
         };
-        if !self.has_content(studio) {
+        if self.summary(studio).clips == 0 {
             return Err(t("export.nothingTimelineExport"));
         }
         let Some(name) = file_name(&self.name) else {
@@ -824,19 +884,22 @@ impl ExportPane {
                 if let Some(output) = &output {
                     spec.output = output.render_path().to_string_lossy().into_owned();
                 }
-                let finish = |mut report: ExportReport| {
+                let mut checks = (!cfg!(any(target_os = "ios", target_os = "android")))
+                    .then(quality::Review::default);
+                let rate = crate::studio::fps_of(num, den);
+                let finish = |mut report: ExportReport, checks: Option<quality::Review>| {
                     if let Some(output) = output {
                         report.path = output.publish(cancel)?;
                     }
-                    let review = (!cfg!(any(target_os = "ios", target_os = "android"))).then(|| {
+                    let review = checks.map(|review| {
                         on_ui(move |studio, _, _| {
                             studio.handle(Msg::Export(ExportMsg::Progress {
                                 fraction: 1.0,
-                                stage: "检查成片中的画面和声音…".into(),
+                                stage: quality::review_stage(&i18n::current()).into(),
                                 queue_index,
                             }));
                         });
-                        quality::Review::check(&report.path, cancel)
+                        review.check(&report.path, cancel)
                     });
                     Ok((report, review))
                 };
@@ -853,6 +916,9 @@ impl ExportPane {
                         let painted = titles
                             .clips_unless(&view, width, height, cancel)
                             .ok_or_else(|| "export cancelled".to_owned())?;
+                        if let Some(review) = &mut checks {
+                            review.check_titles(&view, &painted, (width, height), rate, offset);
+                        }
                         clips.extend(painted.into_iter().map(|title| {
                             let mut clip = title.clip;
                             clip.start += offset;
@@ -865,6 +931,9 @@ impl ExportPane {
                     let painted = titles
                         .clips_unless(&project, width, height, cancel)
                         .ok_or_else(|| "export cancelled".to_owned())?;
+                    if let Some(review) = &mut checks {
+                        review.check_titles(&project, &painted, (width, height), rate, 0.0);
+                    }
                     export::request_for(
                         &project,
                         &project_dir,
@@ -946,7 +1015,7 @@ impl ExportPane {
                                 notes: Vec::new(),
                             })
                             .map_err(|halt| halt.to_string())
-                            .and_then(finish);
+                            .and_then(|report| finish(report, checks));
                     }
                 }
                 // A missing helper must not leave a Windows export sharing the
@@ -985,7 +1054,7 @@ impl ExportPane {
                         }));
                     });
                 })?;
-                finish(report)
+                finish(report, checks)
             },
             move |studio, _, _, result| {
                 let result = result.map(|(report, review)| {
@@ -1012,20 +1081,9 @@ impl ExportPane {
         let (width, height) = self.size(studio);
         let (num, den) = self.rate(studio);
         let rate = num as f32 / den as f32;
-        let chapter = (self.scope == ExportScope::Chapter)
-            .then(|| self.chapter_span(studio))
-            .flatten();
-        let clips_in_scope = || {
-            studio.timeline().clips.iter().filter(move |clip| {
-                chapter.is_none_or(|span| {
-                    clip.start < span.end && clip.start + clip.duration > span.start
-                })
-            })
-        };
-        let clips = clips_in_scope().count();
-        let titles = clips_in_scope()
-            .filter(|clip| clip.kind == concat_project::model::ClipKind::Text)
-            .count();
+        let summary = self.summary(studio);
+        let size = bytes(summary.size_bytes(self.target_kbps(studio)));
+        let chapter = summary.chapter;
         let mut scopes = vec![
             SharedString::from(t("export.scopeTimeline")),
             SharedString::from(t("export.scopeScene")),
@@ -1056,37 +1114,25 @@ impl ExportPane {
             }
             .into(),
             format: format!("{width} × {height} · {rate:.2} fps").into(),
-            duration: {
-                let seconds: f64 = self
-                    .export_timeline_ids(studio)
-                    .iter()
-                    .filter_map(|id| {
-                        studio
-                            .project()
-                            .timelines
-                            .iter()
-                            .find(|timeline| timeline.id == **id)
-                    })
-                    .map(|timeline| timeline.duration())
-                    .sum();
-                if let Some(span) = chapter {
-                    crate::format::frames_timecode(
-                        (span.end - span.start) as f32,
-                        studio.frame_rate(),
-                    )
-                    .into()
-                } else {
-                    let whole = seconds.max(0.0) as i32;
-                    format!("{}:{:02}", whole / 60, whole % 60).into()
-                }
-            },
-            contents: if titles > 0 {
-                tf("export.contentsClipsTitles", &[&clips, &titles])
+            duration: if chapter.is_some() {
+                crate::format::frames_timecode(summary.seconds as f32, studio.frame_rate()).into()
             } else {
-                tf("export.contentsClips", &[&clips])
+                let whole = summary.seconds.max(0.0) as i32;
+                format!("{}:{:02}", whole / 60, whole % 60).into()
+            },
+            contents: if summary.titles > 0 {
+                tf(
+                    "export.contentsClipsTitles",
+                    &[&summary.clips, &summary.titles],
+                )
+            } else {
+                tf("export.contentsClips", &[&summary.clips])
             }
             .into(),
             scope: self.scope.index(),
+            preview_enabled: self.open
+                && self.phase != ExportPhase::Running
+                && self.entry_playhead(studio).is_some(),
             preview_start: chapter.map_or(0.0, |span| span.start as f32),
             preview_end: chapter.map_or(studio.duration(), |span| span.end as f32),
             scopes: ModelRc::new(VecModel::from(scopes)),
@@ -1166,7 +1212,7 @@ impl ExportPane {
                 words.join(" ")
             }
             .into(),
-            size_chosen: bytes(self.size_bytes(studio)).into(),
+            size_chosen: size.as_str().into(),
             phase: self.phase,
             progress: self.progress,
             stage: self.stage.as_str().into(),
@@ -1187,8 +1233,8 @@ impl ExportPane {
                     .map(|note| SharedString::from(note_text(note)))
                     .collect::<Vec<_>>(),
             )),
-            done_size: bytes(self.size_bytes(studio)).into(),
-            empty: !self.has_content(studio),
+            done_size: size.into(),
+            empty: summary.clips == 0,
             queue_rows: self.queue_rows(),
             queue_message: self.queue_notice().into(),
             queue_working: self.queue_is_processing(),
@@ -1292,6 +1338,142 @@ mod tests {
 mod sst_tests {
     use super::*;
     use crate::ui::ClipField;
+
+    #[test]
+    fn export_preview_restores_on_cancel_and_close_without_editing_the_selection() {
+        let (_root, mut s, id) = crate::studio::seeded_studio();
+        s.seek(0.125);
+        s.handle(Msg::Export(ExportMsg::Open));
+        assert!(s.export.data(&s).preview_enabled);
+        s.seek(0.25);
+        s.handle(Msg::Export(ExportMsg::Open));
+        s.export.phase = ExportPhase::Running;
+        assert!(!s.export.data(&s).preview_enabled);
+        s.handle(Msg::Export(ExportMsg::Cancel));
+        assert!(s.export.open);
+        assert_eq!(s.playhead, 0.125);
+        assert!(s.export.data(&s).preview_enabled);
+
+        s.seek(0.375);
+        s.handle(Msg::Export(ExportMsg::Close));
+        assert_eq!(s.playhead, 0.125);
+        assert!(!s.export.data(&s).preview_enabled);
+        s.seek(0.25);
+        s.handle(Msg::Export(ExportMsg::Close));
+        assert_eq!(s.playhead, 0.25);
+        s.handle(Msg::Export(ExportMsg::OpenChapter("chapter".into())));
+        s.seek(0.0);
+        s.handle(Msg::Export(ExportMsg::Close));
+        assert_eq!(s.playhead, 0.25);
+        assert_eq!(s.selection, vec![id]);
+        assert!(!s.session.as_ref().unwrap().can_undo());
+    }
+
+    #[test]
+    fn export_preview_does_not_seek_another_project_or_timeline() {
+        let (_root, mut s, _) = crate::studio::seeded_studio();
+        s.seek(0.125);
+        s.handle(Msg::Export(ExportMsg::Open));
+        // Simulate an earlier project without changing the epoch for parallel tests.
+        s.export.preview_origin.as_mut().unwrap().0 = u64::MAX;
+        s.seek(0.25);
+        assert!(!s.export.data(&s).preview_enabled);
+        s.handle(Msg::Export(ExportMsg::Cancel));
+        s.handle(Msg::Export(ExportMsg::Close));
+        assert_eq!(s.playhead, 0.25);
+
+        s.handle(Msg::Export(ExportMsg::Open));
+        s.apply(concat_project::Command::AddTimeline).unwrap();
+        s.seek(0.0);
+        assert!(!s.export.data(&s).preview_enabled);
+        s.handle(Msg::Export(ExportMsg::Close));
+        assert_eq!(s.playhead, 0.0);
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[test]
+    fn export_preview_review_jump_keeps_the_finished_file_open() {
+        let (root, mut s, id) = crate::studio::seeded_studio();
+        // The fixture has no audio, so the quality check reports a jump target.
+        let file = root.path().join("silent.mp4");
+        std::fs::copy(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../concat-media/fixtures/vfr-still-screen.mp4"
+            ),
+            &file,
+        )
+        .unwrap();
+        let path = file.to_str().unwrap().to_owned();
+        let review = quality::Review::default().check(&path, &std::sync::atomic::AtomicBool::new(false));
+        assert!(!review.rows().is_empty());
+        s.seek(0.125);
+        s.handle(Msg::Export(ExportMsg::Open));
+        s.seek(0.25);
+        s.export.review_path = path.clone();
+        s.export.reviews.insert(path, review);
+        s.handle(Msg::Export(ExportMsg::Queue(
+            ExportQueueAction::ReviewJump,
+            0,
+        )));
+        assert!(!s.export.open);
+        assert!(s.export.preview_origin.is_none());
+        s.handle(Msg::Export(ExportMsg::Close));
+        assert!(s.source.is_some());
+        assert_eq!(s.playhead, 0.25);
+        assert_eq!(s.selection, vec![id]);
+    }
+
+    #[test]
+    fn scene_summary_and_estimate_include_other_timelines_when_active_is_empty() {
+        use concat_project::Command;
+
+        let (_root, mut s, _) = crate::studio::seeded_studio();
+        let first_duration = s.timeline().duration();
+        let scene_id = s.apply(Command::AddScene).unwrap();
+        let timeline_id = s.apply(Command::AddTimeline).unwrap();
+        s.apply(Command::MoveTimelineToScene {
+            timeline_id,
+            scene_id,
+        });
+        s.apply(Command::AddTextClip {
+            track_id: None,
+            above: true,
+            start: 0.0,
+            duration: Some(4.0),
+            style: None,
+            offset_y: None,
+        })
+        .unwrap();
+        s.apply(Command::AddTimeline).unwrap();
+        let mut pane = ExportPane {
+            custom: true,
+            bitrate: 8000,
+            ..Default::default()
+        };
+        assert!(pane.data(&s).empty);
+        pane.scope = ExportScope::Scene;
+        let scene = pane.data(&s);
+        assert!(!scene.empty);
+        assert_eq!(scene.preview_end, 0.0);
+        assert_eq!(scene.duration.as_str(), "0:04");
+        assert_eq!(
+            scene.contents.as_str(),
+            tf("export.contentsClipsTitles", &[&1, &1])
+        );
+        let per_second = (8_000_000.0 + AUDIO_BPS) / 8.0;
+        assert_eq!(pane.size_bytes(&s), 4.0 * per_second);
+        assert_eq!(scene.size_chosen.as_str(), bytes(4.0 * per_second));
+        pane.scope = ExportScope::AllScenes;
+        let all = pane.data(&s);
+        assert_eq!(
+            all.contents.as_str(),
+            tf("export.contentsClipsTitles", &[&2, &1])
+        );
+        let expected = (first_duration + 4.0) as f32 * per_second;
+        assert_eq!(pane.size_bytes(&s), expected);
+        assert_eq!(all.size_chosen.as_str(), bytes(expected));
+    }
 
     #[test]
     fn export_plan_matches_preview_including_last_inspector_change() {

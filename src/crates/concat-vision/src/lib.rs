@@ -50,6 +50,8 @@ pub mod brush;
 pub mod compact;
 pub mod enhance;
 pub mod follow;
+#[cfg(feature = "infer")]
+pub mod faces;
 pub mod mask;
 pub mod models;
 pub mod onnx;

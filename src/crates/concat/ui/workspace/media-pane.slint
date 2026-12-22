@@ -11,6 +11,8 @@ import { CatalogueEntryData, Library } from "../inspector/clip-inspector.slint";
 import { SearchField } from "../inspector/controls.slint";
 import { TextPresetData } from "../inspector/style-picker.slint";
 export { TextPresetData }
+import { Button } from "../primitives/modal.slint";
+import { SegmentedControl } from "../primitives/segmented-control.slint";
 import { Select } from "../primitives/select.slint";
 import { Wave } from "../primitives/wave.slint";
 import { ContextMenu, MenuItemData } from "../primitives/context-menu.slint";
@@ -27,6 +29,8 @@ export { SourcePreview }
 // title; Transitions, Effects and Filters each browse a catalogue;
 // Adjustments lays a layer that grades everything beneath it and keeps the
 // user's LUTs; Templates saves the project as one.
+
+export struct MaterialAnalysisRow { label: string, range: string, kind: int, asset-id: string, seconds: float, thumbnail: image, aspect: float }
 
 export enum MediaKind { video, audio, image }
 
@@ -124,7 +128,7 @@ component LibraryTab inherits Rectangle {
         Text {
             text: root.label;
             color: root.tint;
-            font-size: Theme.fs-sm;
+            font-size: Theme.fs;
             horizontal-alignment: center;
             vertical-alignment: center;
             overflow: elide;
@@ -146,38 +150,6 @@ component LibraryTab inherits Rectangle {
                 root.clicked();
             }
         }
-    }
-}
-
-// A page-strip navigation button, outside the scroll viewport.
-component StripEnd inherits Rectangle {
-    in property <Glyph> glyph;
-
-    callback clicked();
-
-    height: 20px;
-
-    Rectangle {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        width: 16px;
-        height: 16px;
-        border-radius: Theme.r-xs;
-        background: touch.has-hover ? Theme.field-hover : Theme.field;
-
-        Icon {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            glyph: root.glyph;
-            size: 10px;
-            weight: 2.4;
-            tint: touch.has-hover ? Theme.fg : Theme.fg-muted;
-        }
-    }
-
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
     }
 }
 
@@ -301,6 +273,7 @@ component ImportButton inherits Rectangle {
     in property <bool> busy;
     // Reused by the templates page as "save as template", so the words and
     // the mark are parameters with the import ones as defaults.
+    in property <bool> compact;
     in property <string> label: I18n.t("mediaPane.import");
     in property <string> busy-label: I18n.t("mediaPane.importing");
     in property <Glyph> glyph: Glyph.import;
@@ -348,9 +321,9 @@ component ImportButton inherits Rectangle {
         // Shoulders on the words, so a button sized to its own label — the
         // media page's, which is one word — still reads as a zone to drop on
         // rather than as the text with a box drawn round it.
-        padding-left: 18px;
-        padding-right: 18px;
-        spacing: 8px;
+        padding-left: root.compact ? 6px : 18px;
+        padding-right: root.compact ? 6px : 18px;
+        spacing: root.compact ? 4px : 8px;
 
         VerticalLayout {
             alignment: center;
@@ -363,10 +336,16 @@ component ImportButton inherits Rectangle {
 
         Text {
             text: root.busy ? root.busy-label : root.label;
+            overflow: elide;
             color: touch.has-hover ? Theme.fg : Theme.fg-muted;
             font-size: Theme.fs;
             vertical-alignment: center;
         }
+    }
+
+    if root.compact: Tip {
+        text: root.busy ? root.busy-label : root.label;
+        active: touch.has-hover;
     }
 
     // The bites. Two runs across, two down; each run is divided into equal
@@ -579,10 +558,10 @@ export component MediaCard inherits Rectangle {
                 Rectangle {
                     x: parent.width - self.width - 4px;
                     y: parent.height - self.height - 4px;
-                    width: stamp.width + 7px;
-                    height: stamp.height + 2px;
-                    border-radius: Theme.r-xs;
-                    background: Theme.scrim;
+                    width: stamp.preferred-width + 12px;
+                    height: 18px;
+                    border-radius: 8px;
+                    background: #08090bd9;
 
                     stamp := Text {
                         x: (parent.width - self.width) / 2;
@@ -650,6 +629,12 @@ export component MediaCard inherits Rectangle {
                 }
             }
 
+            if root.item.selected: Rectangle {
+                x: 0px; y: 0px; width: root.width; height: thumb.height;
+                border-radius: Theme.r;
+                border-width: 2px;
+                border-color: Theme.accent;
+            }
             Text {
                 y: thumb.height + 4px;
                 width: root.width;
@@ -658,7 +643,7 @@ export component MediaCard inherits Rectangle {
                     ? I18n.t("mediaPane.missingMark") + " " + root.item.name
                     : root.item.name);
                 color: root.item.missing ? Theme.danger
-                    : root.item.selected ? Theme.fg : Theme.fg-muted;
+                    : root.item.selected ? Theme.accent : Theme.fg-muted;
                 font-size: Theme.fs-sm;
                 vertical-alignment: center;
                 overflow: elide;
@@ -735,7 +720,7 @@ component MediaGrid inherits Rectangle {
         from-row: int, to-row: int, additive: bool);
 
     property <length> gap: 8px;
-    property <length> min-card: 88px;
+    property <length> min-card: root.width >= 370px ? 116px : 84px;
 
     property <int> cols: Math.max(1,
         Math.floor((root.width + root.gap) / (root.min-card + root.gap)));
@@ -1287,29 +1272,39 @@ component AdjustmentShelf inherits Rectangle {
     }
 }
 
+component ShelfNoMatches inherits Text {
+    in property <string> noun;
+    text: I18n.t1("clipInspector.noMatchesThat", root.noun);
+    color: Theme.fg-muted;
+    font-size: Theme.fs-sm;
+    wrap: word-wrap;
+}
+
 // The search over a shelf. The field owns its own text once typed in - a
 // TextInput assigns to `text`, and an assignment replaces the binding
 // declared on it - so the box is put back by hand when Rust clears the
 // query, which picking a shelf does.
 //
-// A shelf that reads packages off disk puts its reload in front of the
-// field: a square the field's own height, so the row is one control tall
-// and the button takes no line of its own.
-export component ShelfSearch inherits HorizontalLayout {
+// Keep the whole field available for typing on narrow desktop shelves
+// by moving the package reload button above it.
+export component ShelfSearch inherits Rectangle {
     in property <int> shelf;
     in property <string> placeholder;
     /// Show the reload square, for the shelves custom packages land on.
     in property <bool> reloads;
+    in property <bool> stack-reload;
     callback reload();
 
     // A little over a standard control: the field leads the page, and the
     // square beside it would be cramped at 28px.
     property <length> field-height: Theme.h + 6px;
 
-    padding-bottom: 8px;
-    spacing: 6px;
+    property <length> reload-space: root.reloads ? root.field-height + 6px : 0px;
+    height: root.field-height + 8px + (root.stack-reload ? root.reload-space : 0px);
 
     if root.reloads: Rectangle {
+        x: 0px;
+        y: 0px;
         width: root.field-height;
         height: root.field-height;
         border-radius: Theme.r-sm;
@@ -1337,6 +1332,9 @@ export component ShelfSearch inherits HorizontalLayout {
     }
 
     SearchField {
+        x: root.stack-reload ? 0px : root.reload-space;
+        y: root.stack-reload ? root.reload-space : 0px;
+        width: Math.max(0px, root.width - self.x);
         height: root.field-height;
         text: Library.view(root.shelf).query;
         placeholder: root.placeholder;
@@ -2017,18 +2015,31 @@ export component MediaPane inherits Rectangle {
     callback pane-removed();
 
     property <int> tab;
+    changed tab => {
+        // Transitions, effects and filters keep their search inside the shared scroller.
+        if (root.tab >= 3 && root.tab <= 5) { pages.to-top(); }
+    }
     /// Drops of sound files only go into the existing audio library when it is shown.
     property <bool> showing-audio: root.tab == 8;
-    changed showing-audio => { Sounds.shown(self.showing-audio); }
+    changed showing-audio => {
+        Sounds.shown(self.showing-audio);
+        root.audio-query = "";
+        pages.to-top();
+    }
     /// The Audio page's shelf: 0 = Mine, 1 = BobbyCat, 10 = Voices, 11 = Styles.
     property <int> audio-category;
+    property <string> audio-query;
+    changed audio-category => {
+        root.audio-query = "";
+        pages.to-top();
+    }
     property <bool> sounds-open: true;
     property <bool> voices-open: true;
-    /// How far left the page strip can be pushed: nothing, while its chips
-    /// fit. See `strip`.
-    property <length> strip-floor: Math.min(0px, strip.width - strip.content-width);
-    property <bool> categories-open: true;
-    property <bool> generated-open: true;
+    property <[MediaFilter]> kinds: [MediaFilter.all, MediaFilter.video, MediaFilter.audio, MediaFilter.images, MediaFilter.generated];
+    property <[MediaFilter]> extra: [MediaFilter.projects, MediaFilter.personal, MediaFilter.downloads, MediaFilter.favorites, MediaFilter.recent, MediaFilter.speech, MediaFilter.processed];
+    property <[Glyph]> page-icons: [Glyph.film, Glyph.music, Glyph.text-mark, Glyph.sticker, Glyph.transition, Glyph.sparkle, Glyph.filter, Glyph.sun, Glyph.slot];
+    property <[string]> page-names: [I18n.t("common.media"), I18n.t("common.audio"), I18n.t("mediaPane.textAndCaptions"), I18n.t("mediaPane.stickers"), I18n.t("mediaPane.transitions"), I18n.t("common.effects"), I18n.t("mediaPane.filters"), I18n.t("mediaPane.adjustments"), I18n.t("mediaPane.templates")];
+    property <[int]> pages-order: [0, 8, 1, 2, 3, 4, 5, 7, 6];
     property <bool> text-open: true;
     property <bool> captions-open: true;
     /// 0 = Styles, 1 = Languages, 2 = Captions
@@ -2045,6 +2056,7 @@ export component MediaPane inherits Rectangle {
     /// The Effects page shows the sound's shelves rather than the
     /// picture's: whichever heading's row was picked last.
     property <bool> audio-shelf;
+    changed audio-shelf => { pages.to-top(); }
     property <bool> audio-open: true;
     /// The shelf the Effects page is reading from, in `Library`'s numbers.
     property <int> effects-shelf: root.audio-shelf ? 2 : 1;
@@ -2100,127 +2112,25 @@ export component MediaPane inherits Rectangle {
                 padding-right: self.compact ? 4px : 8px;
                 spacing: self.compact ? 4px : 8px;
 
-                // The chips sit straight on the header, in its own colour:
-                // no sunken track and no border, so the strip reads as the
-                // pane's top bar and not as a box set into it. The current
-                // page's chip is the only lift.
-                track := Rectangle {
-                    border-radius: Theme.r;
-                    clip: true;
-
-                    // Reserve one gutter when chips overflow the full track.
-                    // Its width stays the same as each arrow comes and goes.
-                    property <length> navigation-width: chips.preferred-width > self.width ? 18px : 0px;
-
-                    strip := Flickable {
-                        x: 0;
-                        y: 0;
-                        width: Math.max(0px, parent.width - track.navigation-width);
-                        height: parent.height;
-                        // A chip is clicked, not flicked: a Flickable that
-                        // took the drag would take it off the chips, and
-                        // the buttons do the moving.
-                        interactive: false;
-                        content-width: Math.max(self.width, chips.preferred-width);
-                        content-height: self.height;
-
-                        animate content-x { duration: 180ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
-
-                        // A seat widened while the strip was scrolled would
-                        // keep the chips pushed left of a track that now
-                        // has room for them.
-                        changed width => {
-                            self.content-x = Math.max(root.strip-floor, Math.min(0px, self.content-x));
-                        }
-
-                        chips := HorizontalLayout {
-                            x: 0;
-                            y: 0;
-                            width: strip.content-width;
-                            height: strip.height;
-                            padding: 2px;
-                            spacing: 2px;
-
-                        LibraryTab {
-                            glyph: Glyph.film;
-                            label: I18n.t("common.media");
-                            current: root.tab == 0;
-                            clicked => { root.tab = 0; }
-                        }
-                        // Beside Media: the page
-                        // number is the last one handed out, not the place.
-                        LibraryTab {
-                            glyph: Glyph.music;
-                            label: I18n.t("common.audio");
-                            current: root.tab == 8;
-                            clicked => { root.tab = 8; }
-                        }
-                        LibraryTab {
-                            glyph: Glyph.text-mark;
-                            label: I18n.t("mediaPane.textAndCaptions");
-                            current: root.tab == 1;
-                            clicked => { root.tab = 1; }
-                        }
-                        LibraryTab {
-                            glyph: Glyph.sticker;
-                            label: I18n.t("mediaPane.stickers");
-                            current: root.tab == 2;
-                            clicked => { root.tab = 2; }
-                        }
-                        LibraryTab {
-                            glyph: Glyph.transition;
-                            label: I18n.t("mediaPane.transitions");
-                            current: root.tab == 3;
-                            clicked => { root.tab = 3; }
-                        }
-                        LibraryTab {
-                            glyph: Glyph.sparkle;
-                            label: I18n.t("common.effects");
-                            current: root.tab == 4;
-                            clicked => { root.tab = 4; }
-                        }
-                        LibraryTab {
-                            glyph: Glyph.filter;
-                            label: I18n.t("mediaPane.filters");
-                            current: root.tab == 5;
-                            clicked => { root.tab = 5; }
-                        }
-                        // Beside Filters: the page
-                        // number is the last one handed out, not the place.
-                        LibraryTab {
-                            glyph: Glyph.sun;
-                            label: I18n.t("mediaPane.adjustments");
-                            current: root.tab == 7;
-                            clicked => { root.tab = 7; }
-                        }
-                        LibraryTab {
-                            glyph: Glyph.slot;
-                            label: I18n.t("mediaPane.templates");
-                            current: root.tab == 6;
-                            clicked => { root.tab = 6; }
-                        }
-                        }
-                    }
-
-                    if track.navigation-width > 0px: VerticalLayout {
-                        x: strip.width;
-                        y: 0;
-                        width: track.navigation-width;
-                        height: parent.height;
-                        alignment: center;
-
-                        if strip.content-x < 0px: StripEnd {
-                            glyph: Glyph.chevron-left;
-                            clicked => {
-                                strip.content-x = Math.min(0px, strip.content-x + strip.width * 0.6);
-                            }
-                        }
-                        if strip.content-x > root.strip-floor: StripEnd {
-                            glyph: Glyph.chevron-right;
-                            clicked => {
-                                strip.content-x = Math.max(root.strip-floor, strip.content-x - strip.width * 0.6);
-                            }
-                        }
+                // Never cut a label in half. The picker includes every shelf.
+                for i in (root.width >= 525px ? 5 : root.width >= 360px ? 3 : root.width >= 238px ? 2 : 1): LibraryTab {
+                    property <int> page: root.pages-order[i];
+                    glyph: root.page-icons[i];
+                    label: root.page-names[i];
+                    current: root.tab == self.page;
+                    drag-title: self.page == 1;
+                    clicked => { root.tab = self.page; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Select {
+                        width: 48px;
+                        controlled: true;
+                        options: root.page-names;
+                        icons: root.page-icons;
+                        mark: Glyph.more;
+                        current: root.tab == 8 ? 1 : root.tab == 0 ? 0 : root.tab < 6 ? root.tab + 1 : root.tab == 6 ? 8 : 7;
+                        changed(i) => { root.tab = root.pages-order[i]; }
                     }
                 }
                 VerticalLayout {
@@ -2271,7 +2181,7 @@ export component MediaPane inherits Rectangle {
             // one carrying the longest labels — "Transitions", a category
             // name — so it was also the one most likely to be wrong for a
             // given page at a given window width.
-            if !body.stacked-text: HairlineSplitter {
+            if root.tab != 0 && !body.stacked-text: HairlineSplitter {
                 x: root.sidebar;
                 y: 0;
                 height: parent.height;
@@ -2289,7 +2199,7 @@ export component MediaPane inherits Rectangle {
             // Scrolled, like the grid beside it: Effects alone lists more
             // shelves than a short pane is tall, and a clipped column hid
             // Audio Effects below the fold with no way down to it.
-            if !body.stacked-text: PaneScroll {
+            if root.tab != 0 && !body.stacked-text: PaneScroll {
                 // Pinned: an element with an explicit width but no x is
                 // CENTRED in its parent by Slint's default geometry, and this
                 // column spent two rounds of debugging drifting into the card
@@ -2313,110 +2223,6 @@ export component MediaPane inherits Rectangle {
                 VerticalLayout {
                     alignment: start;
                     padding: 4px;
-
-                    if root.tab == 0: VerticalLayout {
-                        spacing: 1px;
-                        CategoryHeading {
-                            height: 26px;
-                            title: I18n.t("common.media");
-                            open: root.categories-open;
-                            toggled => { root.categories-open = !root.categories-open; }
-                        }
-                        if root.categories-open: CategoryRow {
-                            height: 24px;
-                            label: I18n.t("mediaPane.allMedia");
-                            count: root.count-all;
-                            current: root.filter == MediaFilter.all;
-                            clicked => { root.narrow(MediaFilter.all); }
-                        }
-                        if root.categories-open: CategoryRow {
-                            height: 24px;
-                            label: I18n.lang == "zh-Hans" ? "按项目查找" : "By project";
-                            current: root.filter == MediaFilter.projects;
-                            clicked => { root.narrow(MediaFilter.projects); }
-                        }
-                        if root.categories-open: CategoryRow {
-                            height: 24px;
-                            label: I18n.lang == "zh-Hans" ? "个人素材" : "Personal";
-                            current: root.filter == MediaFilter.personal;
-                            clicked => { root.narrow(MediaFilter.personal); }
-                        }
-                        if root.categories-open: CategoryRow {
-                            height: 24px;
-                            label: I18n.lang == "zh-Hans" ? "社区下载" : "Downloads";
-                            current: root.filter == MediaFilter.downloads;
-                            clicked => { root.narrow(MediaFilter.downloads); }
-                        }
-                        if root.categories-open: CategoryRow {
-                            height: 24px;
-                            label: I18n.t("common.video");
-                            count: root.count-video;
-                            current: root.filter == MediaFilter.video;
-                            clicked => { root.narrow(MediaFilter.video); }
-                        }
-                        if root.categories-open: CategoryRow {
-                            height: 24px;
-                            label: I18n.t("common.audio");
-                            count: root.count-audio;
-                            current: root.filter == MediaFilter.audio;
-                            clicked => { root.narrow(MediaFilter.audio); }
-                        }
-                        if root.categories-open: CategoryRow {
-                            height: 24px;
-                            label: I18n.t("mediaPane.images");
-                            count: root.count-images;
-                            current: root.filter == MediaFilter.images;
-                            clicked => { root.narrow(MediaFilter.images); }
-                        }
-
-                        if root.categories-open: CategoryRow {
-                            height: 24px;
-                            label: I18n.t("mediaPane.favorites");
-                            current: root.filter == MediaFilter.favorites;
-                            clicked => { root.narrow(MediaFilter.favorites); }
-                        }
-                        if root.categories-open: CategoryRow {
-                            height: 24px;
-                            label: I18n.t("mediaPane.recentUse");
-                            current: root.filter == MediaFilter.recent;
-                            clicked => { root.narrow(MediaFilter.recent); }
-                        }
-
-                        // What the editor made rather than the user
-                        // imported, one shelf per origin. A voice read
-                        // aloud is here and not under Audio, so the sound
-                        // the user brought stays tellable from the sound
-                        // the app wrote.
-                        CategoryHeading {
-                            height: 26px;
-                            title: I18n.t("mediaPane.generated");
-                            open: root.generated-open;
-                            toggled => { root.generated-open = !root.generated-open; }
-                        }
-                        if root.generated-open: CategoryRow {
-                            height: 24px;
-                            label: I18n.lang == "zh-Hans" ? "全部生成" : "All generated";
-                            current: root.filter == MediaFilter.generated;
-                            clicked => { root.narrow(MediaFilter.generated); }
-                        }
-                        if root.generated-open: CategoryRow {
-                            height: 24px;
-                            label: I18n.t("common.speech");
-                            count: root.count-speech;
-                            current: root.filter == MediaFilter.speech;
-                            clicked => { root.narrow(MediaFilter.speech); }
-                        }
-                        // A clip's sound written out as it played, from
-                        // the clip's own menu: a file of its own, apart
-                        // from the import it was cut from.
-                        if root.generated-open: CategoryRow {
-                            height: 24px;
-                            label: I18n.t("mediaPane.processed");
-                            count: root.count-processed;
-                            current: root.filter == MediaFilter.processed;
-                            clicked => { root.narrow(MediaFilter.processed); }
-                        }
-                    }
 
                     // Audio: the user's own sounds.
                     if root.tab == 8: VerticalLayout {
@@ -2692,57 +2498,67 @@ export component MediaPane inherits Rectangle {
                 }
             }
 
+            // Keep the search outside the scroller. Bundled sounds have their own field.
+            property <bool> search-audio: root.showing-audio && root.audio-category != 1;
+            property <string> audio-noun: I18n.t(root.audio-category == 0 ? "voice.sound"
+                : root.audio-category == 11 ? "speech.style"
+                : I18n.lang == "zh-Hans" ? "voices.voices" : "speech.voice");
+            if body.search-audio: SearchField {
+                x: pages.x + 8px;
+                y: 8px;
+                width: Math.max(0px, pages.width - 16px);
+                clip: true;
+                text <=> root.audio-query;
+                placeholder: I18n.lang == "en" && self.width < 128px ? "Search"
+                    : I18n.t1("common.searchKind", body.audio-noun);
+                edited(value) => { pages.to-top(); }
+            }
+            if root.tab == 8 && root.audio-category == 1: SoundTab {
+                x: pages.x;
+                y: pages.y;
+                width: pages.width;
+                height: pages.height;
+            }
             pages := PaneScroll {
-                x: body.stacked-text ? 0px : root.sidebar + 1px;
-                y: body.category-height;
+                visible: root.tab != 8 || root.audio-category != 1;
+                x: root.tab == 0 || body.stacked-text ? 0px : root.sidebar + 1px;
+                y: body.search-audio ? Theme.h + 12px : body.category-height;
                 width: Math.max(0px, parent.width - self.x);
                 height: Math.max(0px, parent.height - self.y);
 
                 if root.tab == 0: HorizontalLayout {
                     padding: 8px;
                     spacing: 8px;
-                    // Import holds the left edge at the width its own word
-                    // needs; sort and filter are pushed against the right by
-                    // the gap between, which is the only part of the row with
-                    // any give in it.
                     ImportButton {
-                        // The row holds one other control, and two controls
-                        // side by side at two different heights read as two
-                        // rows that failed to line up.
+                        compact: root.width < 275px;
                         height: Theme.h;
                         horizontal-stretch: 0;
                         busy: root.importing;
                         clicked => { root.import-media(); }
                     }
-                    Rectangle { horizontal-stretch: 1; }
-                    // Sort, and sort only: narrowing the bin by kind is the
-                    // sidebar's, where each kind carries its count and the
-                    // current one stays lit. A second control saying the same
-                    // thing from the other side of the panel can only ever
-                    // agree with it or contradict it.
-                    //
-                    // Marked rather than worded: at the end of a row this
-                    // narrow, "Sort: Added" costs more room than it earns, and
-                    // the list behind it still spells all three out.
+                    Button {
+                        block: true;
+                        label: I18n.lang == "zh-Hans" ? "分析" : "Analyze";
+                        border-color: Panes.analysis-open ? Theme.accent : Theme.line;
+                        clicked => { Panes.analysis-open = !Panes.analysis-open; }
+                    }
                     if root.filter != MediaFilter.recent: Select {
-                        horizontal-stretch: 0;
-                        width: self.natural-width;
-                        options: [I18n.t("mediaPane.sortAdded"), I18n.t("mediaPane.sortName"),
-                            I18n.t("mediaPane.sortType")];
+                        width: 46px;
+                        options: [I18n.t("mediaPane.sortAdded"), I18n.t("mediaPane.sortName"), I18n.t("mediaPane.sortType")];
                         icons: [Glyph.clock, Glyph.text-mark, Glyph.tag];
                         current: root.sort;
                         changed(index) => { root.sort-changed(index); }
                     }
                 }
-
                 if root.tab == 0: HorizontalLayout {
                     padding-left: 8px;
                     padding-right: 8px;
-                    padding-bottom: 8px;
-
+                    padding-bottom: 6px;
+                    spacing: 4px;
                     SearchField {
                         height: Theme.h;
-                        placeholder: root.filter == MediaFilter.projects
+                        placeholder: root.width < 315px ? (I18n.lang == "zh-Hans" ? "搜索素材" : "Search")
+                            : root.filter == MediaFilter.projects
                             ? (I18n.lang == "zh-Hans" ? "项目名、素材名或标签" : "Project, media or tag")
                             : I18n.t("mediaPane.searchProject");
                         text: root.query;
@@ -2750,8 +2566,31 @@ export component MediaPane inherits Rectangle {
                         property <string> saved-query: root.query;
                         changed saved-query => { if (self.text != self.saved-query) { self.text = self.saved-query; } }
                     }
+                    Select {
+                        width: self.current >= 0 ? min(120px,root.width * 0.45) : 72px;
+                        controlled: true;
+                        placeholder: I18n.lang == "zh-Hans" ? "更多" : "More";
+                        options: [I18n.lang == "zh-Hans" ? "按项目查找" : "By project", I18n.lang == "zh-Hans" ? "个人素材" : "Personal",
+                            I18n.lang == "zh-Hans" ? "社区下载" : "Downloads", I18n.t("mediaPane.favorites"), I18n.t("mediaPane.recentUse"), I18n.t("common.speech"), I18n.t("mediaPane.processed")];
+                        current: root.filter == MediaFilter.projects ? 0 : root.filter == MediaFilter.personal ? 1 : root.filter == MediaFilter.downloads ? 2
+                            : root.filter == MediaFilter.favorites ? 3 : root.filter == MediaFilter.recent ? 4 : root.filter == MediaFilter.speech ? 5 : root.filter == MediaFilter.processed ? 6 : -1;
+                        changed(i) => { root.narrow(root.extra[i]); }
+                    }
                 }
-
+                if root.tab == 0: HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    padding-bottom: 8px;
+                    SegmentedControl {
+                        controlled: true;
+                        options: I18n.lang == "zh-Hans" ? ["全部", "视频", "音频", "图片", "生成"] : ["All", "Video", "Audio", "Image", "Generated"];
+                        icons: root.width < (I18n.lang == "zh-Hans" ? 196px : 385px)
+                            ? [Glyph.rows, Glyph.film, Glyph.music, Glyph.image, Glyph.sparkle] : [];
+                        current: root.filter == MediaFilter.all ? 0 : root.filter == MediaFilter.video ? 1 : root.filter == MediaFilter.audio ? 2
+                            : root.filter == MediaFilter.images ? 3 : root.filter == MediaFilter.generated ? 4 : -1;
+                        changed(i) => { root.narrow(root.kinds[i]); }
+                    }
+                }
                 // Only worth a row when a multiple selection exists — one
                 // selected card is deleted from the card itself.
                 if root.tab == 0 && root.selected-count > 1: HorizontalLayout {
@@ -2837,7 +2676,7 @@ export component MediaPane inherits Rectangle {
                         // Counted rather than measured, because reading a
                         // sibling's laid-out height from inside the layout
                         // that assigns it is a binding loop waiting to happen.
-                        page-floor: Math.max(0px, pages.height - 52px
+                        page-floor: Math.max(0px, pages.height - 114px
                             - (root.selected-count > 1 ? 36px : 0px) - 8px);
 
                         menu-items: root.menu-items;
@@ -2866,45 +2705,22 @@ export component MediaPane inherits Rectangle {
 
                     ImportButton {
                         label: I18n.t("sounds.importSounds");
+                        compact: pages.width - 16px < 160px;
                         busy: Sounds.importing;
                         clicked => { Sounds.import(); }
                     }
-                    if Sounds.mine.length > 0: Text {
+                    if Sounds.mine.length > 0 && root.audio-query == "": Text {
                         text: I18n.t("sounds.mineHint");
                         color: Theme.fg-muted;
                         font-size: Theme.fs-sm;
                         wrap: word-wrap;
                     }
-                    SoundList {
+                    mine := SoundList {
                         items: Sounds.mine;
+                        query: root.audio-query.to-lowercase();
                     }
-                }
-
-                // The bundled OpenFilm sounds live here, inside the sound
-                // library, grouped by category - not in a third top-level
-                // page of their own.
-                if root.tab == 8 && root.audio-category == 1: VerticalLayout {
-                    padding: 8px;
-                    spacing: 8px;
-                    Text {
-                        text: I18n.t("openFilm.soundGroupInterface");
-                        color: Theme.accent;
-                        font-size: Theme.fs-sm;
-                        font-weight: Theme.weight-title;
-                    }
-                    SoundList {
-                        items: Sounds.concat;
-                    }
-                    Rectangle {
-                        height: 260px;
-                        border-radius: Theme.r;
-                        border-width: 1px;
-                        border-color: Theme.line;
-                        clip: true;
-                        SoundTab {
-                            width: parent.width;
-                            height: parent.height;
-                        }
+                    if Sounds.mine.length > 0 && root.audio-query != "" && mine.preferred-height == 0px: ShelfNoMatches {
+                        noun: body.audio-noun;
                     }
                 }
 
@@ -2915,14 +2731,22 @@ export component MediaPane inherits Rectangle {
                     padding: 8px;
                     spacing: 8px;
 
-                    if root.audio-category == 10: Text {
+                    if root.audio-category == 10 && root.audio-query == "": Text {
                         text: I18n.t("voices.hint");
                         color: Theme.fg-muted;
                         font-size: Theme.fs-sm;
                         wrap: word-wrap;
                     }
-                    VoiceList {
+                    if root.audio-category == 11 && !Sounds.voices-ready: Text {
+                        text: I18n.t("speech.downloadVoiceModelFirst");
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-sm;
+                        wrap: word-wrap;
+                    }
+                    voices := VoiceList {
+                        compact: pages.width - 16px < 144px;
                         styles: root.audio-category == 11;
+                        query: root.audio-query.to-lowercase();
 
                         // A recording of the user's own kept as a voice,
                         // brought in as Mine brings in a sound.
@@ -2931,9 +2755,13 @@ export component MediaPane inherits Rectangle {
                             padding-bottom: 6px;
                             ImportButton {
                                 label: I18n.t("voices.importVoice");
+                                compact: pages.width - 16px < 160px;
                                 clicked => { Sounds.voice-import(); }
                             }
                         }
+                    }
+                    if voices.no-matches: ShelfNoMatches {
+                        noun: body.audio-noun;
                     }
                 }
 
@@ -3018,6 +2846,9 @@ export component MediaPane inherits Rectangle {
                         shelf: 3;
                         placeholder: I18n.t1("common.searchKind", I18n.t("mediaPane.transition"));
                     }
+                    if Library.view(3).query != "" && root.catalogue-transitions.length == 0: ShelfNoMatches {
+                        noun: I18n.t("mediaPane.transition");
+                    }
                     ShelfGrid {
                         entries: root.catalogue-transitions;
                         glyph: Glyph.transition;
@@ -3044,7 +2875,12 @@ export component MediaPane inherits Rectangle {
                             ? I18n.t1("common.searchKind", I18n.t("common.audioEffect"))
                             : I18n.t1("common.searchKind", I18n.t("common.effect"));
                         reloads: true;
+                        stack-reload: pages.width - 16px < 152px;
                         reload => { root.reload-packages(); }
+                    }
+                    if Library.view(root.effects-shelf).query != ""
+                        && (root.audio-shelf ? root.catalogue-audio.length : root.catalogue-effects.length) == 0: ShelfNoMatches {
+                        noun: I18n.t(root.audio-shelf ? "common.audioEffect" : "common.effect");
                     }
                     ShelfGrid {
                         entries: root.audio-shelf ? root.catalogue-audio : root.catalogue-effects;
@@ -3093,7 +2929,11 @@ export component MediaPane inherits Rectangle {
                         shelf: 0;
                         placeholder: I18n.t1("common.searchKind", I18n.t("mediaPane.filter"));
                         reloads: true;
+                        stack-reload: pages.width - 16px < 152px;
                         reload => { root.reload-packages(); }
+                    }
+                    if Library.view(0).query != "" && root.catalogue-filters.length == 0: ShelfNoMatches {
+                        noun: I18n.t("mediaPane.filter");
                     }
                     ShelfGrid {
                         entries: root.catalogue-filters;

@@ -50,7 +50,7 @@ fn first_violation(
     (dx, dy): (i32, i32),
     guides: Guides,
     (titles, captions, controls): (bool, bool, bool),
-) -> Option<(f64, Violations)> {
+) -> Option<(f64, Violations, Rect)> {
     let start_frame = |time: f64| ((time * rate - 1e-8).ceil().max(0.0)) as u64;
     let start = start_frame(clip.start);
     let end = start_frame(clip.start + clip.duration);
@@ -95,13 +95,39 @@ fn first_violation(
         );
         let flags = guides.check(bounds, titles, captions, controls);
         if flags != Violations::default() {
-            return Some((seconds, flags));
+            return Some((seconds, flags, bounds));
         }
     }
     None
 }
 
 impl Studio {
+    /// The export report uses the actual picture edge, not the editor's guide margins.
+    /// Leave animations to the manual scan, which can check every output frame.
+    pub(crate) fn static_text_crosses_edge(
+        clip: &Clip,
+        painted: &concat_host::TitleClip,
+        frame: (u32, u32),
+        rate: f64,
+    ) -> Option<bool> {
+        if !clip.keys.is_empty() || clip.motion.is_some() || !clip.masks.is_empty()
+            || !clip.video_effects.is_empty() || clip.transition_in.is_some()
+            || clip.fade_in > 0.0 || clip.fade_out > 0.0
+            || clip.flip_h || clip.flip_v || clip.duration * rate < 1.0
+            || painted.block.0 == 0 || painted.block.1 == 0
+        {
+            return None;
+        }
+        let guides = Guides::for_frame(frame).adjusted([0; 5]);
+        match first_violation(
+            clip, frame, rate, painted.block, painted.offset, guides, (true, false, false),
+        ) {
+            // A box placed wholly offscreen may be parked there intentionally.
+            Some((_, _, bounds)) => guides.title.overlaps(bounds).then_some(true),
+            None => Some(false),
+        }
+    }
+
     fn safe_area_scope(&self, review: &SafeAreaReview<'_>) -> String {
         let Some(session) = self.session.as_ref() else {
             return String::new();
@@ -195,7 +221,7 @@ impl Studio {
                 if !checked.insert(id) {
                     continue;
                 }
-                if let Some((seconds, flags)) = first_violation(
+                if let Some((seconds, flags, _)) = first_violation(
                     clip,
                     frame,
                     frame_rate,
@@ -274,7 +300,7 @@ mod tests {
         assert!(scan(&clip).is_none());
         clip.set_key(KeyProperty::Rotation, 0.0, 0.0, Default::default());
         clip.set_key(KeyProperty::Rotation, 1.0, 180.0, Default::default());
-        let (seconds, flags) = scan(&clip).unwrap();
+        let (seconds, flags, _) = scan(&clip).unwrap();
         assert!(seconds > 1.0 && seconds < 2.0 && flags.title);
         assert!((seconds * 30.0 - (seconds * 30.0).round()).abs() < 1e-8);
         clip.opacity = 0.0;

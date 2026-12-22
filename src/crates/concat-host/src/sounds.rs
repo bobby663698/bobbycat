@@ -456,7 +456,7 @@ pub fn fetch_sound(
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<PathBuf, String> {
     let target = cached_file(dirs, sound);
-    if target.is_file() {
+    if target.is_file() && crate::models::verify(&target, &sound.sha256).is_ok() {
         return Ok(target);
     }
     let dir = cache_dir(dirs);
@@ -525,6 +525,23 @@ mod tests {
         assert!(is_sound(Path::new("b.m4a")));
         assert!(!is_sound(Path::new("clip.mp4")));
         assert!(!is_sound(Path::new("noextension")));
+    }
+
+    #[test]
+    fn corrupt_bundled_cache_is_repaired_before_reuse() {
+        let root = scratch("corrupt-cache");
+        let dirs = AppDirs::under(&root);
+        let catalogue = cached_catalogue(&dirs).unwrap();
+        let sound = &catalogue.sounds[0];
+        let path = fetch_sound(&dirs, sound, &Default::default(), &mut |_, _| {}).unwrap();
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes[0] ^= 1;
+        std::fs::write(&path, bytes).unwrap();
+        assert!(crate::models::verify(&path, &sound.sha256).is_err());
+        let repaired = fetch_sound(&dirs, sound, &Default::default(), &mut |_, _| {}).unwrap();
+        assert_eq!(path, repaired);
+        crate::models::verify(&repaired, &sound.sha256).unwrap();
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

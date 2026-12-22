@@ -8,7 +8,7 @@ import {
 import {
     CurveData, CurveGroupData, WheelData, WheelGroupData,
 } from "inspector/grading.slint";
-import { MediaFilter, MediaItemData, StickerAssetData, TextPresetData } from "workspace/media-pane.slint";
+import { MediaFilter, MediaItemData, MaterialAnalysisRow, StickerAssetData, TextPresetData } from "workspace/media-pane.slint";
 import { CaptionsSheetData } from "dialogs/captions.slint";
 import { DockDivider, DockSide, SeatBox } from "dock.slint";
 import { PaneKind } from "workspace/pane-switcher.slint";
@@ -78,6 +78,14 @@ export global Editor {
     in-out property <int> media-count-processed;
     in-out property <int> media-selected-count;
     in-out property <bool> importing;
+    in-out property <bool> analysis-busy;
+    in-out property <string> analysis-status;
+    in-out property <[MaterialAnalysisRow]> analysis-rows;
+    in-out property <int> analysis-filter;
+    callback analysis-filter-changed(int);
+    callback analysis-start();
+    callback analysis-cancel();
+    callback analysis-seek(string, float);
     /// What the bin is narrowed to. Rust's, so the editor can point the
     /// bin at a file it just made; the sidebar reports a pick through
     /// `media-filter-changed` and reads the answer back from here.
@@ -552,6 +560,7 @@ export global Editor {
     // than numbers where the panel would only format them: the panel is a
     // readout, and Rust already knows how each fact is spelled.
     in-out property <string> project-name;
+    in-out property <string> folder-summary;
     in-out property <string> project-folder;
     /// The active timeline's name: what the Details panel's frame, rate and
     /// duration are facts about.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah and BobbyCat contributors
 
+import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
 import { Focus, Payload } from "../util.slint";
 import { Glyph, Icon } from "../icons.slint";
@@ -77,7 +78,7 @@ component Tab inherits Rectangle {
             x: 10px;
             y: (parent.height - self.height) / 2;
             width: root.text-w;
-            text: root.name;
+            text: I18n.lang == "zh-Hans" && root.name == "Timeline 1" ? "时间线 1" : root.name;
             color: root.current ? Theme.fg : Theme.fg-muted;
             font-size: Theme.fs;
             vertical-alignment: center;

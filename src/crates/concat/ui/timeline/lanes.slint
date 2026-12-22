@@ -4,6 +4,7 @@
 import { Wave } from "../primitives/wave.slint";
 import { Theme } from "../theme/theme.slint";
 import { I18n } from "../i18n.slint";
+import { SourcePreview } from "../workspace/source-preview.slint";
 import { Editor } from "../editor.slint";
 import { FocusButton } from "../primitives/modal.slint";
 import { Tip } from "../primitives/tooltip.slint";
@@ -349,7 +350,7 @@ component Clip inherits Rectangle {
         // Drawn at any width. A clip narrower than a tile shows the left
         // of one frame, cut where the clip ends - a sliver of the picture
         // is still the picture, and the well it would leave showing is not.
-        if root.item.strip.frames > 0 && root.width > 0px: Rectangle {
+        if root.item.strip.frames > 0 && root.width >= 16px: Rectangle {
             x: 0;
             y: 0;
             width: parent.width;
@@ -682,8 +683,10 @@ component Clip inherits Rectangle {
                 // Only a release ends it. Slint delivers `move` here too, so a
                 // plain `else` would end the gesture the moment it began.
                 root.released();
+                // Slint sends this up after double-clicked. The first click already
+                // scrubbed; a second scrub would blur the just-opened text input.
                 if (event.kind == PointerEventKind.up && !self.travelled && !self.on-edge
-                    && root.tool == TimelineTool.select) {
+                    && root.tool == TimelineTool.select && !caption-popup.is-open) {
                     root.clicked(self.mouse-x);
                 }
             }
@@ -1752,6 +1755,13 @@ export component Lanes inherits Rectangle {
                 : track.role == LaneRole.primary || track.role == LaneRole.cutaway ? Theme.kind-video-well
                 : Math.mod(row, 2) == 0 ? Theme.lane : Theme.lane-alt;
             visible: self.y + track.height > root.ruler-height && self.y < root.height;
+            if SourcePreview.target-row == row: Rectangle {
+                background: Theme.accent.transparentize(0.89);
+                Rectangle {
+                    x: root.at(root.playhead); y: 0px; height: parent.height;
+                    width: 3px; background: Theme.accent;
+                }
+            }
 
             Rectangle {
                 x: 0;
@@ -1760,6 +1770,15 @@ export component Lanes inherits Rectangle {
                 height: 1px;
                 background: Theme.line;
             }
+        }
+
+        if root.duration-seconds <= 0 && root.width > 250px: Text {
+            x: 0px; y: root.ruler-height; width: root.width; height: root.lanes-h;
+            text: I18n.lang == "zh-Hans" ? "拖入素材，或双击素材添加到时间线" : "Drag media here or double-click a clip to add it";
+            color: Theme.fg-muted;
+            font-size: Theme.fs;
+            horizontal-alignment: center;
+            vertical-alignment: center;
         }
 
         // The grid: one rule per ruler tick, so a clip edge can be read
@@ -1775,7 +1794,7 @@ export component Lanes inherits Rectangle {
             background: Theme.grid;
             // Nothing before the start of the cut: a centred view begins
             // half a screen before it, and that half is empty ground.
-            visible: root.tick > 0 && self.seconds >= 0
+            visible: root.duration-seconds > 0 && root.tick > 0 && self.seconds >= 0
                 && self.x >= 0px && self.x < parent.width;
         }
 
@@ -1862,7 +1881,7 @@ export component Lanes inherits Rectangle {
             // Both from the lane it sits on, so a clip follows its row's
             // height without a second copy of it to keep in step.
             y: root.row-y(entry.row) + 4px;
-            width: Math.max(2px, entry.duration * root.px-per-second);
+            width: Math.max(4px, entry.duration * root.px-per-second);
             height: Math.max(2px, root.tracks[entry.row].height - 10px);
             visible: self.x + self.width > 0 && self.x < root.width
                 && self.y + self.height > root.ruler-height && self.y < root.height;

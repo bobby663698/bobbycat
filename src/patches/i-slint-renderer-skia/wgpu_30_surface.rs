@@ -39,6 +39,30 @@ pub(crate) fn sampled_texture_color_space(texture: &wgpu::Texture) -> skia_safe:
     ))
 }
 
+// The DX12 swap chain may still be busy during startup or surface recreation.
+// Catch only this transient validation error, wait for pending queue work and
+// retry the same configuration before the window backend treats it as fatal.
+fn configure_surface(
+    surface: &wgpu::Surface<'_>,
+    device: &wgpu::Device,
+    config: &wgpu::SurfaceConfiguration,
+) -> Result<(), PlatformError> {
+    let delays = [100, 300, 600];
+    for attempt in 0..=delays.len() {
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        surface.configure(device, config);
+        let Some(error) = spin_on::spin_on(scope.pop()) else { return Ok(()); };
+        let message = error.to_string();
+        if !message.contains("Failed to wait for GPU to come idle") || attempt == delays.len() {
+            return Err(PlatformError::from(format!("Error configuring WGPU surface: {error}")));
+        }
+        let delay = std::time::Duration::from_millis(delays[attempt]);
+        let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(delay) });
+        std::thread::sleep(delay);
+    }
+    unreachable!("bounded surface configure loop returns on its final attempt")
+}
+
 /// Skia rendering surface backed by WGPU. Supports both on-screen rendering (with a
 /// window surface) and offscreen rendering into caller-provided textures.
 pub struct WGPUSurface {
@@ -103,11 +127,7 @@ impl WGPUSurface {
         // it is supported everywhere.
         surface_config.present_mode = wgpu::PresentMode::AutoVsync;
 
-        let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        surface.configure(device, &surface_config);
-        if let Some(e) = spin_on::spin_on(error_scope.pop()) {
-            return Err(PlatformError::from(format!("Error configuring WGPU surface: {e}")));
-        }
+        configure_surface(&surface, device, &surface_config)?;
 
         let backend = Backend::new(adapter, device)?;
 
@@ -335,7 +355,7 @@ impl crate::Surface for WGPUSurface {
         surface_config.width = size.width;
         surface_config.height = size.height;
 
-        surface.configure(&self.wgpu.device, surface_config);
+        configure_surface(surface, &self.wgpu.device, surface_config)?;
         Ok(())
     }
 
@@ -373,7 +393,7 @@ impl crate::Surface for WGPUSurface {
                 // dropped before a new `Surface` is made"), panicking on the first frame on
                 // Wayland. Drop it first. (`Outdated`/`Lost` carry nothing → no-op.)
                 drop(stale);
-                surface.configure(&self.wgpu.device, surface_config);
+                configure_surface(surface, &self.wgpu.device, surface_config)?;
                 match surface.get_current_texture() {
                     wgpu::CurrentSurfaceTexture::Success(t) => t,
                     _ => return Ok(DrawOutcome::Occluded),
@@ -509,7 +529,7 @@ impl crate::Surface for WGPUSurface {
         };
         if surface_config.alpha_mode != mode {
             surface_config.alpha_mode = mode;
-            surface.configure(&self.wgpu.device, surface_config);
+            configure_surface(surface, &self.wgpu.device, surface_config)?;
         }
         Ok(())
     }

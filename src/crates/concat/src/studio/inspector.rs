@@ -460,7 +460,7 @@ impl Studio {
             match field {
                 ClipTextField::Content => {
                     // The runs ride along with the words they are on.
-                    text.set_content(value.to_owned(), caret);
+                    crate::caption_assist::set_words(text, value, caret);
                     clip.name = value.lines().map(str::trim)
                         .find(|line| !line.is_empty())
                         .unwrap_or_else(|| i18n::catalog_label("Title"))

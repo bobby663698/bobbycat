@@ -17,6 +17,10 @@ const MINIMAL: &str = include_str!("../../concat-project/tests/fixtures/minimal-
 
 /// Serves `reply` as one OpenAI-shaped SSE stream, once.
 fn stub(reply: &'static str) -> Endpoint {
+    stub_receipt(reply,None)
+}
+
+fn stub_receipt(reply: &'static str, receipt: Option<std::sync::mpsc::Sender<serde_json::Value>>) -> Endpoint {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
     let port = listener.local_addr().expect("the port it got").port();
     std::thread::spawn(move || {
@@ -41,6 +45,9 @@ fn stub(reply: &'static str) -> Endpoint {
         let mut body = vec![0u8; length];
         if stream.read_exact(&mut body).is_err() {
             return;
+        }
+        if let Some(receipt) = receipt {
+            let _ = receipt.send(serde_json::from_slice(&body).expect("request JSON"));
         }
         let event = serde_json::json!({"choices": [{"delta": {"content": reply}}]});
         let payload = format!("data: {event}\n\ndata: [DONE]\n\n");
@@ -91,6 +98,93 @@ const WRONG_ID: &str = r#"[
   {"id":"nowhere","title":"Trim nothing","commands":[
     {"op":"trimClip","clipId":"no-such-clip","edge":"start","delta":0.5,"ripple":false}]}
 ]"#;
+
+const IMAGE_CONTEXT: &str = r#"{
+    "activeTimelineId":"tl1","media":[{"id":"m1","kind":"video"}],
+    "timelines":[{"id":"tl1","tracks":[{"id":"t1"}],"clips":[{"id":"c1","mediaId":"m1"}]}]
+}"#;
+
+#[test]
+fn image_round_uses_synthetic_frame_and_offers_a_validated_candidate() {
+    let dir = project("image");
+    let original = std::fs::read(dir.join("concat.json")).unwrap();
+    let (send,receive) = std::sync::mpsc::channel();
+    let mut endpoint = stub_receipt(r#"[
+      {"id":"trim","title":"Trim source","commands":[
+        {"op":"trimClip","clipId":"c1","edge":"end","delta":-0.5,"ripple":false}]},
+      {"id":"add","title":"Add source","commands":[
+        {"op":"addClip","mediaId":"m1","trackId":"t1","start":4.0,"ripple":false}]}
+    ]"#, Some(send));
+    endpoint.accepts_images = true;
+    let frame = concat_agent::ImageAttachment::from_rgb(1,1,&[255,0,0]).unwrap();
+    let mut style = concat_autoedit::Recipe::builtin().remove(0);
+    style.title = "private-client".into();
+    let brief = Brief {
+        goal: "trim my selected footage".into(),
+        recipe: Some(style),
+        user_skill_guidance: Some("private-user-skill".into()),
+        tone: Some("private-tone".into()),
+        ..Brief::default()
+    };
+    let mut one = Session::new(endpoint, brief, IMAGE_CONTEXT);
+    assert!(matches!(one.ask_with_images(&dir,&[frame],
+        concat_agent::ImageConsent::ApprovedForThisRequest), Stage::Ready(_)));
+    let request = receive.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
+    let content = request["messages"][0]["content"].as_array().unwrap();
+    assert_eq!(content.len(),2);
+    let sent = content[0]["text"].as_str().unwrap();
+    assert!(sent.contains("trim my selected footage"));
+    assert!(!sent.contains("private-"));
+    assert_eq!(content[1]["type"],"image_url");
+    assert!(content[1]["image_url"]["url"].as_str().unwrap().starts_with("data:image/png;base64,"));
+    assert_eq!(std::fs::read(dir.join("concat.json")).unwrap(),original);
+    assert_eq!(one.adoptable(),2);
+    assert!(one.adopt(&dir,0).unwrap().is_some());
+    let after = std::fs::read(dir.join("concat.json")).unwrap();
+    assert_ne!(after, original);
+    // The second preview was verified on the old document.
+    assert!(one.adopt(&dir,0).unwrap().is_none());
+    assert_eq!(std::fs::read(dir.join("concat.json")).unwrap(), after);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn image_round_refuses_c2_global_edits_and_indirect_neighbour_changes() {
+    let dir = project("image-scope");
+    // The unshared c2 is immediately after c1. Even non-ripple slowdown moves it.
+    let mut document: serde_json::Value = serde_json::from_str(MINIMAL).unwrap();
+    let c2 = &mut document["timelines"][0]["clips"][1];
+    c2["trackId"] = "t1".into();
+    c2["start"] = 4.0.into();
+    let original = document.to_string();
+    let manifest = dir.join("concat.json");
+    std::fs::write(&manifest, &original).unwrap();
+    let mut endpoint = stub(r#"[
+      {"id":"mixed","title":"One illegal target","commands":[
+        {"op":"trimClip","clipId":"c1","edge":"end","delta":-0.5},
+        {"op":"trimClip","clipId":"c2","edge":"end","delta":-0.5}]},
+      {"id":"global","title":"New timeline","commands":[{"op":"addTimeline"}]},
+      {"id":"push","title":"Push neighbour","commands":[
+        {"op":"setClipSpeed","clipId":"c1","speed":0.5,"ripple":false}]}
+    ]"#);
+    endpoint.accepts_images = true;
+    let frame = concat_agent::ImageAttachment::from_rgb(1,1,&[1,2,3]).unwrap();
+    let mut one = Session::new(endpoint, Brief::default(), IMAGE_CONTEXT);
+    assert!(matches!(one.ask_with_images(&dir, &[frame],
+        concat_agent::ImageConsent::ApprovedForThisRequest), Stage::Ready(_)));
+    assert_eq!(one.adoptable(), 0);
+    let Stage::Ready(list) = one.stage() else { unreachable!() };
+    let Verdict::Clean(raw) = concat_autoedit::check(&dir, &list[2].candidate).unwrap() else {
+        panic!("the underlying speed change should be legal");
+    };
+    assert!(raw.diff.changes.iter().any(|change| change.id == "c2"));
+    for index in 0..3 {
+        assert_eq!(one.refusal(index).unwrap().why, concat_autoedit::session::IMAGE_SCOPE_NOTICE);
+        assert!(one.adopt(&dir, index).unwrap().is_none());
+    }
+    assert_eq!(std::fs::read_to_string(manifest).unwrap(), original);
+    let _ = std::fs::remove_dir_all(dir);
+}
 
 #[test]
 fn two_answers_become_two_offers() {
@@ -372,4 +466,38 @@ fn local_script_rejects_malformed_nested_and_partly_inert_edits() {
         MINIMAL
     );
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn indexed_rough_cut_session_checks_copy_before_adoption() {
+    use concat_autoedit::highlights::indexed_rough_cut;
+    use concat_project::Editor;
+    use serde_json::json;
+    let dir = project("indexed-rough-cut");
+    let file = dir.join("concat.json");
+    let before = std::fs::read(&file).unwrap();
+    let doc = serde_json::from_slice(&before).unwrap();
+    let editor = Editor::from_document(&doc).unwrap();
+    let evidence = json!({"materialContext":{"indexedSources":{"records":[
+        {"mediaId":"m1","visual":{"shortlist":{"ranges":[{"startUs":500_000_u64,"endUs":3_000_000_u64}]}}}
+    ]}}});
+    let offer = indexed_rough_cut(editor.project(), &evidence, 2.0);
+    let mut session = Session::local_rough_cut(&dir, offer);
+    assert_eq!(session.adoptable(),1);
+    assert_eq!(std::fs::read(&file).unwrap(),before);
+    assert!(session.adopt(&dir,0).unwrap().is_some());
+    let after = std::fs::read(&file).unwrap();
+    assert_ne!(after,before);
+    let doc = serde_json::from_slice(&after).unwrap();
+    let current = Editor::from_document(&doc).unwrap();
+    assert_eq!(current.project().timelines.len(), editor.project().timelines.len()+1);
+    assert_eq!(current.project().timelines[0],editor.project().timelines[0]);
+    // File-only adoption preserves the original active timeline by contract.
+    assert_eq!(current.project().active().id,editor.project().active().id);
+    let cut = current.project().timelines.last().unwrap();
+    assert_eq!(cut.clips[0].duration,2.0);
+    assert_eq!(cut.clips[0].muted,Some(true));
+    let blocked = Session::local_rough_cut(&dir,Err("缺少素材分析".into()));
+    assert!(matches!(blocked.stage(), Stage::Blocked(_)));
+    let _ = std::fs::remove_dir_all(&dir);
 }

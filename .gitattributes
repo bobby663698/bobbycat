@@ -7,3 +7,27 @@
 # Third-party crates carried with a patch (see src/patches/README.md):
 # upstream code, so GitHub's language bar counts Concat's own.
 src/patches/** linguist-vendored
+
+# Preserve verified third-party source bytes in Windows checkouts.
+assets/stickers/batch1/annotations/*.svg text eol=lf
+assets/stickers/batch1/LICENSE-*.txt text eol=lf
+assets/stickers/batch1/LICENSE-*.md text eol=lf
+
+# Preserve original font license bytes for reproducible packages.
+src/crates/concat-text/fonts/LICENSE-LiuJianMaoCao.txt text eol=lf
+src/crates/concat-text/fonts/LICENSE-ZhiMangXing.txt text eol=lf
+src/crates/concat-text/fonts/LICENSE-LXGWWenKaiMonoTC.txt text eol=lf
+src/crates/concat-text/fonts/LICENSE-Poppins.txt text eol=lf
+src/crates/concat-text/fonts/LICENSE-Lato.txt text eol=lf
+
+# Keep original bytes of the Kenney Music Jingles licence.
+assets/audio/community/LICENSE-Kenney-MusicJingles.txt -text
+assets/audio/community/LICENSE-Kenney-CasinoAudio.txt -text
+
+# Keep the pinned YuNet model and MIT license byte-for-byte.
+assets/models/yunet/face_detection_yunet_2023mar.onnx -text
+assets/models/yunet/LICENSE-YuNet.txt -text
+
+# Keep the verified artisticdude notice and CC0 legal text byte-for-byte.
+assets/audio/community/LICENSE-CC0-1.0.txt -text
+assets/audio/community/SOURCE-artisticdude-RPG.txt -text

@@ -4,6 +4,7 @@
 import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { FocusRing } from "focus-ring.slint";
+import { Tip } from "tooltip.slint";
 
 // The inspector's sections, inside a tab: a row of marks and words on the
 // panel itself, with no track of its own, and a bar under the one that is
@@ -59,6 +60,24 @@ export component SectionTabs inherits Rectangle {
         property <bool> on: index == root.current;
         property <brush> ink: self.on ? Theme.fg : segment.has-hover ? Theme.fg : Theme.fg-muted;
 
+        property <bool> has-icon: index < root.icons.length && root.icons[index] != Glyph.none;
+        // Reserve the selected weight so switching sections cannot change the layout.
+        measure := Text {
+            visible: false;
+            width: 0px;
+            height: 0px;
+            text: option;
+            font-size: Theme.fs;
+            font-weight: Theme.weight-title;
+        }
+        property <bool> icon-only: tab.has-icon
+            && (root.seg-w < 64px || measure.preferred-width + 32px > root.seg-w);
+        accessible-role: button;
+        accessible-label: option;
+        accessible-checkable: true;
+        accessible-checked: tab.on;
+        accessible-action-default => { fs.focus(); root.select(index); }
+
         x: index * root.seg-w;
         y: 0;
         width: root.seg-w;
@@ -83,7 +102,7 @@ export component SectionTabs inherits Rectangle {
             padding-left: 6px;
             padding-right: 6px;
 
-            if index < root.icons.length: VerticalLayout {
+            if tab.has-icon: VerticalLayout {
                 alignment: center;
                 Icon {
                     glyph: root.icons[index];
@@ -91,7 +110,8 @@ export component SectionTabs inherits Rectangle {
                     tint: tab.ink;
                 }
             }
-            Text {
+            if !tab.icon-only: Text {
+                min-width: 0px;
                 text: option;
                 color: tab.ink;
                 font-size: Theme.fs;
@@ -103,6 +123,11 @@ export component SectionTabs inherits Rectangle {
             }
         }
 
+        Tip {
+            text: option;
+            active: (segment.has-hover || (root.ring && tab.on))
+                && (tab.icon-only || measure.preferred-width + 12px > root.seg-w);
+        }
         segment := TouchArea {
             mouse-cursor: pointer;
             clicked => {

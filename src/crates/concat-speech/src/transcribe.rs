@@ -879,6 +879,22 @@ pub struct Segment {
     pub end: f64,
     /// What was said.
     pub text: String,
+    /// Recognizer token spans in Unicode scalar offsets, internal to the editor.
+    #[serde(skip)]
+    pub words: Vec<WordTiming>,
+}
+
+/// A recognizer-aligned range in the original transcription window.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WordTiming {
+    /// First Unicode scalar in the segment text.
+    pub first: usize,
+    /// Exclusive Unicode scalar boundary.
+    pub end: usize,
+    /// Start time in seconds from the window's start.
+    pub start: f64,
+    /// Exclusive end time in seconds from the window's start.
+    pub stop: f64,
 }
 
 /// What to transcribe.
@@ -1244,6 +1260,7 @@ impl Transcriber {
         params.set_print_progress(false);
         params.set_print_realtime(false);
         params.set_print_timestamps(false);
+        params.set_token_timestamps(true);
         params.set_suppress_blank(true);
         // Non-speech tokens are left to whisper: "[Music]", "(tepuk
         // tangan)" and "♪" are how it says what it hears is not words,
@@ -1317,7 +1334,19 @@ impl Transcriber {
             if recipe.prune {
                 text = unloop(&text);
             }
-            keep_segment(start, end, text)
+            let mut line = keep_segment(start, end, text)?;
+            let tokens = (0..segment.n_tokens())
+                .filter_map(|index| segment.get_token(index))
+                .filter(|token| token.token_id() < eot)
+                .map(|token| {
+                    let data = token.token_data();
+                    Some((token.to_bytes().ok()?.to_vec(), data.t0, data.t1))
+                })
+                .collect::<Option<Vec<_>>>();
+            if let Some(tokens) = tokens {
+                line.words = recognized_words(&line, tokens, |seconds| reel.to_source(seconds));
+            }
+            Some(line)
         });
         let lines: Vec<Segment> = lines.collect();
         Ok(if recipe.prune {
@@ -1337,6 +1366,59 @@ impl Transcriber {
     }
 }
 
+/// Lossless token reconstruction, including UTF-8 split across model tokens.
+/// Never invent boundaries for text changed by pruning or for invalid timestamps.
+fn recognized_words(
+    line: &Segment,
+    tokens: Vec<(Vec<u8>, i64, i64)>,
+    to_source: impl Fn(f64) -> f64,
+) -> Vec<WordTiming> {
+    let mut full = String::new();
+    let mut pending = Vec::new();
+    let mut spans = Vec::new();
+    let mut pending_start = 0;
+    let mut pending_stop = 0;
+    for (bytes, start, stop) in tokens {
+        if pending.is_empty() {
+            pending_start = start;
+            pending_stop = stop;
+        } else {
+            pending_start = pending_start.min(start);
+            pending_stop = pending_stop.max(stop);
+        }
+        pending.extend(bytes);
+        let Ok(part) = std::str::from_utf8(&pending) else { continue };
+        let first = full.chars().count();
+        full.push_str(part);
+        spans.push((first, full.chars().count(), pending_start, pending_stop));
+        pending.clear();
+    }
+    if !pending.is_empty() || full.trim() != line.text { return Vec::new(); }
+    let leading = full.chars().take_while(|ch| ch.is_whitespace()).count();
+    let chars: Vec<_> = line.text.chars().collect();
+    let mut words: Vec<WordTiming> = Vec::new();
+    for (first, end, start, stop) in spans {
+        let mut first = first.saturating_sub(leading).min(chars.len());
+        let mut end = end.saturating_sub(leading).min(chars.len());
+        while first < end && !chars[first].is_alphanumeric() { first += 1; }
+        while end > first && !chars[end - 1].is_alphanumeric() { end -= 1; }
+        if first == end || start < 0 || stop <= start { continue; }
+        let start = to_source(start as f64 / 100.0);
+        let stop = to_source(stop as f64 / 100.0);
+        if start < line.start || stop > line.end || !start.is_finite() || !stop.is_finite() || stop <= start { continue; }
+        if let Some(previous) = words.last_mut() {
+            if first == previous.end && chars[first - 1].is_ascii_alphanumeric() && chars[first].is_ascii_alphanumeric() {
+                previous.end = end;
+                previous.stop = previous.stop.max(stop);
+                continue;
+            }
+            if start < previous.stop { continue; }
+        }
+        words.push(WordTiming { first, end, start, stop });
+    }
+    words
+}
+
 /// Whisper marks silence and music with bracketed stage directions
 /// ("[BLANK_AUDIO]", "(upbeat music)") or with notes ("♪"). Those are not
 /// captions, and neither is a line with no letter or digit in it, nor an
@@ -1347,7 +1429,7 @@ fn keep_segment(start: f64, end: f64, text: String) -> Option<Segment> {
     if direction || !text.chars().any(char::is_alphanumeric) {
         return None;
     }
-    (end > start).then_some(Segment { start, end, text })
+    (end > start).then_some(Segment { start, end, text, words: Vec::new() })
 }
 
 /// Whisper's own lines for what is not speech: a window it gives better
@@ -1876,11 +1958,29 @@ mod tests {
     }
 
     #[test]
+    fn recognized_token_ranges_keep_unicode_and_join_subwords() {
+        let line = keep_segment(0.0, 3.0, "中 hello".into()).unwrap();
+        let bytes = "中".as_bytes();
+        let words = recognized_words(&line, vec![
+            (bytes[..1].to_vec(), 10, 15),
+            (bytes[1..].to_vec(), 15, 40),
+            (b" hel".to_vec(), 60, 90),
+            (b"lo".to_vec(), 90, 120),
+        ], |seconds| seconds);
+        assert_eq!(words, vec![
+            WordTiming { first: 0, end: 1, start: 0.1, stop: 0.4 },
+            WordTiming { first: 2, end: 7, start: 0.6, stop: 1.2 },
+        ]);
+        assert!(recognized_words(&line, vec![(b"else".to_vec(), 10, 20)], |t| t).is_empty());
+    }
+
+    #[test]
     fn a_line_repeated_three_times_running_is_kept_once() {
         let line = |start: f64, text: &str| Segment {
             start,
             end: start + 1.0,
             text: text.to_owned(),
+            words: Vec::new(),
         };
         let kept = drop_repeats(vec![
             line(0.0, "Yes."),
@@ -2153,5 +2253,13 @@ mod real_audio {
             eprintln!("{:.2}-{:.2} {}", segment.start, segment.end, segment.text);
         }
         assert!(!segments.is_empty(), "no words heard");
+        let recognized = segments.iter().map(|segment| segment.words.len()).sum::<usize>();
+        eprintln!("Recognized word ranges: {recognized}");
+        for segment in &segments {
+            for word in &segment.words {
+                eprintln!("  {}..{} {:.2}..{:.2}", word.first, word.end, word.start, word.stop);
+            }
+        }
+        assert!(recognized > 0, "recognizer returned no usable word boundaries");
     }
 }

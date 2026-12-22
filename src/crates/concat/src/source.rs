@@ -149,6 +149,50 @@ impl Studio {
         self.request_preview();
     }
 
+    /// A double click inserts the previewed item. Fit the first cut only:
+    /// undo restores clips, not the timeline's scale.
+    pub(crate) fn activate_media(&mut self, id: i32) {
+        let before = self.timeline().clips.len();
+        let previous_selection = self.selection.clone();
+        let target = self.media.by_row(self.project(), id).and_then(|item| {
+            self.project().media_by_id(&item.id)?;
+            let index = self.bin_target(item)?;
+            Some((item.id.clone(), self.timeline().tracks[index].id.clone()))
+        });
+        if let Some((media_id, track_id)) = target {
+            let start = f64::from(self.playhead.max(0.0));
+            if let Some(clip) = self.apply(Command::AddClip {
+                media_id, track_id, start, ripple: false,
+            }) {
+                self.selection = vec![clip];
+            }
+        } else {
+            self.place_at_playhead(&format!("media:{id}"));
+        }
+        if self.timeline().clips.len() > before {
+            self.finish_media_insert(previous_selection, before == 0, None);
+        }
+    }
+
+    pub(crate) fn finish_media_insert(
+        &mut self,
+        previous_selection: Vec<String>,
+        first_clip: bool,
+        library_card: Option<&str>,
+    ) {
+        if let [clip] = self.selection.as_slice() && !previous_selection.is_empty() {
+            self.preview_insert_selections.insert(clip.clone(), previous_selection);
+        }
+        // A library probe may have finished after another preview opened.
+        if library_card.is_none_or(|id| self.source.as_ref().is_some_and(|s| s.card == id)) {
+            self.close_source();
+        }
+        if first_clip {
+            self.lanes.frame_content(self.duration());
+        }
+        self.notify(if crate::i18n::current() == "zh-Hans" { "已插入 · Ctrl+Z 撤销" } else { "Inserted · Ctrl+Z to undo" }, false);
+    }
+
     /// A card on the Audio page was clicked: its sound plays through the
     /// speakers as a sound from the bin does, without being in the bin, or
     /// pauses when it is the one playing. `card` names it for its card's
@@ -414,7 +458,16 @@ impl Studio {
             Some(source) => {
                 preview.set_open(true);
                 preview.set_name(source.name.as_str().into());
+                preview.set_original(!source.media_id.is_empty());
                 preview.set_row(source.row);
+                let item = self.project().media_by_id(&source.media_id);
+                let size = item.and_then(|m| m.width.zip(m.height))
+                    .map(|(w, h)| format!("{w} × {h}")).unwrap_or_default();
+                preview.set_dimensions(size.into());
+                preview.set_audio_count(item.map_or(0, |m| m.audio_tracks.len().max(usize::from(m.has_audio)) as i32));
+                preview.set_target_row(item.filter(|_| source.row >= 0 && self.media.selected.len() == 1)
+                    .and_then(|m| self.bin_target(m))
+                    .map_or(-1, |i| (self.timeline().tracks.len() - 1 - i) as i32));
                 preview.set_card(source.card.as_str().into());
                 preview.set_time(source.time as f32);
                 preview.set_duration(source.duration as f32);
@@ -427,10 +480,79 @@ impl Studio {
             }
             None => {
                 preview.set_open(false);
+                preview.set_original(false);
                 preview.set_row(-1);
+                preview.set_target_row(-1);
                 preview.set_card(SharedString::new());
                 preview.set_playing(false);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::panes::{Msg, media_bin::MediaMsg};
+    use concat_host::{AppDirs, Session, media, projects};
+
+    #[test]
+    fn preview_insert_and_undo_keep_the_existing_timeline_view() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let png = dir.join("still.png");
+        image::RgbaImage::new(16, 16).save(&png).unwrap();
+        let info = projects::create(
+            &dir.to_string_lossy(), "Preview", 640, 360, 30, 1, [0, 0, 0, 255],
+        ).unwrap();
+        let dirs = AppDirs::under(&dir.join("app"));
+        let mut studio = Studio::new(crate::host::Host::start_in(dirs, None).unwrap());
+        studio.session = Some(Session::open_info(&info).unwrap());
+        let item = media::probe(png.to_str().unwrap()).unwrap().to_new_media();
+        let id = studio.apply(Command::AddMedia { item }).unwrap();
+        let row = studio.media.row_of(&id).unwrap();
+        studio.lanes.width = 650.0;
+        studio.activate_media(row);
+        assert_eq!(studio.lanes.seconds_per_pixel, studio.duration() * 1.3 / 650.0);
+        studio.seek(studio.duration());
+        studio.activate_media(row);
+        studio.seek(studio.duration());
+        studio.lanes.frame_content(studio.duration());
+        studio.lanes.scroll_left = 0.25;
+        let clips = studio.timeline().clips.clone();
+        assert_eq!(clips.len(), 2);
+        let view = |s: &Studio| (s.playhead, s.lanes.scroll_left, s.lanes.seconds_per_pixel);
+        let before = view(&studio);
+        let selected = vec![clips[1].id.clone(), clips[0].id.clone()];
+        studio.selection = selected.clone();
+
+        studio.handle(Msg::Media(MediaMsg::Select { row, additive: false }));
+        assert_eq!(studio.source.as_ref().unwrap().media_id, id);
+        studio.source_seek(0.5);
+        let frame = 1.0 / studio.project().active().video.rate();
+        for (step, expected) in [
+            (1.0, 0.5 + frame),
+            (10.0, 0.5 + 11.0 * frame),
+            (-10.0, 0.5 + frame),
+            (-1.0, 0.5),
+        ] {
+            studio.step_frames(step);
+            assert!((studio.source.as_ref().unwrap().time - expected).abs() < 1e-6);
+            assert_eq!(view(&studio), before);
+        }
+        assert_eq!(studio.timeline().clips, clips);
+        assert_eq!(view(&studio), before);
+        assert_eq!(studio.selection, selected);
+
+        studio.activate_media(row);
+        assert!(studio.source.is_none());
+        assert_eq!(studio.timeline().clips.len(), 3);
+        assert_eq!(studio.selection.len(), 1);
+        assert_eq!(studio.clip(&studio.selection[0]).unwrap().start, f64::from(before.0));
+        assert_eq!(view(&studio), before);
+        studio.undo();
+        assert_eq!(studio.timeline().clips, clips);
+        assert_eq!(studio.selection, selected);
+        assert_eq!(view(&studio), before);
     }
 }

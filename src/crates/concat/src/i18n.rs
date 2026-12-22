@@ -288,6 +288,48 @@ pub fn t(key: &str) -> String {
         .unwrap_or_else(|| key.to_owned())
 }
 
+/// User-facing edit errors are localized at the window boundary, leaving
+/// the engine's protocol strings untouched.
+pub(crate) fn command_error(error: &concat_project::CommandError) -> String {
+    use concat_project::CommandError::*;
+    match error {
+        PauseWouldRemoveSubtitle => t("pauses.wouldRemoveSubtitle"),
+        PauseWouldTrimKeyframedSubtitle => t("pauses.wouldTrimKeyframedSubtitle"),
+        _ if current() != "zh-Hans" => error.to_string(),
+        InvalidSubtitlePair => "请选择位于不同轨道且尚未配对的两个字幕片段。".into(),
+        InvalidPauseSpans | InvalidCaptionRemoval => t("captions.cutUnavailable"),
+        InvalidMulticam => "请选择两段时间重叠的机位片段与主音轨，并核对机位的时间范围。".into(),
+        SlotGone => "模板占位已不存在。".into(),
+        NotASlot => "所选素材不是模板占位。".into(),
+        MediaGone => "所选素材已不在素材库中。".into(),
+        TrackGone => "所选轨道已不存在。".into(),
+        NoTracks => "时间线没有可用轨道。".into(),
+        CannotMerge { reason } => match reason.as_str() {
+            "Select two or more clips to merge." | "Select two or more distinct video clips to merge." => "请选择至少两个片段。",
+            "Merged clips must be on the same track." | "Select video clips on the same track to merge." => "要合并的片段必须在同一轨道。",
+            "Merged clips must come from the same file." => "要合并的片段必须来自同一个文件。",
+            "Merged clips must play at the same speed." => "要合并的片段必须使用相同速度。",
+            "Merged clips must be the same kind." => "要合并的片段必须是同种类型。",
+            "A clip with a speed curve cannot be merged." => "含有变速曲线的片段无法合并。",
+            "Merged clips must play the same audio track." => "要合并的片段必须播放同一音轨。",
+            "Merged clips must use the same CLAP audio treatment." => "要合并的片段必须使用相同的 CLAP 音频处理。",
+            "Merged clips must touch, with no gap or overlap." => "片段必须紧密相连，不能有间隙或重叠。",
+            "These pieces are no longer in their original order." => "片段已偏离原素材顺序。",
+            "A selected clip no longer exists." => "所选片段已不存在。",
+            "Overlapping clips cannot be merged." => "重叠片段无法合并。",
+            "Reattach detached audio before merging its video clips." => "请先恢复分离的音频，再合并视频片段。",
+            "Select every clip inside the span to merge." => "请选择合并范围内的全部片段。",
+            "Clips above other visible content cannot be merged into an opaque video." => "所选片段下方还有可见内容，无法合并为不透明视频。",
+            "Include both sides of a transition in the merge." => "请同时选择转场两侧的片段。",
+            _ => "无法合并所选片段，请检查素材、轨道及时间范围。详细原因见日志。",
+        }.into(),
+        TrackNotRemovable { id, .. } => format!("不能删除固定轨道 {id}。"),
+        LastTrack => "时间线至少需要一条轨道。".into(),
+        LastTimeline => "工程至少需要一条时间线。".into(),
+        NotANumber => "编辑参数包含无效数值，请检查输入。".into(),
+    }
+}
+
 /// The active language's line for `key`, if it has one.
 fn translated(key: &str) -> Option<String> {
     active()

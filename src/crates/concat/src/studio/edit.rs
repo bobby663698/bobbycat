@@ -443,16 +443,7 @@ impl Studio {
             }
             Err(error) => {
                 log::warn!("edit: {words} was asked for and refused: {error}; nothing changed");
-                let message = match error {
-                    concat_project::CommandError::PauseWouldRemoveSubtitle => {
-                        crate::i18n::t("pauses.wouldRemoveSubtitle")
-                    }
-                    concat_project::CommandError::PauseWouldTrimKeyframedSubtitle => {
-                        crate::i18n::t("pauses.wouldTrimKeyframedSubtitle")
-                    }
-                    _ => error.to_string(),
-                };
-                self.notify(&message, true);
+                self.notify(&crate::i18n::command_error(&error), true);
                 None
             }
         }
@@ -690,6 +681,12 @@ impl Studio {
             && session.can_undo()
         {
             session.undo();
+            if let [id] = self.selection.as_slice()
+                && let Some(previous) = self.preview_insert_selections.get(id)
+                && session.project().timelines.iter().all(|timeline| timeline.clip(id).is_none())
+            {
+                self.selection.clone_from(previous);
+            }
             Asked::log(format_args!("edit: Undo"));
             self.after_change();
         } else {
@@ -746,6 +743,7 @@ impl Studio {
 
     pub(super) fn reset_project_draft(&mut self) {
         self.echo.clear();
+        self.preview_insert_selections.clear();
         self.last_commit = None;
         self.words = None;
     }

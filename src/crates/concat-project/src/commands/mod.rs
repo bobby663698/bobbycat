@@ -1706,6 +1706,15 @@ pub fn apply(
     mint: &mut IdMint,
     command: Command,
 ) -> Result<Outcome, CommandError> {
+    apply_with_derivation_rows(project, mint, command, None)
+}
+
+pub(crate) fn apply_with_derivation_rows(
+    project: &mut Project,
+    mint: &mut IdMint,
+    command: Command,
+    derivation_rows: Option<&[serde_json::Value]>,
+) -> Result<Outcome, CommandError> {
     if command.has_non_finite() {
         return Err(CommandError::NotANumber);
     }
@@ -1728,7 +1737,7 @@ pub fn apply(
             let mut created = None;
             let mut applied = false;
             for command in commands {
-                let outcome = apply(&mut staged, mint, command)?;
+                let outcome = apply_with_derivation_rows(&mut staged, mint, command, derivation_rows)?;
                 if outcome.created_id.is_some() {
                     created = outcome.created_id;
                 }
@@ -1839,6 +1848,6 @@ pub fn apply(
         | Command::CreateBookmark { .. }
         | Command::SetBookmarkDetails { .. }
         | Command::RemoveBookmark { .. }
-        | Command::RenameBookmark { .. }) => timelines::apply(project, mint, command),
+        | Command::RenameBookmark { .. }) => timelines::apply(project, mint, command, derivation_rows),
     }
 }

@@ -225,8 +225,23 @@ impl Studio {
         self.end_hover();
         self.playing = true;
         log::debug!("playback: playing from {:.3}s", self.playhead);
+        if crate::panes::monitor::preview_trace() {
+            let fps = self.project().active().video.rate();
+            let revision = self.edit_revision();
+            self.monitor.trace_start(self.playhead, fps, revision);
+        }
         self.host.playback.play(f64::from(self.playhead));
         self.wake_meters();
+        let from_zero = self.playhead == 0.0
+            && self.prefs.proxies_enabled()
+            && self.monitor.quality_of(self.project()) > 0
+            && !self.voiceover.holds_take()
+            && self.echo.is_none()
+            && self.monitor.displayed_zero(self.edit_revision());
+        if from_zero {
+            // Decode ahead during the first UI update. Only the audio tick can present it.
+            self.warm_proxy_head();
+        }
         // The clock is the audio device's. This looks at it far more often
         // than any timeline's frame rate and acts only when the frame under
         // it changes, so each frame is asked for within a few milliseconds of
@@ -254,10 +269,18 @@ impl Studio {
                                 return;
                             };
                             frame = next;
-                            if frame != due {
-                                // Pick a representable f32 on this frame's side of the cut.
-                                position = ((frame as f64 / fps) as f32).next_up();
-                            }
+                        } else if from_zero && shown.is_none() && position < end
+                            && studio.playhead == 0.0
+                            && studio.monitor.displayed_zero(studio.edit_revision())
+                        {
+                            let Some(next) = studio.monitor.first_after_zero(due) else {
+                                return;
+                            };
+                            frame = next;
+                        }
+                        if frame != due {
+                            // Pick a representable f32 on this frame's side of the cut.
+                            position = ((frame as f64 / fps) as f32).next_up();
                         }
                         shown = Some((frame, position, std::time::Instant::now()));
                         studio.playhead = position.min(end);
@@ -282,22 +305,23 @@ impl Studio {
                         }
                         if position >= end {
                             studio.stop_preview();
-                            studio.warm_replay();
+                            if !studio.playing {
+                                studio.warm_proxy_head();
+                            }
                         } else {
                             studio.request_preview();
                         }
                     }
-                    shell.studio.borrow().publish_lanes(&app, &shell.models);
+                    shell.studio.borrow().publish_transport_tick(&app, &shell.models);
                 });
             },
         );
     }
 
-    // Natural end rewinds on the next Play. Keep the displayed tail intact
-    // and leave the scheduler's transport cursor and pinned frames alone.
-    fn warm_replay(&self) {
+    // At natural end warm 0 and 1 for replay. With 0 already on screen,
+    // warm only 1. Neither path moves the cursor or publishes a picture.
+    fn warm_proxy_head(&self) {
         if !self.prefs.proxies_enabled()
-            || self.playing
             || self.source.is_some()
             || self.voiceover.holds_take()
             || self.echo.is_some()
@@ -318,13 +342,13 @@ impl Studio {
             return;
         };
         let epoch = crate::host::project_epoch();
-        let fps = video.rate();
+        let (after, count) = if self.playing { (0.0, 1) } else { (-1.0 / video.rate(), 2) };
         concat_host::scheduler().submit(concat_media::Priority::Filmstrip, move || {
             let Some(active) = plan.upgrade() else {
                 return;
             };
             let pool = concat_host::scheduler().pool();
-            let head = concat_export::preview_moments(&active, -1.0 / fps, 2, true);
+            let head = concat_export::preview_moments(&active, after, count, true);
             drop(active);
             for mut read in head
                 .into_iter()
@@ -380,6 +404,24 @@ impl Studio {
             self.monitor.park(self.playhead, self.timeline().duration(), fps);
             self.monitor.playback_stopped(fps);
             self.host.monitor.shrink();
+        }
+    }
+
+    /// Stepping a preview must not seek the timeline behind it.
+    pub(crate) fn step_frames(&mut self, frames: f32) {
+        self.stop_glide();
+        if let Some(source) = self.source.as_ref() {
+            let at = source.time + f64::from(frames) / self.project().active().video.rate();
+            if source.playing {
+                self.source_toggle();
+            }
+            self.source_seek(at);
+        } else {
+            self.pause();
+            // Only timecode labels use nominal fps. Step on the actual timeline grid.
+            let fps = self.project().active().video.rate().max(1.0);
+            let at = (f64::from(self.playhead) * fps).round() + f64::from(frames);
+            self.seek((at / fps) as f32);
         }
     }
 
@@ -497,6 +539,10 @@ impl Studio {
     /// lanes with the preview axis on, else the playhead's.
     pub fn preview_time(&self) -> f32 {
         if let Some(source) = self.source.as_ref() {
+            if source.media_id.is_empty() && source.kind == model::MediaKind::Video {
+                let fps = self.project().active().video.rate();
+                return scratch_picture_time(source.time, source.duration, fps);
+            }
             return source.time as f32;
         }
         self.hover.unwrap_or(self.playhead)
@@ -543,4 +589,47 @@ impl Studio {
             self.request_preview();
         }
     }
+}
+
+// Scratch clips end at the nearest frame boundary (concat_export::clip_end).
+// Keep the exclusive end on the transport, but draw the preceding frame.
+fn scratch_picture_time(time: f64, duration: f64, fps: f64) -> f32 {
+    let last = ((duration * fps).round() - 1.0).max(0.0);
+    time.min(last / fps) as f32
+}
+
+#[test]
+fn timeline_steps_follow_the_project_rate_and_stop_at_both_ends() {
+    let root = tempfile::tempdir().unwrap();
+    let dirs = concat_host::AppDirs::under(root.path());
+    let mut studio = Studio::new(crate::host::Host::start_in(dirs, None).unwrap());
+    studio.prefs.playhead_stops_at_end = true;
+    for (num, den) in [(24, 1), (30_000, 1001), (60_000, 1001)] {
+        let timeline = studio.empty.active_mut();
+        timeline.video.rate_num = num;
+        timeline.video.rate_den = den;
+        let fps = timeline.video.rate();
+        timeline.minimum_duration = Some(601.0 / fps);
+        for (start, steps) in [
+            (0.0, [(-1.0, 0), (10.0, 10), (1.0, 11), (-10.0, 1), (-1.0, 0)]),
+            (590.0, [(10.0, 600), (1.0, 601), (1.0, 601), (-1.0, 600), (-10.0, 590)]),
+        ] {
+            studio.seek((start / fps) as f32);
+            for (step, frame) in steps {
+                studio.step_frames(step);
+                assert_eq!(studio.playhead, (f64::from(frame) / fps) as f32);
+            }
+        }
+    }
+}
+
+#[test]
+fn scratch_picture_stays_inside_the_rounded_end() {
+    let end = 290.0 / 30.0;
+    let at = |time| scratch_picture_time(time, end, 30.0);
+    assert_eq!(at(1.25), 1.25);
+    assert_eq!(at(end), (289.0 / 30.0) as f32);
+    assert_eq!(at(end - 0.001), at(end));
+    assert_eq!(scratch_picture_time(1.01, 1.01, 30.0), (29.0 / 30.0) as f32);
+    assert_eq!(scratch_picture_time(0.04, 0.04, 25.0), 0.0);
 }

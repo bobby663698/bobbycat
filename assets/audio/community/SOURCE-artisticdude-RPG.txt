@@ -1,0 +1,10 @@
+artisticdude — RPG Sound Pack (27 selected original WAV Foley and action effects)
+Source page: https://opengameart.org/content/rpg-sound-pack
+Official archive: https://opengameart.org/sites/default/files/rpg_sound_pack.zip
+Archive: 12465564 bytes, SHA-256 f80754a9c04854e30c9da89d0186540ad097309d98b41387b6e83029e2601421
+License: Creative Commons Zero 1.0 Universal (CC0-1.0)
+Legal code: https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt
+The author identifies the pack as their original sound-effect work and confirms
+commercial use without compulsory attribution. The files here are unchanged
+original recordings from the inventory and world folders, plus 3 weapon swings\nand 5 blade effects from the battle folder. Their manifest lists
+the source entry and content digest. No NPC voices or unrelated artwork are included.

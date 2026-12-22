@@ -19,6 +19,9 @@ export struct ClipAudioReviewData {
     peak: string,
     loudness: string,
     suspect: string,
+    normalize_label: string,
+    normalize_detail: string,
+    normalize_ready: bool,
     rows: [string],
 }
 
@@ -45,6 +48,7 @@ export component ClipAudioReviewDialog inherits Modal {
     in property <ClipAudioReviewData> data;
     callback dismissed();
     callback rescanned();
+    callback normalized();
     callback located(int);
 
     open: root.data.open;
@@ -95,6 +99,11 @@ export component ClipAudioReviewDialog inherits Modal {
             color: Theme.fg;
             wrap: word-wrap;
         }
+        if root.data.normalize_detail != "": Text {
+            text: root.data.normalize_detail;
+            color: Theme.fg-muted;
+            wrap: word-wrap;
+        }
         Flickable {
             vertical-stretch: 1;
             min-height: 32px;
@@ -116,6 +125,11 @@ export component ClipAudioReviewDialog inherits Modal {
                 label: I18n.t("clipAudioReview.retest");
                 enabled: !root.data.busy;
                 clicked => { root.rescanned(); }
+            }
+            if root.data.normalize_ready: ReviewButton {
+                label: root.data.normalize_label;
+                enabled: !root.data.busy;
+                clicked => { root.normalized(); }
             }
             close := ReviewButton {
                 label: I18n.t("ai.close");

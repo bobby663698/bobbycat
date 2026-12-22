@@ -6,7 +6,7 @@ import { Theme } from "../theme/theme.slint";
 import { Glyph } from "../icons.slint";
 import { Button, Modal } from "../primitives/modal.slint";
 import { FocusRing } from "../primitives/focus-ring.slint";
-import { Select } from "../primitives/select.slint";
+import { TemplatePicker } from "series-project-templates.slint";
 
 export struct SeriesBrandKitData {
     open: bool,
@@ -80,11 +80,12 @@ export component SeriesBrandKit inherits Rectangle {
 
     property <bool> shown: root.data.open;
     property <bool> busy: root.data.busy;
-    property <bool> has-kit: root.data.kit-index >= 0 && root.data.kit-index < root.data.kit-ids.length;
+    property <bool> has-kit: root.data.kit-index >= 0 && root.data.kit-index < root.data.kit-ids.length
+        && kits.selected-visible;
     property <bool> picker-enabled: root.data.kit-ids.length > 0 && !root.busy;
     property <int> next-ticket;
     property <int> requested-ticket;
-    property <bool> has-preview: root.requested-ticket > 0
+    property <bool> has-preview: root.has-kit && root.requested-ticket > 0
         && root.requested-ticket == root.data.preview-ticket
         && root.data.preview-summary != "";
 
@@ -100,7 +101,7 @@ export component SeriesBrandKit inherits Rectangle {
     changed shown => {
         // Returning from the actual monitor preview keeps its adoption ticket.
         root.requested-ticket = root.shown ? root.data.preview-ticket : 0;
-        if (root.shown) { root.take-focus(); }
+        if (root.shown) { kits.clear-search(); root.take-focus(); }
         else { root.restore-editor-focus(); }
     }
 
@@ -141,6 +142,7 @@ export component SeriesBrandKit inherits Rectangle {
                     if (!root.busy) { root.dismiss(); }
                     return accept;
                 }
+                if (!root.busy && kits.typing) { return reject; }
                 if (root.busy || event.modifiers.control || event.modifiers.alt
                     || event.modifiers.meta || event.text == Key.Delete) { return accept; }
                 return reject;
@@ -166,24 +168,24 @@ export component SeriesBrandKit inherits Rectangle {
                     focus-on-click: false;
                     focus-on-tab-navigation: false;
                     capture-key-pressed(event) => {
-                        if (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift)) {
+                        if (kits.wrap-backward
+                            && (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift))) {
                             cancel.take-focus();
                             return accept;
                         }
                         return reject;
                     }
 
-                    kits := Select {
+                    kits := TemplatePicker {
                         width: parent.width;
                         height: parent.height;
-                        options: root.data.kit-names;
-                        placeholder: I18n.t("series.brandKitEmpty");
+                        names: root.data.kit-names;
+                        noun: I18n.t("series.brandKitTitle");
+                        empty-label: I18n.t("series.brandKitEmpty");
                         enabled: root.picker-enabled;
-                        current: root.has-kit ? root.data.kit-index : -1;
-                        accessible-role: combobox;
-                        accessible-label: I18n.t("series.brandKitSelect");
-                        accessible-enabled: root.picker-enabled;
-                        changed(index) => {
+                        selected: root.data.kit-index;
+                        label: I18n.t("series.brandKitSelect");
+                        picked(index) => {
                             if (index >= 0 && index < root.data.kit-ids.length) {
                                 root.requested-ticket = 0;
                                 root.kit-picked(root.data.kit-ids[index]);
@@ -210,7 +212,7 @@ export component SeriesBrandKit inherits Rectangle {
                         enabled: root.has-kit && !root.busy && index < root.data.available.length
                             && root.data.available[index];
                         checkable: true;
-                        checked: index < root.data.selected.length && root.data.selected[index];
+                        checked: root.has-kit && index < root.data.selected.length && root.data.selected[index];
                         glyph: self.checked ? Glyph.check : Glyph.none;
                         clicked => {
                             root.requested-ticket = 0;

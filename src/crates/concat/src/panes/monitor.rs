@@ -117,6 +117,22 @@ const SCRUB_GAP: std::time::Duration = std::time::Duration::from_millis(250);
 /// asked for: past a pause between a hand's movements, short enough that
 /// the true frame is there by the time anyone looks.
 const SCRUB_REST: std::time::Duration = std::time::Duration::from_millis(120);
+const CATCH_UP_FRAMES: i64 = 4;
+
+pub(crate) fn preview_trace() -> bool {
+    static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *TRACE.get_or_init(|| std::env::var("BOBBYCAT_PREVIEW_TRACE").as_deref() == Ok("1"))
+}
+
+// A rendered still can anchor playback. Only the timing log is optional.
+// The two lanes may finish out of order, or after Play.
+#[derive(Default)]
+struct PreviewTrace {
+    pending: [Option<(i64, u64)>; 2], // requested timeline frame and revision per lane
+    still: Option<(i64, u64, bool)>,  // last accepted still and Picture::exact()
+    after_render: std::cell::Cell<bool>,
+    start: Option<Instant>,
+}
 
 /// The monitor's state.
 #[derive(Default)]
@@ -154,6 +170,7 @@ pub struct MonitorPane {
     asked: Option<Instant>,
     /// How the frames of the current playback arrived.
     cadence: Cadence,
+    trace: PreviewTrace,
     /// The instant last asked for, and when the playhead last moved: a
     /// move within [`SCRUB_GAP`] of the one before is a scrub.
     moved: Option<(f32, std::time::Instant)>,
@@ -230,12 +247,16 @@ impl Cadence {
         }
     }
 
+    fn non_repeated_ready_fps(&self) -> f64 {
+        f64::from(self.shown.saturating_sub(self.repeated)) / self.elapsed.as_secs_f64().max(1e-9)
+    }
+
     fn summary(&self, fps: f64, phase: &str) {
         let rate = f64::from(self.shown) / self.elapsed.as_secs_f64().max(1e-9);
         log::info!(
             "playback {phase}: {fps:.3} timeline fps · {rate:.2} ready fps · {} frames ({} textures) · \
              {} repeated, {} skipped · {} over budget · worst wait {} · avg worker {}, window {} · \
-             shown video layers: {} proxy, {} original · avg texture submit {}",
+             shown video layers: {} proxy, {} original · avg texture submit {} · elapsed_us={} · non_repeated_ready_fps={:.2}",
             self.shown,
             self.textures,
             self.repeated,
@@ -247,6 +268,8 @@ impl Cadence {
             self.reads.proxy,
             self.reads.original,
             concat_log::span(self.composite_submit / self.textures.max(1)),
+            self.elapsed.as_micros(),
+            self.non_repeated_ready_fps(),
         );
     }
 
@@ -263,7 +286,46 @@ impl MonitorPane {
         self.slow_full >= 2
     }
 
+    pub(crate) fn still_rendered(&self) {
+        if self.trace.still.is_some() {
+            self.trace.after_render.set(true);
+        }
+    }
+
+    pub(crate) fn displayed_zero(&self, revision: u64) -> bool {
+        self.trace.still == Some((0, revision, true))
+            && self.trace.after_render.get()
+            && !self.inexact
+            && !self.busy
+            && !self.refining
+    }
+
+    // Only called after a confirmed static draw. It proves the renderer
+    // notifies us, but is never counted as a playback draw.
+    pub(crate) fn first_after_zero(&self, due: i64) -> Option<i64> {
+        self.renderer_seen.set(true);
+        // The still has already reached the renderer, so no draw wait is due.
+        self.next_frame(0, due, 2.0)
+    }
+
+    pub(crate) fn trace_start(&mut self, head: f32, fps: f64, revision: u64) {
+        let target = (f64::from(head) * fps + 1e-6).floor() as i64;
+        let still = match self.trace.still {
+            Some((frame, rev, exact)) => format!(
+                "still_frame={frame} still_revision={rev} still_exact={exact} still_after_render={} needs_refine={}",
+                self.trace.after_render.get(), self.inexact,
+            ),
+            None => "still_frame=unknown still_exact=unknown still_after_render=unknown".to_owned(),
+        };
+        log::info!(
+            "preview start: target={target} head_s={head:.6} fps={fps:.6} revision={revision} {still} busy={} refining={}",
+            self.busy, self.refining,
+        );
+        self.trace.start = Some(Instant::now());
+    }
+
     pub(crate) fn playback_stopped(&mut self, fps: f64) {
+        self.trace.start = None;
         self.slow_full = 0;
         self.asked = None;
         self.drawn.set(None);
@@ -273,6 +335,8 @@ impl MonitorPane {
     fn follow_timeline(&mut self, id: &str) {
         if self.timeline != id {
             id.clone_into(&mut self.timeline);
+            self.trace.pending = [None; 2];
+            self.trace.still = None;
             self.slow_full = 0;
             self.asked = None;
             self.drawn.set(None);
@@ -305,7 +369,7 @@ impl MonitorPane {
         if due == last {
             return None;
         }
-        if due > last && due - last <= 4 {
+        if due > last && due - last <= CATCH_UP_FRAMES {
             if elapsed_frames < 2.0 && self.renderer_seen.get() && self.drawn.get() != Some(last) {
                 return None;
             }
@@ -339,8 +403,14 @@ impl MonitorPane {
         match msg {
             MonitorMsg::Request => self.request(studio, Lane::Main),
             MonitorMsg::Refine => {
-                if self.inexact && !self.busy && !self.refining {
-                    self.request(studio, Lane::Refine);
+                if self.inexact && !self.busy {
+                    if self.refining {
+                        // The previous scrub is still decoding. Its reply will
+                        // request the latest position, exact if it stayed put.
+                        self.wanted = true;
+                    } else {
+                        self.request(studio, Lane::Refine);
+                    }
                 }
             }
             MonitorMsg::Frame(result, spec, Lane::Refine, _) => {
@@ -349,7 +419,7 @@ impl MonitorPane {
                 // on meanwhile has a nearer picture up already, of where it
                 // is now.
                 if (spec.time - f64::from(studio.preview_time())).abs() < 1e-6 {
-                    self.show(result, spec, studio);
+                    self.show(result, spec, studio, Lane::Refine);
                 }
                 if self.wanted && !self.busy {
                     self.request(studio, Lane::Main);
@@ -363,19 +433,20 @@ impl MonitorPane {
                 // Textures: the worker prepares sources and the window submits
                 // the composite. Pixels: the worker also composes the picture.
                 let began = Instant::now();
-                let shown = self.show(result, spec, studio);
+                let shown = self.show(result, spec, studio, Lane::Main);
                 let window = began.elapsed();
                 if let Some(asked) = self.asked.take() {
                     if shown && studio.playing {
+                        // Sample once at picture readiness, before writing trace lines.
+                        let wait = asked.elapsed();
                         if studio.source.is_none() && self.quality_of(studio.project()) == 0 {
-                            self.check_budget(asked.elapsed(), fps);
+                            self.check_budget(wait, fps);
                         }
-                        static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-                        if *TRACE.get_or_init(|| std::env::var("BOBBYCAT_PREVIEW_TRACE").as_deref() == Ok("1")) {
+                        if preview_trace() {
                             log::info!(
                                 "preview prepare: frame={} size={}x{} wait_us={} worker_us={} window_us={} proxy={} original={}",
                                 (spec.time * fps + 1e-6).floor() as i64, spec.width, spec.height,
-                                asked.elapsed().as_micros(), worker.as_micros(), window.as_micros(),
+                                wait.as_micros(), worker.as_micros(), window.as_micros(),
                                 reads.proxy, reads.original,
                             );
                         }
@@ -386,7 +457,7 @@ impl MonitorPane {
                             (spec.time * fps + 1e-6).floor() as i64,
                             fps,
                             asked,
-                            asked.elapsed(),
+                            wait,
                             worker,
                             window,
                         );
@@ -419,10 +490,20 @@ impl MonitorPane {
                 self.request(studio, Lane::Main);
             }
             MonitorMsg::Opened => {
+                self.trace = PreviewTrace::default();
                 self.failed = false;
                 self.blend_warning = None;
             }
             MonitorMsg::Closed => {
+                // The project epoch drops outstanding replies, so neither
+                // lane can wait for one to reset its state after a reopen.
+                self.rest.stop();
+                self.busy = false;
+                self.wanted = false;
+                self.refining = false;
+                self.inexact = false;
+                self.moved = None;
+                self.trace = PreviewTrace::default();
                 self.timeline.clear();
                 self.asked = None;
                 self.parked = None;
@@ -440,6 +521,7 @@ impl MonitorPane {
         result: Result<Picture, String>,
         spec: FrameSpec,
         studio: &mut Studio,
+        lane: Lane,
     ) -> bool {
         let exact = result.as_ref().map_or(true, Picture::exact);
         let mut blend_error = None;
@@ -475,6 +557,10 @@ impl MonitorPane {
         match picture {
             Ok(image) => {
                 self.image = image;
+                self.trace.still = self.trace.pending[lane as usize]
+                    .take()
+                    .map(|(frame, revision)| (frame, revision, exact));
+                self.trace.after_render.set(false);
                 // An exact proxy frame still needs an original after scrubbing.
                 self.inexact = !exact || (spec.nearest && spec.proxy);
                 if let Some(why) = self.changed_blend_warning(blend_error) {
@@ -484,6 +570,7 @@ impl MonitorPane {
                 true
             }
             Err(error) => {
+                self.trace.still = None;
                 log::warn!(
                     "preview: a frame could not be drawn: {error}; the monitor shows the last one it had"
                 );
@@ -616,6 +703,28 @@ impl MonitorPane {
             self.asked = (studio.playing && studio.source.is_none()).then(Instant::now);
         }
         let revision = studio.edit_revision();
+        let mut first = None;
+        // Paused compositions use concat_export::quantise (nearest), unlike transport ticks.
+        self.trace.pending[lane as usize] =
+            (!moving
+                && studio.source.is_none()
+                && studio.hover.is_none()
+                && studio.echo.is_none()
+                && titles_ready)
+                .then(|| ((spec.time * fps).round().max(0.0) as i64, revision));
+        if preview_trace() {
+            if !refine
+                && let Some(asked) = self.asked
+                && let Some(start) = self.trace.start.take()
+            {
+                let frame = (spec.time * fps + 1e-6).floor() as i64;
+                log::info!(
+                    "preview first request: frame={frame} from_start_us={} revision={revision}",
+                    asked.duration_since(start).as_micros(),
+                );
+                first = Some((frame, start, asked));
+            }
+        }
         spawn_frame(
             move || {
                 // On the window's device the frame stays a texture; without
@@ -672,6 +781,12 @@ impl MonitorPane {
                 // The title painter requests a second frame for the same revision.
                 // Only acknowledge the frame that included the completed text layers.
                 let acknowledge = lane == Lane::Main && titles_ready && result.is_ok();
+                if let Some((frame, start, asked)) = first {
+                    log::info!(
+                        "preview first result: frame={frame} decoded={} active={} from_start_us={} revision={revision}",
+                        result.is_ok(), studio.monitor.asked == Some(asked), start.elapsed().as_micros(),
+                    );
+                }
                 studio.handle(Msg::Monitor(MonitorMsg::Frame(result, spec, lane, worker)));
                 if acknowledge {
                     studio.publish_edit_frame(revision, app);
@@ -770,6 +885,49 @@ mod tests {
     }
 
     #[test]
+    fn only_a_settled_exact_zero_of_this_revision_can_start_at_one() {
+        let mut pane = MonitorPane::default();
+        pane.trace.still = Some((0, 7, true));
+        assert!(!pane.displayed_zero(7));
+        pane.still_rendered();
+        assert!(pane.displayed_zero(7));
+        assert!(!pane.displayed_zero(8));
+        pane.inexact = true;
+        assert!(!pane.displayed_zero(7));
+        pane.inexact = false;
+        pane.busy = true;
+        assert!(!pane.displayed_zero(7));
+        pane.busy = false;
+        pane.refining = true;
+        assert!(!pane.displayed_zero(7));
+        pane.refining = false;
+        pane.trace.still = Some((0, 7, false));
+        assert!(!pane.displayed_zero(7));
+        pane.trace.still = Some((2399, 7, true));
+        assert!(!pane.displayed_zero(7));
+    }
+
+    #[test]
+    fn the_first_tick_never_leads_audio_or_loses_a_short_startup_gap() {
+        let mut pane = MonitorPane::default();
+        pane.trace.still = Some((0, 7, true));
+        pane.still_rendered();
+        assert!(pane.displayed_zero(7));
+        assert_eq!(pane.first_after_zero(0), None);
+        assert_eq!(pane.first_after_zero(1), Some(1));
+        assert_eq!(pane.first_after_zero(2), Some(1));
+        assert_eq!(pane.playback_sample(), None);
+        assert_eq!(pane.drawn.get(), None);
+        assert_eq!(pane.next_frame(1, 3, 1.45), None);
+        assert_eq!(pane.next_frame(1, 3, 2.0), Some(2));
+        pane.rendered(1);
+        assert_eq!(pane.next_frame(1, 3, 1.45), Some(2));
+        assert_eq!(pane.first_after_zero(4), Some(1));
+        assert_eq!(pane.first_after_zero(5), Some(5));
+        assert_eq!(pane.next_frame(1, 6, 1.45), Some(6));
+    }
+
+    #[test]
     fn playback_holds_the_undrawn_frame_only_within_the_deadline() {
         let mut pane = MonitorPane::default();
         // A backend with no render notifications must never block the timer.
@@ -792,6 +950,44 @@ mod tests {
         assert_eq!(pane.next_frame(0, 1, 2.0), Some(1));
         pane.rendered(0);
         assert_eq!(pane.next_frame(0, 1, 1.0), Some(1));
+    }
+
+    #[test]
+    fn closing_with_frames_in_flight_does_not_block_the_next_project() {
+        let root = tempfile::tempdir().unwrap();
+        let dirs = concat_host::AppDirs::under(root.path());
+        let mut studio = Studio::new(crate::host::Host::start_in(dirs, None).unwrap());
+        studio.monitor.busy = true;
+        studio.monitor.wanted = true;
+        studio.monitor.refining = true;
+        studio.monitor.inexact = true;
+        studio.monitor.moved = Some((24.0, Instant::now()));
+        studio.monitor.rendered(720);
+        studio.monitor.quality.insert("TL1".into(), 2);
+
+        studio.handle(Msg::Monitor(MonitorMsg::Closed));
+        studio.handle(Msg::Monitor(MonitorMsg::Opened));
+        let pane = &studio.monitor;
+        assert!(!pane.busy && !pane.wanted && !pane.refining && !pane.inexact);
+        assert!(pane.moved.is_none() && pane.drawn.get().is_none());
+        assert!(pane.renderer_seen.get());
+        assert_eq!(pane.quality.get("TL1"), Some(&2));
+    }
+
+    #[test]
+    fn a_scrub_resting_during_an_older_refine_keeps_its_request() {
+        let root = tempfile::tempdir().unwrap();
+        let dirs = concat_host::AppDirs::under(root.path());
+        let mut studio = Studio::new(crate::host::Host::start_in(dirs, None).unwrap());
+        studio.monitor.refining = true;
+        studio.monitor.inexact = true;
+        // The main lane already schedules a new rest when its frame arrives.
+        studio.monitor.busy = true;
+        studio.handle(Msg::Monitor(MonitorMsg::Refine));
+        assert!(!studio.monitor.wanted);
+        studio.monitor.busy = false;
+        studio.handle(Msg::Monitor(MonitorMsg::Refine));
+        assert!(studio.monitor.refining && studio.monitor.wanted && !studio.monitor.busy);
     }
 
     #[test]
@@ -872,6 +1068,7 @@ mod tests {
         assert_eq!(cadence.worst, ms(40));
         assert_eq!(cadence.over_budget, 1);
         assert_eq!(cadence.elapsed, ms(70));
+        assert!((cadence.non_repeated_ready_fps() - 3.0 / 0.070).abs() < 1e-8);
         assert_eq!(cadence.worker, ms(16));
         assert_eq!(cadence.window, ms(12));
         cadence.report(30.0);

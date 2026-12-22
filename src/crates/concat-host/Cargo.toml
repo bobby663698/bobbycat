@@ -67,6 +67,14 @@ memmap2 = "0.9"
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", default-features = false, features = [
+  "Foundation",
+  "Globalization",
+  "Graphics_Imaging",
+  "Media_Ocr",
+  "Storage_Streams",
+  "Win32_System_WinRT",
+] }
 windows-sys = { version = "0.61", features = [
   "Win32_Media",
   "Win32_System_SystemInformation",

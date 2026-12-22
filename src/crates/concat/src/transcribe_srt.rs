@@ -57,7 +57,7 @@ fn main() {
 
 #[test]
 fn maps_trimmed_speech_to_timeline_and_clamps_tail() {
-    let lines = cues(vec![Segment { start: 0.5, end: 5.0, text: " 中文 ".into() }],
+    let lines = cues(vec![Segment { start: 0.5, end: 5.0, text: " 中文 ".into(), words: Vec::new() }],
                      10.0, 2.0, 2.0);
     assert_eq!((lines[0].start, lines[0].end, lines[0].text.as_str()), (10.25, 12.0, "中文"));
     assert!(srt::write(&lines).contains("00:00:10,250 --> 00:00:12,000"));

@@ -34,8 +34,9 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const TEXT_INTERVAL: Duration = Duration::from_millis(40);
 
 enum Action {
-    Send(String, usize, Instant, Option<delivery::Request>, u64, bool, Option<audio::Review>),
+    Send(String, usize, bool, Instant, Option<delivery::Request>, u64, bool, Option<audio::Review>),
     Stop,
+    RecheckTools { reconnect: bool },
     /// Restore an earlier Codex thread by id.
     Resume(String),
     /// Card id and local scope: 0 decline, 1 once, 2 turn, 3 current project.
@@ -57,7 +58,32 @@ fn session_idle(connection: i32, running: bool) -> bool {
     connection == 2 && !running
 }
 
+// Only an explicit null account confirms that sign-in is needed.
+fn check_account(result: &Value) -> ChatResult<()> {
+    match result.get("account") {
+        Some(Value::Null) => Err("auth-required"),
+        None => Err("account-check-failed"),
+        Some(_) => Ok(()),
+    }
+}
+
+// Use the send path's predicates for the before-send scope hint.
+fn draft_scope(draft: &str) -> &'static str {
+    if delivery::advice_only(draft) {
+        "codexChat.scopeAdvice"
+    } else if delivery::requested(draft) {
+        "codexChat.scopePreview"
+    } else if draft.split_whitespace().next() == Some("/审片") {
+        "codexChat.scopeReview"
+    } else {
+        "codexChat.scopeEdit"
+    }
+}
+
 fn reference_line(kind: &str, label: &str, detail: &str) -> String {
+    if matches!(kind, "reference" | "analysis" | "transcript") {
+        return format!("\n[{label}] {}", detail.replace(['\r', '\n'], " "));
+    }
     if crate::i18n::current() == "zh-Hans" {
         match kind {
             "time" => return format!("\n[引用：{label} {detail}]"),
@@ -76,6 +102,7 @@ pub fn bind(app: &App, host: &crate::host::Host) {
     let connection = Rc::new(RefCell::new(None::<Sender<Action>>));
     let ui = app.global::<CodexChat>();
     activity::bind(&ui);
+    ui.on_draft_scope(|draft| draft_scope(draft.as_str()).into());
     ui.on_body_parts(|text| ModelRc::new(VecModel::from(message::parts(text.as_str()))));
 
     // The shell is installed after bind(). Read the same layout as the docks
@@ -138,6 +165,7 @@ pub fn bind(app: &App, host: &crate::host::Host) {
             return;
         }
         ui.set_connection(1);
+        ui.set_editing_tool_state(0);
         ui.set_status_detail("".into());
         let (send, receive) = mpsc::channel();
         let target = app.as_weak();
@@ -150,6 +178,7 @@ pub fn bind(app: &App, host: &crate::host::Host) {
                     let _ = target.upgrade_in_event_loop(move |app| {
                         let ui = app.global::<CodexChat>();
                         ui.set_connection(3);
+                        ui.set_editing_tool_state(0);
                         ui.set_approval_id("".into());
                         ui.set_approval_label("".into());
                         ui.set_approval_scope("".into());
@@ -173,6 +202,25 @@ pub fn bind(app: &App, host: &crate::host::Host) {
 
     let handle = app.as_weak();
     let control = connection.clone();
+    ui.on_recheck_tools(move || {
+        let Some(app) = handle.upgrade() else { return };
+        let ui = app.global::<CodexChat>();
+        if !session_idle(ui.get_connection(), ui.get_running()) || ui.get_switching()
+            || ui.get_agent_id() == "custom" || matches!(ui.get_editing_tool_state(), 4 | 5) {
+            return;
+        }
+        let reconnect = ui.get_editing_tool_state() == 2;
+        if control.borrow().as_ref().is_some_and(|tx| tx.send(Action::RecheckTools { reconnect }).is_ok()) {
+            ui.set_editing_tool_state(4);
+        } else {
+            ui.set_editing_tool_state(0);
+            ui.set_connection(3);
+            ui.set_status_detail("disconnected".into());
+        }
+    });
+
+    let handle = app.as_weak();
+    let control = connection.clone();
     let audio_control = audio::Control::default();
     let stop_audio = audio_control.clone();
     ui.on_send(move |text| {
@@ -185,7 +233,8 @@ pub fn bind(app: &App, host: &crate::host::Host) {
         let files = ui.get_attachments();
         let (text, draft_len) = compose_message(draft, refs.as_str(), files.iter().map(|file| file.path));
         if draft.trim().is_empty() && files.row_count() == 0
-            || !session_idle(ui.get_connection(), ui.get_running()) || ui.get_switching() {
+            || !session_idle(ui.get_connection(), ui.get_running()) || ui.get_switching()
+            || ui.get_editing_tool_state() == 4 {
             return;
         }
         let proposal = if delivery::requested(draft) {
@@ -203,12 +252,14 @@ pub fn bind(app: &App, host: &crate::host::Host) {
                 review = audio_control.arm(draft, epoch, studio.edit_revision(), session.path());
             }
         });
-        ui.set_script_turn(proposal.is_some() || delivery::advice_only(draft));
+        let advice = delivery::advice_only(draft);
+        ui.set_script_turn(proposal.is_some() || advice
+            || draft.split_whitespace().next() == Some("/审片"));
         ui.set_script_status("".into());
         if control
             .borrow()
             .as_ref()
-            .is_some_and(|sender| sender.send(Action::Send(text, draft_len, started, proposal, epoch, open, review)).is_ok())
+            .is_some_and(|sender| sender.send(Action::Send(text, draft_len, advice, started, proposal, epoch, open, review)).is_ok())
         {
             ui.set_draft("".into());
             ui.invoke_reference_clear();
@@ -316,7 +367,8 @@ pub fn bind(app: &App, host: &crate::host::Host) {
     let request_session = move |action: Action| {
         let Some(app) = weak_sessions.upgrade() else { return };
         let ui = app.global::<CodexChat>();
-        if !session_idle(ui.get_connection(), ui.get_running()) || ui.get_switching() { return; }
+        if !session_idle(ui.get_connection(), ui.get_running()) || ui.get_switching()
+            || ui.get_editing_tool_state() == 4 { return; }
         let switching = matches!(action, Action::Resume(_) | Action::NewSession);
         let pending = match &action {
             Action::Resume(id) => id.as_str().into(),
@@ -371,12 +423,20 @@ pub fn bind(app: &App, host: &crate::host::Host) {
     ui.on_reference_add(move |kind, label, detail| {
         let Some(app) = weak_refs.upgrade() else { return };
         let g = app.global::<CodexChat>();
+        let label = if kind == "reference" {
+            let name = std::path::Path::new(label.as_str()).file_name().unwrap_or_default().to_string_lossy();
+            let prefix = if crate::i18n::current() == "zh-Hans" { "参考片时间码" } else { "Reference timecodes" };
+            format!("{prefix} · {name}").into()
+        } else { label };
         let text = g.get_reference_text().to_string()
             + &reference_line(kind.as_str(), label.as_str(), detail.as_str());
         let mut refs: Vec<crate::ui::ChatReference> = g.get_references().iter().collect();
-        refs.push(crate::ui::ChatReference {
-            kind: kind, label: label, detail: detail,
-        });
+        let range = if kind == "reference" {
+            app.global::<crate::ui::OpenFilm>().get_reference_range()
+        } else {
+            Default::default()
+        };
+        refs.push(crate::ui::ChatReference { kind, label, detail, range });
         g.set_references(slint::ModelRc::new(slint::VecModel::from(refs)));
         g.set_reference_text(text.into());
     });
@@ -687,11 +747,9 @@ impl Server {
         let result = self.call(
             "account/read",
             json!({"refreshToken": false}),
-            "auth-required",
+            "account-check-failed",
         )?;
-        if result["account"].is_null() {
-            return Err("auth-required");
-        }
+        check_account(&result)?;
         // Check approval settings and local reader launchers. Never change global config.
         let result = self.call(
             "config/read",
@@ -998,7 +1056,12 @@ impl Turn {
                 }
                 let outcome = item_status(item, false);
                 if outcome == 2 {
-                    let hint = if export || (item["server"] == "bobbycat" && item["tool"] == "export_start") {
+                    let failure = editor_failure(item);
+                    let hint = if failure == "codexChat.editDisconnected" {
+                        "剪辑服务中断，请复检后核对时间线"
+                    } else if failure == "codexChat.editInvalid" {
+                        "工具参数无效，请核对片段和时间"
+                    } else if export || (item["server"] == "bobbycat" && item["tool"] == "export_start") {
                         "导出异常，请检查导出状态和目标目录"
                     } else if item["server"] == "bobbycat" {
                         "操作失败，请核对工程和素材"
@@ -1049,6 +1112,8 @@ fn item_status(item: &Value, pending: bool) -> i32 {
         || item["success"] == false
         || !item["error"].is_null()
         || item["result"]["isError"] == true
+        || (item["type"] == "mcpToolCall" && item["server"] == "bobbycat"
+            && item["result"]["structuredContent"]["error"].is_object())
         || item["exitCode"].as_i64().is_some_and(|code| code != 0)
         || item["result"]["structuredContent"]["state"] == "failed"
     {
@@ -1062,6 +1127,41 @@ fn item_status(item: &Value, pending: bool) -> i32 {
     } else {
         1
     }
+}
+
+// Only transport failures of this window's tools can revoke readiness.
+// Never display the raw error: it can contain local paths or tool arguments.
+fn editor_failure(item: &Value) -> &'static str {
+    if item["type"] != "mcpToolCall" || item["server"] != "bobbycat" || item_status(item, false) != 2 {
+        return "";
+    }
+    let result = &item["result"];
+    let error = &result["structuredContent"]["error"];
+    match error["code"].as_str() {
+        Some("invalid" | "parse") => return "codexChat.editInvalid",
+        Some("unauthorized") => return "codexChat.editDisconnected",
+        Some("failed") | None => {}
+        Some(_) => return "",
+    }
+    let message = error["message"].as_str()
+        .or_else(|| item["error"]["message"].as_str())
+        .or_else(|| item["error"].as_str())
+        .or_else(|| result["content"][0]["text"].as_str())
+        .unwrap_or_default().to_ascii_lowercase();
+    if ["invalid arguments", "invalid params", "invalid tool input", "missing field", "code: invalid"]
+        .iter().any(|s| message.contains(s)) {
+        return "codexChat.editInvalid";
+    }
+    if ["the connection to the bobbycat server failed", "could not reach the bobbycat server",
+        "connection lost", "connection closed", "connection refused", "connection reset",
+        "transport closed", "transport is closed", "channel closed", "broken pipe",
+        "server disconnected", "server is disconnected", "mcp server unavailable",
+        "unknown mcp server", "mcp server not found", "mcp client for `bobbycat` failed",
+        "timed out awaiting tools/call", "os error 10061", "os error 10054"]
+        .iter().any(|s| message.contains(s)) {
+        return "codexChat.editDisconnected";
+    }
+    ""
 }
 
 // Display only a short receipt. Raw results may contain private paths or encoded images.
@@ -1178,6 +1278,7 @@ fn process_row(item: &Value, pending: bool) -> Option<CodexChatMessage> {
         detail: detail.into(),
         status,
         clip_id: privacy::text(clip).into(),
+        failure_key: if pending { "" } else { editor_failure(item) }.into(),
         ..Default::default()
     })
 }
@@ -1304,6 +1405,10 @@ fn publish_process(
         let ui = app.global::<CodexChat>();
         if ui.get_thread_id() != thread.as_str() {
             return;
+        }
+        if method == "item/completed" && row.failure_key == "codexChat.editDisconnected" {
+            ui.set_editing_tool_state(2);
+            log::warn!("Codex MCP window lost; explicit read-only recheck required");
         }
         let model = ui.get_messages();
         let Some(rows) = model.as_any().downcast_ref::<VecModel<CodexChatMessage>>() else {
@@ -1813,6 +1918,7 @@ fn finish_session_switch(target: &Weak<App>, thread: &str, result: ChatResult<Ve
                 regroup(&ui);
                 activity::refresh(&ui);
                 delivery::resume(&ui);
+                ui.set_editing_tool_state(4);
                 ui.set_status_detail("".into());
             }
             Err(detail) => ui.set_status_detail(detail.into()),
@@ -2002,13 +2108,14 @@ fn chat_session(target: &Weak<App>, receive: Receiver<Action>, bridge: Option<&c
         let _ = target.upgrade_in_event_loop(|app| {
             let ui = app.global::<CodexChat>();
             ui.set_connection(1);
+            ui.set_editing_tool_state(0);
             ui.set_running(false);
             ui.set_progress(progress("正在重连","wait"));
         });
     }
 }
 
-// 0 unverified, 1 read/apply/undo, 2 unavailable, 3 timeline read only confirmed.
+// 0 unverified, 1 read/apply/undo, 2 unavailable, 3 timeline read only confirmed, 4 checking.
 // One complete inventory from this window's server. Never combine different servers.
 fn editor_tool_state(status: &Value) -> i32 {
     if !status["nextCursor"].is_null() {
@@ -2038,6 +2145,39 @@ fn editor_tool_state(status: &Value) -> i32 {
         (true, false, _) => 3,
         _ => 2,
     }
+}
+
+// A cached tool list is not a health check. Ask the same Codex thread to
+// read the version and verify that the responder is this window's private API.
+fn verified_state(inventory: i32, version: &Value, address: &str) -> i32 {
+    let mcp = &version["structuredContent"]["mcp"];
+    if version["isError"] != true && mcp["mode"] == "window" && mcp["address"] == address {
+        inventory
+    } else {
+        2
+    }
+}
+
+fn check_editor_tools(
+    server: &mut Server, target: &Weak<App>, thread: &str, bridge: Option<&concat_server::Server>,
+) {
+    let mut check = || {
+        let Some(address) = bridge.and_then(|s| s.json_addr()) else { return 5 };
+        let Ok(list) = server.call("mcpServerStatus/list", json!({"limit": 100}), "tools-status-failed")
+            else { return 0 };
+        let state = editor_tool_state(&list);
+        if !matches!(state, 1 | 3) { return state; }
+        let params = json!({"threadId": thread, "server": "bobbycat", "tool": "concat_version", "arguments": {}});
+        match server.call("mcpServer/tool/call", params, "tools-probe-failed") {
+            Ok(version) => verified_state(state, &version, &address.to_string()),
+            Err(_) => 2,
+        }
+    };
+    let state = check();
+    log::info!("Codex MCP window check state={state}");
+    let _ = target.upgrade_in_event_loop(move |app| {
+        app.global::<CodexChat>().set_editing_tool_state(state);
+    });
 }
 
 fn connected(target: &Weak<App>, receive: &Receiver<Action>, last: &mut String,
@@ -2104,20 +2244,14 @@ fn connected(target: &Weak<App>, receive: &Receiver<Action>, last: &mut String,
                 regroup(&ui);
                 activity::refresh(&ui);
                 delivery::resume(&ui);
-                ui.set_editing_tool_state(0);
+                ui.set_editing_tool_state(4);
                 ui.set_connection(2);
                 ui.set_status_detail("".into());
             })
             .map_err(|_| "disconnected")?;
     }
 
-    let tool_state = match server.call("mcpServerStatus/list", json!({"limit": 100}), "tools-status-failed") {
-        Ok(status) => editor_tool_state(&status),
-        Err(_) => 0,
-    };
-    let _ = target.upgrade_in_event_loop(move |app| {
-        app.global::<CodexChat>().set_editing_tool_state(tool_state);
-    });
+    check_editor_tools(&mut server, target, &thread, bridge);
 
     // Read the real model list once so the picker shows this install's
     // models. A failure here is not fatal: the plain chat still works.
@@ -2201,7 +2335,7 @@ fn connected(target: &Weak<App>, receive: &Receiver<Action>, last: &mut String,
         }
         let mut answer = None;
         match receive.try_recv() {
-            Ok(Action::Send(text, draft_len, started, proposal, epoch, open, review)) if active.is_none() => {
+            Ok(Action::Send(text, draft_len, advice, started, proposal, epoch, open, review)) if active.is_none() => {
                 if turn_epoch != epoch && grants.finish(true) { publish_grants(target, &grants); }
                 turn_epoch = epoch;
                 open_project = open;
@@ -2222,7 +2356,7 @@ fn connected(target: &Weak<App>, receive: &Receiver<Action>, last: &mut String,
                 if let Some(req) = &proposal {
                     input.push_str(&req.context);
                 }
-                advice_only = delivery::advice_only(&text[..draft_len]);
+                advice_only = advice;
                 if advice_only {
                     input.push_str("\n用户仅询问方案。不要执行命令、编辑、保存、生成媒体或导出。");
                 }
@@ -2280,9 +2414,11 @@ fn connected(target: &Weak<App>, receive: &Receiver<Action>, last: &mut String,
                         "threadId": id, "includeTurns": true
                     }), "history-failed")
                 });
-                log::info!("Codex session switch completed success={}", result.is_ok());
-                if result.is_ok() { last.clone_from(&thread); clear_approval(target); }
+                let switched = result.is_ok();
+                log::info!("Codex session switch completed success={switched}");
+                if switched { last.clone_from(&thread); clear_approval(target); }
                 finish_session_switch(target, &thread, result);
+                if switched { check_editor_tools(&mut server, target, &thread, bridge); }
             }
             Ok(Action::SetModel(model, effort)) => {
                 chosen_model = model;
@@ -2295,6 +2431,15 @@ fn connected(target: &Weak<App>, receive: &Receiver<Action>, last: &mut String,
             }
             // A blocking thread/list call would consume turn events, including
             // turn/completed, while waiting for its own response.
+            Ok(Action::RecheckTools { reconnect }) if active.is_none() => {
+                // A dead stdio child still appears in the cached inventory. Only
+                // reload this chat worker's clients on explicit recovery. Never
+                // repeat the failed edit or infer readiness from reload alone.
+                if reconnect && bridge.is_some() {
+                    let _ = server.call("config/mcpServer/reload", json!({}), "tools-reload-failed");
+                }
+                check_editor_tools(&mut server, target, &thread, bridge);
+            }
             Ok(Action::RefreshSessions) if active.is_none() => {
                 refresh_sessions(&mut server, target, &thread);
             }
@@ -2307,6 +2452,7 @@ fn connected(target: &Weak<App>, receive: &Receiver<Action>, last: &mut String,
                     thread = id.to_owned();
                     last.clone_from(&thread);
                     finish_session_switch(target, &thread, Ok(Vec::new()));
+                    check_editor_tools(&mut server, target, &thread, bridge);
                     refresh_sessions(&mut server, target, &thread);
                 } else {
                     finish_session_switch(target, &thread, Err("new-session-failed"));
@@ -2333,6 +2479,7 @@ fn connected(target: &Weak<App>, receive: &Receiver<Action>, last: &mut String,
             }
             Err(TryRecvError::Disconnected) => return Ok(()),
             Ok(Action::Send(..)) | Ok(Action::Resume(_)) | Ok(Action::RefreshSessions)
+            | Ok(Action::RecheckTools { .. })
             | Ok(Action::NewSession) | Ok(Action::ArchiveSession(_))
             | Err(TryRecvError::Empty) => {}
         }
@@ -2531,6 +2678,13 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn only_an_explicit_null_account_requires_sign_in() {
+        assert_eq!(super::check_account(&json!({"account": null})), Err("auth-required"));
+        assert_eq!(super::check_account(&json!({})), Err("account-check-failed"));
+        assert_eq!(super::check_account(&json!(null)), Err("account-check-failed"));
+    }
+
+    #[test]
     fn editor_tool_state_needs_one_complete_editing_server() {
         use super::editor_tool_state as state;
         let page = |tools: serde_json::Value| json!({"data":[{"name":"bobbycat","tools":tools}]});
@@ -2553,6 +2707,60 @@ mod tests {
         assert_eq!(state(&split), 3);
         split["data"][1]["name"] = json!("bobbycat");
         assert_eq!(state(&split), 0);
+    }
+
+    #[test]
+    fn editor_readiness_requires_a_live_probe_of_the_same_window() {
+        use super::verified_state;
+        let address = "127.0.0.1:59999";
+        let mut reply = json!({"structuredContent":{"mcp":{"mode":"window","address":address}}});
+        assert_eq!(verified_state(1, &reply, address), 1);
+        assert_eq!(verified_state(3, &reply, address), 3);
+        assert_eq!(verified_state(1, &reply, "127.0.0.1:60000"), 2);
+        assert_eq!(verified_state(1, &json!({}), address), 2);
+        reply["isError"] = json!(true);
+        assert_eq!(verified_state(1, &reply, address), 2);
+        reply["isError"] = json!(false);
+        reply["structuredContent"]["mcp"]["mode"] = json!("headless");
+        assert_eq!(verified_state(1, &reply, address), 2);
+    }
+
+    #[test]
+    fn editor_transport_failure_is_distinct_from_invalid_input_and_other_servers() {
+        use super::{editor_failure, process_row};
+        let mut item = json!({"type":"mcpToolCall","server":"bobbycat","tool":"timeline_read",
+            "status":"failed","error":{"message":"tools/call failed: Transport closed"}});
+        assert_eq!(editor_failure(&item), "codexChat.editDisconnected");
+        assert!(process_row(&item, true).unwrap().failure_key.is_empty());
+        item["server"] = json!("other");
+        assert_eq!(editor_failure(&item), "");
+        item["server"] = json!("bobbycat");
+        item["error"] = json!({"message":"Invalid arguments: missing field path"});
+        assert_eq!(editor_failure(&item), "codexChat.editInvalid");
+        item["error"] = json!(null);
+        item["status"] = json!("completed");
+        item["result"] = json!({"structuredContent":{"error":{
+            "code":"failed","message":"the connection to the BobbyCat server failed: the server hung up"}}});
+        let row = process_row(&item, false).unwrap();
+        assert_eq!(row.status, 2);
+        assert_eq!(row.failure_key.as_str(), "codexChat.editDisconnected");
+        for code in ["notOpen", "busy", "refused", "cancelled", "notFound"] {
+            item["result"]["structuredContent"]["error"]["code"] = json!(code);
+            assert_eq!(editor_failure(&item), "");
+        }
+        item["result"] = json!({"isError":true,"content":[{"text":"invalid arguments (code: invalid)"}]});
+        assert_eq!(editor_failure(&item), "codexChat.editInvalid");
+        item["result"] = json!({"isError":true,"content":[{"text":"could not decode clip"}]});
+        assert_eq!(editor_failure(&item), "");
+    }
+
+    #[test]
+    fn draft_scope_uses_the_actual_advice_preview_and_review_routes() {
+        assert_eq!(super::draft_scope("只给建议，加字幕"), "codexChat.scopeAdvice");
+        assert_eq!(super::draft_scope("/对比 两个片头"), "codexChat.scopePreview");
+        assert_eq!(super::draft_scope("加字幕"), "codexChat.scopePreview");
+        assert_eq!(super::draft_scope("/审片 取帧"), "codexChat.scopeReview");
+        assert_eq!(super::draft_scope("/粗剪 20 秒"), "codexChat.scopeEdit");
     }
 
     #[test]
@@ -2704,6 +2912,16 @@ mod tests {
         e["params"]["turnId"]=json!("work");
         turn.activity("x",&e,limit);
         assert_eq!(turn.deadline,limit);
+    }
+
+    #[test]
+    fn explicit_citations_only_send_the_selected_text_with_the_source_range() {
+        let line = super::reference_line("transcript", "文稿 · m3 · 1.00–2.00s", "第一句\n补充");
+        assert_eq!(line, "\n[文稿 · m3 · 1.00–2.00s] 第一句 补充");
+        let draft = "剪去停顿";
+        let (text, _) = super::compose_message(draft, &line, ["E:/只给建议/访谈.mp4"].into_iter());
+        assert!(!super::delivery::advice_only(draft));
+        assert!(text.ends_with(&line));
     }
 
     #[test]

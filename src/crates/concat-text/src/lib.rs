@@ -352,7 +352,7 @@ impl Default for Fonts {
 /// installed it. The window embeds the same five files (concat/ui/app.slint).
 /// Licensed under the SIL Open Font License; see fonts/LICENSE-HankenGrotesk.txt.
 pub const BUNDLED_FAMILY: &str = "Hanken Grotesk";
-const BUNDLED: [&[u8]; 5] = [
+static BUNDLED: [&[u8]; 5] = [
     include_bytes!("../fonts/HankenGrotesk-Regular.ttf"),
     include_bytes!("../fonts/HankenGrotesk-Medium.ttf"),
     include_bytes!("../fonts/HankenGrotesk-SemiBold.ttf"),
@@ -369,7 +369,7 @@ const BUNDLED: [&[u8]; 5] = [
 /// (regular) weight: fontdb sets no variation axes. Kosugi Maru carries
 /// Japanese, Secular One and Rubik Scribble Hebrew. The window registers the
 /// same bytes for its preset cards (concat's fonts.rs).
-pub const BASE_FONTS: [&[u8]; 51] = [
+pub static BASE_FONTS: [&[u8]; 62] = [
     include_bytes!("../fonts/Inter-Regular.ttf"),
     include_bytes!("../fonts/Inter-SemiBold.ttf"),
     include_bytes!("../fonts/Inter-Bold.ttf"),
@@ -421,6 +421,17 @@ pub const BASE_FONTS: [&[u8]; 51] = [
     include_bytes!("../fonts/SmileySans-Oblique.ttf"),
     include_bytes!("../fonts/fusion-pixel-12px-proportional-zh_hans.otf"),
     include_bytes!("../fonts/Iansui-Regular.ttf"),
+    include_bytes!("../fonts/LiuJianMaoCao-Regular.ttf"),
+    include_bytes!("../fonts/ZhiMangXing-Regular.ttf"),
+    include_bytes!("../fonts/LXGWWenKaiMonoTC-Light.ttf"),
+    include_bytes!("../fonts/LXGWWenKaiMonoTC-Regular.ttf"),
+    include_bytes!("../fonts/LXGWWenKaiMonoTC-Bold.ttf"),
+    include_bytes!("../fonts/Poppins-Regular.ttf"),
+    include_bytes!("../fonts/Poppins-Italic.ttf"),
+    include_bytes!("../fonts/Poppins-Bold.ttf"),
+    include_bytes!("../fonts/Lato-Regular.ttf"),
+    include_bytes!("../fonts/Lato-Italic.ttf"),
+    include_bytes!("../fonts/Lato-Bold.ttf"),
 ];
 
 /// Noto Sans CJK SC, cut to GB 2312, Big5 level 1, JIS X 0208, KS X 1001's
@@ -548,7 +559,7 @@ impl Fonts {
             db.load_fonts_dir("/System/Library/Fonts");
         }
         for face in BUNDLED.iter().chain(BASE_FONTS.iter()) {
-            db.load_font_data(face.to_vec());
+            db.load_font_source(fontdb::Source::Binary(Arc::new(*face)));
         }
         for face in SCRIPT_FALLBACKS {
             db.load_font_source(fontdb::Source::Binary(Arc::new(face)));
@@ -1112,6 +1123,12 @@ impl Setter<'_> {
                 || fitted.is_none()
                 || self.set(para, line_start..end, false).width <= max_w;
             if !fits && let Some(last) = fitted {
+                // Only reconsider a paragraph that would end on its second line.
+                let last = if lines.is_empty() && at == text.len() && !text.contains(MANDATORY) {
+                    self.balance_cjk_orphan(para, line_start..end, last, max_w).unwrap_or(last)
+                } else {
+                    last
+                };
                 lines.push(self.set(para, line_start..trimmed(line_start, last), true));
                 line_start = last;
             }
@@ -1126,6 +1143,43 @@ impl Setter<'_> {
             lines.push(self.set(para, line_start..line_start, true));
         }
         lines
+    }
+
+    /// Move only an automatic break leaving a single CJK character. Keep the original
+    /// byte ranges for styling and timed words, and measure both sides with their runs.
+    fn balance_cjk_orphan(
+        &self, para: &Paragraph<'_>, range: Range<usize>, last: usize, max_w: f32,
+    ) -> Option<usize> {
+        let cjk = |ch: char| matches!(ch.script(),
+            Script::Han | Script::Hiragana | Script::Katakana | Script::Hangul);
+        let mut tail = para.text.get(last..range.end)?.chars();
+        if !cjk(tail.next()?) || tail.next().is_some() {
+            return None;
+        }
+        let text = &para.text[range.clone()];
+        if !text.chars().all(|ch| cjk(ch) || "，。、：；！？".contains(ch)) {
+            return None;
+        }
+        let mut best: Option<(usize, f32)> = None;
+        for (cut, kind) in unicode_linebreak::linebreaks(text) {
+            if kind != BreakOpportunity::Allowed
+                || text[..cut].chars().nth(1).is_none() || text[cut..].chars().nth(1).is_none()
+            {
+                continue;
+            }
+            let at = range.start + cut;
+            let left = self.set(para, range.start..at, false).width;
+            let right = self.set(para, at..range.end, false).width;
+            // Both must fit, with the shorter line at least two thirds of the longer.
+            if left.max(right) > max_w || left.min(right) * 1.5 < left.max(right) {
+                continue;
+            }
+            let gap = (left - right).abs();
+            if best.is_none_or(|(_, previous)| gap < previous) {
+                best = Some((at, gap));
+            }
+        }
+        best.map(|(at, _)| at)
     }
 
     /// How tall a line of `range` stands: the tallest ascent and descent
@@ -2204,6 +2258,17 @@ mod tests {
     }
 
     #[test]
+    fn bundled_font_database_borrows_static_face_bytes() {
+        let fonts = Fonts::bundled();
+        for expected in [BUNDLED[0], BASE_FONTS[0], BASE_FONTS[BASE_FONTS.len() - 1]] {
+            assert!(fonts.db.faces().any(|face| {
+                fonts.db.with_face_data(face.id, |data, _| std::ptr::eq(data, expected))
+                    .unwrap_or(false)
+            }));
+        }
+    }
+
+    #[test]
     fn the_families_on_offer_are_sorted_once_each_and_include_the_bundled_face() {
         let families = Fonts::new().families();
         assert!(families.iter().any(|name| name == BUNDLED_FAMILY));
@@ -2752,6 +2817,56 @@ mod tests {
         assert_eq!(quoted, bundled);
     }
 
+    /// New OFL title fonts are resolved by their own embedded face, with
+    /// every sample character cast in that face and actually painted.
+    #[test]
+    fn supplemental_title_fonts_pick_and_paint_their_own_faces_without_system_fonts() {
+        let fonts = Fonts::with_system(false);
+        let families = fonts.families();
+        let cases = [
+            ("Liu Jian Mao Cao", "LiuJianMaoCao-Regular", 400.0, false, "中文字幕剪辑"),
+            ("Zhi Mang Xing", "ZhiMangXing-Regular", 400.0, false, "中文字幕剪辑"),
+            ("LXGW WenKai Mono TC", "LXGWWenKaiMonoTC-Light", 300.0, false, "中文影片剪輯"),
+            ("LXGW WenKai Mono TC", "LXGWWenKaiMonoTC-Regular", 400.0, false, "中文影片剪輯"),
+            ("LXGW WenKai Mono TC", "LXGWWenKaiMonoTC-Bold", 700.0, false, "中文影片剪輯"),
+            ("Poppins", "Poppins-Regular", 400.0, false, "BobbyCat 123"),
+            ("Poppins", "Poppins-Italic", 400.0, true, "BobbyCat 123"),
+            ("Poppins", "Poppins-Bold", 700.0, false, "BobbyCat 123"),
+            ("Lato", "Lato-Regular", 400.0, false, "BobbyCat 123"),
+            ("Lato", "Lato-Italic", 400.0, true, "BobbyCat 123"),
+            ("Lato", "Lato-Bold", 700.0, false, "BobbyCat 123"),
+        ];
+        for (family, postscript, weight, italic, sample) in cases {
+            assert!(families.iter().any(|name| name == family), "{family}");
+            let title = TitleStyle {
+                font_family: family.to_owned(),
+                font_weight: weight,
+                italic,
+                shadow: false,
+                ..style(sample)
+            };
+            let expected = fonts.db.faces()
+                .find(|face| face.post_script_name == postscript)
+                .unwrap_or_else(|| panic!("embedded face missing: {postscript}"));
+            let picked = fonts.pick(&title).expect("pick");
+            assert_eq!(picked, expected.id, "selected unexpected face: {postscript}");
+
+            let casting = fonts.cast(&title).expect("cast");
+            let own = casting.owns[0];
+            let (data, index) = &casting.faces[own];
+            let face = ttf_parser::Face::parse((**data).as_ref(), *index).expect("parse");
+            for (at, character) in sample.char_indices() {
+                if !character.is_whitespace() {
+                    assert_eq!(casting.paragraphs[0][at], own, "{postscript}: fallback {character}");
+                    assert!(face.glyph_index(character).is_some(), "{postscript}: missing {character}");
+                }
+            }
+            let out = render(&fonts, &title, 640, 360).expect("render");
+            assert!(out.block_width > 0 && out.block_height > 0, "{postscript}");
+            assert!(opaque_pixels(&out.png) > 100, "{postscript}");
+        }
+    }
+
     /// A missing family falls back to a system face and still paints words.
     #[test]
     fn a_title_paints_something_with_a_fallback_face() {
@@ -3080,6 +3195,51 @@ mod tests {
         let wrapped = render(&fonts, &narrow, 640, 360).expect("renders");
         assert!(wrapped.block_height > one.block_height, "it wrapped");
         assert_eq!(wrapped.words.len(), content.chars().count());
+    }
+
+    #[test]
+    fn portrait_cjk_orphan_balances_at_the_colon_but_preserves_manual_breaks() {
+        let fonts = Fonts::bundled();
+        // R12 portrait c37: 11 full-width glyphs at 96 px, in a 972 px box.
+        let layout = |content| {
+            let title = TitleStyle {
+                font_family: BUNDLED_FAMILY.into(),
+                font_size: 0.05,
+                font_weight: 600.,
+                max_width: 0.9,
+                stroke_width: 0.0015,
+                ..style(content)
+            };
+            render_frame(&fonts, &title, 1080, 1920).unwrap().words
+        };
+        let automatic = layout("派生验收：保留手工字幕");
+        assert_eq!(automatic, layout("派生验收：\n保留手工字幕"));
+        let manual = layout("派生验收：保留手工字\n幕");
+        assert_eq!(manual, layout("派生验收：保留手工字\u{2028}幕"));
+        let last_row = |boxes: &[WordRect]| {
+            let y = boxes.last().unwrap().y;
+            boxes.iter().filter(|word| word.y == y).count()
+        };
+        assert_eq!(last_row(&automatic), 6);
+        assert_eq!(last_row(&manual), 1);
+        assert!(automatic.iter().map(|w| w.width).eq(manual.iter().map(|w| w.width)));
+    }
+
+    #[test]
+    fn cjk_orphan_keeps_the_existing_break_if_a_styled_word_cannot_move() {
+        let fonts = Fonts::bundled();
+        let mut title = style("春夏秋冬");
+        title.font_size = 0.1;
+        title.max_width = 0.31;
+        // A 124 px box fits 3 × 40 px, but the final 120 px glyph must stand alone.
+        title.runs = vec![TitleRun {
+            start: 3, end: 4, font_scale: Some(3.), ..TitleRun::default()
+        }];
+        let out = render_frame(&fonts, &title, 400, 400).unwrap();
+        assert_eq!(out.words.len(), 4);
+        assert_eq!(out.words[0].y, out.words[2].y);
+        assert!(out.words[3].y > out.words[2].y);
+        assert_eq!(out.block_width, 124);
     }
 
     /// A line separator inside a paragraph breaks the line.

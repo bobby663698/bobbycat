@@ -100,6 +100,14 @@ Name: "indonesian"; MessagesFile: "languages\Indonesian.isl"
 Name: "urdu"; MessagesFile: "languages\Urdu.isl"
 Name: "vietnamese"; MessagesFile: "languages\Vietnamese.isl"
 
+[CustomMessages]
+SafeGraphicsShortcut=BobbyCat (safe graphics)
+chinesesimplified.SafeGraphicsShortcut=BobbyCat（安全图形模式）
+chinesetraditional.SafeGraphicsShortcut=BobbyCat（安全圖形模式）
+
+[InstallDelete]
+Type: files; Name: "{autoprograms}\BobbyCat (safe graphics)"
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
@@ -111,7 +119,7 @@ Source: "..\icons\bobbycat.ico"; DestDir: "{app}"; Flags: ignoreversion
 Name: "{autoprograms}\BobbyCat"; Filename: "{app}\bobbycat.exe"; IconFilename: "{app}\bobbycat.ico"
 ; The way in when a graphics driver draws the window as coloured squares:
 ; it turns off Settings > General > Draw on the GPU, which that window hides.
-Name: "{autoprograms}\BobbyCat (safe graphics)"; Filename: "{app}\bobbycat.exe"; Parameters: "--software"; IconFilename: "{app}\bobbycat.ico"
+Name: "{autoprograms}\{cm:SafeGraphicsShortcut}"; Filename: "{app}\bobbycat.exe"; Parameters: "--software"; IconFilename: "{app}\bobbycat.ico"
 Name: "{autodesktop}\BobbyCat"; Filename: "{app}\bobbycat.exe"; IconFilename: "{app}\bobbycat.ico"; Tasks: desktopicon
 
 [Run]

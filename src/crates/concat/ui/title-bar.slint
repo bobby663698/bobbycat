@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah and BobbyCat contributors
 
+import { Tip } from "primitives/tooltip.slint";
 import { I18n } from "i18n.slint";
 import { Button, FocusButton } from "primitives/modal.slint";
 import { Theme } from "theme/theme.slint";
@@ -86,6 +87,7 @@ component HeaderIconButton inherits Rectangle {
     in property <Glyph> glyph;
 
     callback clicked();
+    Tip { text: I18n.t("sessionRail.openSettings"); active: touch.has-hover; }
 
     width: 24px;
     height: 24px;
@@ -159,6 +161,7 @@ export component TitleBar inherits Rectangle {
     callback open-settings();
     /// A view was picked from the add-panel list.
     callback add-pane(kind: PaneKind);
+    in property <bool> inspector-visible;
     in property <bool> session-rail-visible;
     callback session-rail-toggled();
     in property <bool> codex-chat-available;
@@ -268,26 +271,17 @@ export component TitleBar inherits Rectangle {
 
         title-space := Rectangle { horizontal-stretch: 1; }
 
-        // Beside Settings, because it is the same sort of thing: neither one
-        // is about the project, both are about the window you are looking at
-        // it through. A seat's own corner button changes or closes that seat;
-        // this is the only place a seat can be brought into existence, which
-        // is why it lives on the window and not in a pane.
         if !root.minimal && !root.covered: VerticalLayout {
             alignment: center;
             AddPaneButton {
                 added(kind) => { root.add-pane(kind); }
+                inspector-visible: root.inspector-visible;
+                sessions-visible: root.session-rail-visible;
+                toggle-sessions => { root.session-rail-toggled(); }
+                open-settings => { root.open-settings(); }
             }
         }
-
-        // The one control that is on both screens, and the theme's sun and
-        // moon gave it the job when they moved into Settings > Appearance.
-        // Nothing behind this gear needs a project — a theme, a transcriber
-        // model, a voice, a version number are all facts about the
-        // application — so the launch screen has no reason to be shut out of
-        // it, and every reason not to be: it is now the only way through to
-        // the theme.
-        if !root.covered: VerticalLayout {
+        if root.minimal && !root.covered: VerticalLayout {
             alignment: center;
             HeaderIconButton {
                 glyph: Glyph.settings;
@@ -297,60 +291,19 @@ export component TitleBar inherits Rectangle {
 
         if !root.minimal && !root.covered: VerticalLayout {
             alignment: center;
-            padding-left: Theme.space-xs;
-
-            FocusButton {
-                label: I18n.t("sessionRail.title");
-                glyph: Glyph.rows;
-                square: true;
-                border-color: root.session-rail-visible ? Theme.accent : Theme.line;
-                clicked => { root.session-rail-toggled(); }
-            }
-        }
-
-        if !root.minimal && !root.covered: VerticalLayout {
-            alignment: center;
             padding-left: 4px;
 
             ai-entry := Button {
-                label: I18n.t("studio.askForCut");
-                ai-menu := PopupWindow {
-                    x: parent.width - self.width;
-                    y: parent.height + 4px;
-                    width: 204px;
-                    height: 92px;
-                    close-policy: close-on-click-outside;
-                    Rectangle {
-                        border-radius: Theme.r;
-                        background: Theme.bg-overlay;
-                        border-color: Theme.line-strong;
-                        border-width: 1px;
-                        VerticalLayout {
-                            padding: 8px;
-                            spacing: 4px;
-                            FocusButton {
-                                block: true;
-                                glyph: Glyph.chat;
-                                label: I18n.t("codexChat.title");
-                                border-color: root.codex-chat-open ? Theme.accent : Theme.line;
-                                clicked => { ai-menu.close(); root.codex-chat-toggled(); }
-                            }
-                            FocusButton {
-                                block: true;
-                                glyph: Glyph.sparkle;
-                                label: I18n.t("studio.askForCut");
-                                clicked => { ai-menu.close(); root.ai-opened(); }
-                            }
-                        }
-                    }
-                }
+                label: I18n.t(root.codex-chat-available ? "app.chatLabel" : "studio.askForCut");
                 glyph: Glyph.sparkle;
-                square: root.width < 1100px;
+                square: root.width < 880px;
+                ghost: true;
+                border-width: 1px;
                 accessible-role: button;
                 accessible-label: self.label;
-                accessible-action-default => { if (root.codex-chat-available) { ai-menu.show(); } else { root.ai-opened(); } }
-                clicked => { if (root.codex-chat-available) { ai-menu.show(); } else { root.ai-opened(); } }
-                border-color: ai-entry-key.has-focus ? Theme.fg : Theme.line;
+                accessible-action-default => { if (root.codex-chat-available) { root.codex-chat-toggled(); } else { root.ai-opened(); } }
+                clicked => { if (root.codex-chat-available) { root.codex-chat-toggled(); } else { root.ai-opened(); } }
+                border-color: ai-entry-key.has-focus ? Theme.fg : root.codex-chat-open ? Theme.accent : Theme.line;
 
                 ai-entry-key := FocusScope {
                     focus-on-click: false;
@@ -358,7 +311,7 @@ export component TitleBar inherits Rectangle {
                     changed focus-request => { if (self.focus-request > 0) { self.focus(); } }
                     key-pressed(event) => {
                         if (event.text == Key.Return || event.text == " ") {
-                            if (root.codex-chat-available) { ai-menu.show(); } else { root.ai-opened(); }
+                            if (root.codex-chat-available) { root.codex-chat-toggled(); } else { root.ai-opened(); }
                             return accept;
                         }
                         return reject;
@@ -373,7 +326,7 @@ export component TitleBar inherits Rectangle {
 
             export-button := Rectangle {
                 width: label.width + icon.width + 26px;
-                height: 24px;
+                height: 28px;
                 border-radius: Theme.r-sm;
                 background: export-touch.has-hover ? Theme.accent-hover : Theme.accent;
 
@@ -406,7 +359,7 @@ export component TitleBar inherits Rectangle {
         // The window's own buttons, last so they sit flush against the right
         // edge. Full height of the strip, no vertical centring: a caption
         // button's target is the whole strip height, corner included.
-        if root.own-buttons: Rectangle { width: 6px; }
+        if root.own-buttons: Rectangle { width: 12px; }
         if root.own-buttons: HorizontalLayout {
             spacing: 0px;
             WindowButton {

@@ -77,9 +77,15 @@ export global CaptionWorkbench {
     callback bilingual-stack();
     callback bilingual-export(translation: bool);
     in property <bool> can-correct;
+    in property <bool> can-auto-wrap;
+    in property <bool> correction-all-tracks;
+    callback correction-scope(all: bool);
     in property <bool> can-replace;
     in property <bool> correction-empty;
+    in property <string> correction-count;
     in property <[CaptionCorrectionRow]> corrections;
+    callback correction-confirm-all(confirmed: bool);
+    callback auto-wrap();
     callback correction-reset();
     callback correction-terms(table: string);
     callback correction-terms-edited(table: string);
@@ -450,6 +456,13 @@ export component CaptionWorkbenchForm inherits VerticalLayout {
         reveal-focus(y, h) => { root.reveal-focus(y, h); }
     }
 
+    if CaptionWorkbench.rows.length > 0: Text {
+        text: I18n.t("captions.editHint");
+        color: Theme.fg-muted;
+        font-size: Theme.fs-sm;
+        wrap: word-wrap;
+    }
+
     for row in CaptionWorkbench.rows: HorizontalLayout {
         spacing: 6px;
         CheckBox {
@@ -468,8 +481,33 @@ export component CaptionWorkbenchForm inherits VerticalLayout {
         }
     }
 
-    if CaptionWorkbench.can-correct: VerticalLayout {
+    if CaptionWorkbench.tracks.length > 0: VerticalLayout {
         spacing: 6px;
+        CaptionAction {
+            reveal-focus(y, h) => { root.reveal-focus(y, h); }
+            caption: I18n.t("captions.autoWrapTrack");
+            enabled: CaptionWorkbench.can-auto-wrap;
+            clicked => { CaptionWorkbench.auto-wrap(); }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            CheckBox {
+                checked: CaptionWorkbench.correction-all-tracks;
+                accessible-label: I18n.t("captions.correctionAllTracks");
+                toggled => { CaptionWorkbench.correction-scope(self.checked); }
+            }
+            Text {
+                text: I18n.t("captions.correctionAllTracks");
+                color: Theme.fg;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+        }
+        Text {
+            text: CaptionWorkbench.correction-all-tracks ? I18n.t("captions.correctionAllScope") : I18n.t("captions.correctionScope");
+            color: Theme.fg-muted;
+            wrap: word-wrap;
+        }
         find := CaptionField {
             reveal-focus(y, h) => { root.reveal-focus(y, h); }
             placeholder-text: I18n.t("captions.correctionFind");
@@ -483,8 +521,62 @@ export component CaptionWorkbenchForm inherits VerticalLayout {
         CaptionAction {
             reveal-focus(y, h) => { root.reveal-focus(y, h); }
             caption: I18n.t("captions.correctionPreview");
-            enabled: find.text != "";
+            enabled: CaptionWorkbench.can-correct && find.text != "";
             clicked => { CaptionWorkbench.correction-find(find.text, replacement.text); }
+        }
+        if CaptionWorkbench.correction-empty: Text {
+            text: I18n.t("captions.correctionNoMatch");
+            color: Theme.fg-muted;
+            wrap: word-wrap;
+        }
+        if CaptionWorkbench.corrections.length > 0: VerticalLayout {
+            Text {
+                text: CaptionWorkbench.correction-count;
+                color: Theme.fg-muted;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 4px;
+                CaptionAction {
+                    reveal-focus(y, h) => { root.reveal-focus(y, h); }
+                    horizontal-stretch: 1;
+                    caption: I18n.t("captions.correctionAll");
+                    clicked => { CaptionWorkbench.correction-confirm-all(true); }
+                }
+                CaptionAction {
+                    reveal-focus(y, h) => { root.reveal-focus(y, h); }
+                    horizontal-stretch: 1;
+                    caption: I18n.t("captions.correctionNone");
+                    clicked => { CaptionWorkbench.correction-confirm-all(false); }
+                }
+            }
+        }
+        for row in CaptionWorkbench.corrections: HorizontalLayout {
+            spacing: 6px;
+            CheckBox {
+                checked: row.confirmed;
+                accessible-label: I18n.t("captions.correctionConfirm") + " " + row.time;
+                toggled => { CaptionWorkbench.correction-confirm(row.id, self.checked); }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Text {
+                    text: row.time + "  " + row.original;
+                    color: Theme.fg-muted;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: row.revised;
+                    color: Theme.fg;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        if CaptionWorkbench.corrections.length > 0: CaptionAction {
+            reveal-focus(y, h) => { root.reveal-focus(y, h); }
+            caption: I18n.t("captions.correctionApply");
+            enabled: CaptionWorkbench.can-replace;
+            clicked => { CaptionWorkbench.correction-apply(); }
         }
         Text {
             text: I18n.t("captions.termFormat");
@@ -520,38 +612,6 @@ export component CaptionWorkbenchForm inherits VerticalLayout {
                 caption: I18n.t("captions.punctuationPreview");
                 clicked => { CaptionWorkbench.correction-punctuation(); }
             }
-        }
-        if CaptionWorkbench.correction-empty: Text {
-            text: I18n.t("captions.correctionNoMatch");
-            color: Theme.fg-muted;
-            wrap: word-wrap;
-        }
-        for row in CaptionWorkbench.corrections: HorizontalLayout {
-            spacing: 6px;
-            CheckBox {
-                checked: row.confirmed;
-                accessible-label: I18n.t("captions.correctionConfirm") + " " + row.time;
-                toggled => { CaptionWorkbench.correction-confirm(row.id, self.checked); }
-            }
-            VerticalLayout {
-                horizontal-stretch: 1;
-                Text {
-                    text: row.time + "  " + row.original;
-                    color: Theme.fg-muted;
-                    wrap: word-wrap;
-                }
-                Text {
-                    text: row.revised;
-                    color: Theme.fg;
-                    wrap: word-wrap;
-                }
-            }
-        }
-        if CaptionWorkbench.corrections.length > 0: CaptionAction {
-            reveal-focus(y, h) => { root.reveal-focus(y, h); }
-            caption: I18n.t("captions.correctionApply");
-            enabled: CaptionWorkbench.can-replace;
-            clicked => { CaptionWorkbench.correction-apply(); }
         }
     }
 
@@ -749,19 +809,24 @@ export component CaptionWorkbenchForm inherits VerticalLayout {
                 clicked => { root.edit-row(CaptionWorkbench.rows[CaptionWorkbench.selected-index + 1].id); }
             }
         }
-        editor := Rectangle {
-            min-height: 66px;
-            border-radius: Theme.r;
-            border-width: 1px;
-            border-color: words.has-focus ? Theme.accent : Theme.line;
-            background: Theme.field;
-            clip: true;
+        if CaptionWorkbench.selected-index >= 0 && CaptionWorkbench.selected-index < CaptionWorkbench.rows.length: Text {
+            text: (CaptionWorkbench.selected-index + 1) + " / " + CaptionWorkbench.rows.length + "    "
+                + CaptionWorkbench.rows[CaptionWorkbench.selected-index].time;
+            font-size: Theme.fs-sm;
+            color: Theme.fg-muted;
+            overflow: elide;
+        }
+        editor := ResizeBox {
+            box-height: 88px;
+            content-height: words.preferred-height;
+            focused: words.has-focus;
+            ground: Theme.field;
 
             words := TextInput {
-                x: 8px;
-                y: 6px;
-                width: Math.max(0px, parent.width - 16px);
-                height: parent.height - 12px;
+                y: editor.pad-y;
+                width: parent.width;
+                height: Math.max(self.preferred-height, editor.view-height);
+                cursor-position-changed(at) => { editor.reveal(at.y, self.font-size * 1.4); }
                 accessible-label: I18n.t("captions.workbenchWords");
                 key-pressed(event) => {
                     if (!CaptionWorkbench.can-style
@@ -773,7 +838,7 @@ export component CaptionWorkbenchForm inherits VerticalLayout {
                     return EventResult.reject;
                 }
                 changed has-focus => {
-                    if (self.has-focus) { root.reveal-focus(parent.absolute-position.y, parent.height); }
+                    if (self.has-focus) { root.reveal-focus(editor.absolute-position.y, editor.height); }
                 }
                 color: Theme.fg;
                 font-size: Theme.fs;
@@ -957,8 +1022,8 @@ export component CaptionsForm inherits VerticalLayout {
                 }
             }
 
-            if !root.data.ready: Text {
-                text: I18n.t("captions.downloadTranscriberModelFirst");
+            if !root.data.ready || root.data.source >= 0: Text {
+                text: root.data.ready ? I18n.t("captions.reuseHint") : I18n.t("captions.downloadTranscriberModelFirst");
                 color: Theme.fg-muted;
                 font-size: Theme.fs-sm;
                 wrap: word-wrap;

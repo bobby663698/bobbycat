@@ -10,6 +10,7 @@ export struct CaptionAssistToken {
     label: string,
     start: string,
     end: string,
+    verified: bool,
 }
 
 export global CaptionAssist {
@@ -26,6 +27,9 @@ export global CaptionAssist {
     callback estimate(id: string);
     callback toggle(id: string);
     callback retime(id: string, index: int, start: string, end: string);
+    in property <int> word-cut-apply-index: -1;
+    callback word-cut-preview(id: string, index: int);
+    callback word-cut-apply(id: string, index: int);
 }
 
 // One action per row: the library column can be narrower than its label.
@@ -130,7 +134,8 @@ export component CaptionAssistForm inherits VerticalLayout {
         clicked => { CaptionAssist.toggle(CaptionAssist.clip-id); }
     }
 
-    if CaptionAssist.tokens.length > 0: VerticalLayout {
+    if CaptionAssist.tokens.length > 0: timing := VerticalLayout {
+        property <bool> unsaved: start-time.text != start-time.saved || end-time.text != end-time.saved;
         spacing: 6px;
         FocusScope {
             height: Theme.h;
@@ -186,11 +191,51 @@ export component CaptionAssistForm inherits VerticalLayout {
             reveal-focus(y, h) => { root.reveal-focus(y, h); }
             caption: I18n.t("captions.assistSave");
             enabled: CaptionAssist.editable && CaptionAssist.token-index >= 0;
-            clicked => { CaptionAssist.retime(CaptionAssist.clip-id, CaptionAssist.token-index, start-time.text, end-time.text); }
+            clicked => {
+                CaptionAssist.retime(CaptionAssist.clip-id, CaptionAssist.token-index, start-time.text, end-time.text);
+                if (CaptionAssist.feedback == "") {
+                    start-time.text = start-time.saved;
+                    end-time.text = end-time.saved;
+                }
+            }
+        }
+        Text {
+            visible: self.text != "";
+            text: CaptionAssist.feedback;
+            color: Theme.danger;
+            wrap: word-wrap;
+            changed text => {
+                if (self.text != "") { root.reveal-focus(self.absolute-position.y, self.preferred-height); }
+            }
+        }
+        if CaptionAssist.feedback == "" && CaptionAssist.token-index >= 0 && (timing.unsaved || !CaptionAssist.tokens[CaptionAssist.token-index].verified): Text {
+            text: I18n.t("captions.wordCutTiming");
+            color: Theme.fg-muted;
+            wrap: word-wrap;
+        }
+        CaptionAction {
+            reveal-focus(y, h) => { root.reveal-focus(y, h); }
+            caption: I18n.t("captions.wordCutPreview");
+            enabled: CaptionAssist.editable && CaptionAssist.token-index >= 0
+                && !timing.unsaved && CaptionAssist.tokens[CaptionAssist.token-index].verified;
+            clicked => {
+                self.take-focus();
+                CaptionAssist.word-cut-preview(CaptionAssist.clip-id, CaptionAssist.token-index);
+            }
+        }
+        CaptionAction {
+            reveal-focus(y, h) => { root.reveal-focus(y, h); }
+            caption: I18n.t("captions.wordCutApply");
+            enabled: CaptionAssist.editable && CaptionAssist.token-index >= 0
+                && !timing.unsaved && CaptionAssist.word-cut-apply-index == CaptionAssist.token-index;
+            clicked => {
+                estimate.take-focus();
+                CaptionAssist.word-cut-apply(CaptionAssist.clip-id, CaptionAssist.token-index);
+            }
         }
     }
 
-    if CaptionAssist.feedback != "": Text {
+    if CaptionAssist.tokens.length == 0 && CaptionAssist.feedback != "": Text {
         text: CaptionAssist.feedback;
         color: Theme.fg;
         wrap: word-wrap;

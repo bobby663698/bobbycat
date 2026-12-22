@@ -104,17 +104,7 @@ impl Session {
         edits: &[Clip],
         commands: Vec<Command>,
     ) -> Result<bool, String> {
-        let mut rows = Vec::new();
-        for edit in edits {
-            let before = self
-                .project()
-                .active()
-                .clip(&edit.id)
-                .ok_or_else(|| format!("元素找不到，未写入手改 · {}", edit.id))?;
-            if let Some(row) = concat_project::overrides::between(before, edit) {
-                rows.push(row);
-            }
-        }
+        let rows = self.manual_batch_rows(edits)?;
         let native = !commands.is_empty()
             && self
                 .editor
@@ -144,6 +134,30 @@ impl Session {
         self.overrides.extend(rows);
         self.refresh_overrides();
         Ok(true)
+    }
+
+    fn manual_batch_rows(&self, edits: &[Clip]) -> Result<Vec<Value>, String> {
+        let mut rows = Vec::new();
+        for edit in edits {
+            let before = self.project().active().clip(&edit.id)
+                .ok_or_else(|| format!("元素找不到，未写入手改 · {}", edit.id))?;
+            if let Some(row) = concat_project::overrides::between(before, edit) {
+                rows.push(row);
+            }
+        }
+        Ok(rows)
+    }
+
+    /// The visible result of the same native/manual batch, using the live
+    /// editor's ID mint without committing either part.
+    pub fn preview_manual_batch(
+        &self, edits: &[Clip], commands: Vec<Command>,
+    ) -> Result<concat_project::model::Project, String> {
+        let mut rows = self.overrides.clone();
+        rows.extend(self.manual_batch_rows(edits)?);
+        let scratch = self.editor.preview_command(Command::Batch { commands })
+            .map_err(|error| error.to_string())?;
+        Ok(concat_project::overrides::project(&scratch, &rows))
     }
 
     /// Undo only a batch at the current tip, leaving later edits to normal undo.

@@ -40,7 +40,7 @@ pub fn project(base: &Project, rows: &[Value]) -> Project {
     view
 }
 
-fn overlay(clip: &mut Clip, row: &Value) {
+pub(crate) fn overlay(clip: &mut Clip, row: &Value) {
     if let (Some(x), Some(y)) = (row["t"][0].as_f64(), row["t"][1].as_f64()) {
         clip.offset_x = x;
         clip.offset_y = y;
@@ -108,6 +108,15 @@ pub fn between(before: &Clip, after: &Clip) -> Option<Value> {
     {
         if a.content != b.content {
             row["text"] = json!(b.content);
+            // Replay treats the whole line as one edit. Separate replacements may
+            // leave the original runs intact even though replay would erase them.
+            if !a.runs.is_empty() && a.runs == b.runs {
+                let mut replay = a.clone();
+                replay.set_content(b.content.clone(), None);
+                if replay.runs != b.runs {
+                    row["style"]["runs"] = json!(b.runs);
+                }
+            }
         }
         let old = json!(a);
         let new = json!(b);

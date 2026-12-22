@@ -6,7 +6,7 @@
 //! system prompt is a top-level field, not a message — putting it in `messages`
 //! is a 400.
 
-use crate::{Endpoint, Error, Message, Role};
+use crate::{Endpoint, Error, ImageAttachment, Message, Role};
 use serde_json::{Value, json};
 use std::io::BufReader;
 
@@ -14,16 +14,14 @@ use std::io::BufReader;
 /// gets when the user has not chosen one.
 const DEFAULT_MAX_TOKENS: u32 = 4096;
 
-pub fn stream(
+pub(super) fn request_body(
     endpoint: &Endpoint,
     messages: &[Message],
-    sink: &mut dyn FnMut(&str),
-) -> Result<String, Error> {
-    let url = format!("{}/v1/messages", endpoint.base.trim_end_matches('/'));
-
+    images: Option<&[ImageAttachment]>,
+) -> Value {
     let mut system = String::new();
     let mut turns: Vec<Value> = Vec::new();
-    for m in messages {
+    for (index, m) in messages.iter().enumerate() {
         match m.role {
             Role::System => {
                 if !system.is_empty() {
@@ -31,7 +29,18 @@ pub fn stream(
                 }
                 system.push_str(&m.content);
             }
-            Role::User => turns.push(json!({ "role": "user", "content": m.content })),
+            Role::User => {
+                if index + 1 == messages.len() && let Some(images) = images {
+                    let mut content = vec![json!({ "type": "text", "text": m.content })];
+                    content.extend(images.iter().map(|image| json!({
+                        "type": "image",
+                        "source": { "type": "base64", "media_type": "image/png", "data": image.base64() }
+                    })));
+                    turns.push(json!({ "role": "user", "content": content }));
+                } else {
+                    turns.push(json!({ "role": "user", "content": m.content }));
+                }
+            }
             Role::Assistant => turns.push(json!({ "role": "assistant", "content": m.content })),
         }
     }
@@ -49,6 +58,17 @@ pub fn stream(
         body["temperature"] = json!(t);
     }
 
+    body
+}
+
+pub fn stream(
+    endpoint: &Endpoint,
+    messages: &[Message],
+    images: Option<&[ImageAttachment]>,
+    sink: &mut dyn FnMut(&str),
+) -> Result<String, Error> {
+    let url = format!("{}/v1/messages", endpoint.base.trim_end_matches('/'));
+    let body = request_body(endpoint, messages, images);
     let resp = crate::successful(
         crate::model_agent()
             .build()

@@ -2,7 +2,7 @@
 
 //! Read one explicitly selected directory, propose cutaways and create an
 //! independent timeline in one undo step. Reference footage is never imported.
-use crate::{host, ui::{App, OpenFilm, ShotChoice}};
+use crate::{host, i18n::{t, tf}, ui::{App, OpenFilm, ShotChoice}};
 use concat_core::frame::Frame;
 use concat_host::media;
 use concat_project::{
@@ -50,7 +50,7 @@ impl Samples {
         for i in 0..count {
             let left = (i * w * 4) as usize;
             let bytes = strip.rows().flat_map(|row| row[left..left+w as usize*4].iter().copied()).collect();
-            images.push(Frame::from_rgba(w, strip.height(), bytes).ok_or("无法读取代表帧")?);
+            images.push(Frame::from_rgba(w, strip.height(), bytes).ok_or_else(|| t("openFilm.shotFrameRead"))?);
         }
         Ok(Self { images, seconds })
     }
@@ -189,13 +189,13 @@ fn rank(slot: &Slot, brief: &Brief, sources: &[Source]) -> Vec<OptionRow> {
                 let searchable = format!("{} {}", source.media.name, speech.join(" ")).to_lowercase();
                 let matches = words.iter().filter(|w| searchable.contains(&w.to_lowercase())).count();
                 let mut score = matches as i32*120;
-                let mut reason = format!("文件名或字幕命中 {matches} 个关键词");
+                let mut reason = tf("openFilm.shotKeywords", &[&matches]);
                 if brief.composition && let Some(reference) = &slot.reference {
                     let delta = difference(frame, reference);
                     score -= delta as i32;
-                    reason.push_str(&format!(" · 构图色块差 {delta}/255（越小越近）"));
+                    reason.push_str(&tf("openFilm.shotColorDifference", &[&delta]));
                 }
-                if media::is_dead(frame) { score -= 256; reason.push_str(" · 画面偏暗"); }
+                if media::is_dead(frame) { score -= 256; reason.push_str(&t("openFilm.shotDark")); }
                 choices.push(OptionRow {source:index, from,to, shot:(cut[0],cut[1]), speech, score, reason});
             }
         }
@@ -205,20 +205,20 @@ fn rank(slot: &Slot, brief: &Brief, sources: &[Source]) -> Vec<OptionRow> {
 }
 
 fn scan(brief: Brief, folder: PathBuf, project: Project, epoch: u64, revision: u64, generation: u64) -> Result<Plan,String> {
-    let root = folder.canonicalize().map_err(|_|"无法访问授权目录")?;
-    let reference = brief.reference.as_ref().map(fs::canonicalize).transpose().map_err(|_|"参考文件已变化，请重新选择")?;
+    let root = folder.canonicalize().map_err(|_| t("openFilm.shotFolderAccess"))?;
+    let reference = brief.reference.as_ref().map(fs::canonicalize).transpose().map_err(|_| t("openFilm.shotReferenceChanged"))?;
     let samples = if (brief.rhythm || brief.composition || brief.subtitles.is_some()) && let Some(path) = &brief.reference {
-        Some(Samples::load(path.to_str().ok_or("参考片路径无效")?, brief.offset, brief.duration)?)
+        Some(Samples::load(path.to_str().ok_or_else(|| t("openFilm.shotReferencePath"))?, brief.offset, brief.duration)?)
     } else { None };
     let timings:Vec<_> = if let Some(path) = &brief.subtitles {
-        let data = fs::read_to_string(path).map_err(|_|"无法读取参考字幕")?;
-        let cues = srt::parse(&data).map_err(|_|"无法解析参考字幕 SRT")?;
+        let data = fs::read_to_string(path).map_err(|_| t("openFilm.shotSrtRead"))?;
+        let cues = srt::parse(&data).map_err(|_| t("openFilm.shotSrtParse"))?;
         let times: Vec<_> = cues.iter().map(|c|(c.start-brief.offset,c.end-brief.offset))
             .filter(|(a,b)| *a < brief.duration && *b > 0.).collect();
-        if times.is_empty() { return Err("参考字幕在所选区间内没有内容".into()); }
+        if times.is_empty() { return Err(t("openFilm.shotSrtEmpty")); }
         times
     } else { Vec::new() };
-    let mut paths:Vec<_> = fs::read_dir(&folder).map_err(|_|"无法读取授权目录")?
+    let mut paths:Vec<_> = fs::read_dir(&folder).map_err(|_| t("openFilm.shotFolderRead"))?
         .flatten().map(|item|item.path()).filter(|path| {
             path.extension().and_then(|s|s.to_str()).is_some_and(|e|
                 matches!(e.to_ascii_lowercase().as_str(),"mp4"|"mov"|"mkv"|"webm"|"m4v"|"avi"|"mts"|"mxf"))
@@ -226,12 +226,12 @@ fn scan(brief: Brief, folder: PathBuf, project: Project, epoch: u64, revision: u
     paths.sort();
     let mut sources = Vec::new();
     for path in paths {
-        if GENERATION.load(Ordering::Relaxed)!=generation { return Err("已取消".into()); }
+        if GENERATION.load(Ordering::Relaxed)!=generation { return Err(t("openFilm.shotCancelled")); }
         if let Some(identity) = stamp(&root,&path)
             && reference.as_ref() != Some(&identity.0)
             && let Some(src) = load_source(&project,&root,&path,identity) { sources.push(src); }
     }
-    if sources.is_empty() { return Err("未找到可读取的自有视频。只查授权目录本层，排除参考片和链接。".into()); }
+    if sources.is_empty() { return Err(t("openFilm.shotNoSources")); }
     let mut slots: Vec<Slot> = Vec::new();
     for pair in spans(&brief,samples.as_ref()).windows(2) {
         let (start,end) = (pair[0],pair[1]);
@@ -242,8 +242,8 @@ fn scan(brief: Brief, folder: PathBuf, project: Project, epoch: u64, revision: u
         };
         slot.options = rank(&slot,&brief,&sources);
         if slot.options.is_empty() {
-            return Err(format!("{start:.2}–{end:.2} 秒没有够长的镜头{}。请缩短区间或更换目录。",
-                if slot.timings.is_empty() {""} else {"及对应的本地字幕"}));
+            return Err(tf("openFilm.shotNoRange", &[&format!("{start:.2}"), &format!("{end:.2}"),
+                &if slot.timings.is_empty() {String::new()} else {t("openFilm.shotNeedsSrt")}]));
         }
         // Prefer unused source ranges. Repetition is explicitly flagged in the UI.
         slot.selected = slot.options.iter().position(|o| !slots.iter().any(|s|{
@@ -253,13 +253,13 @@ fn scan(brief: Brief, folder: PathBuf, project: Project, epoch: u64, revision: u
         slots.push(slot);
     }
     let mut parts = Vec::new();
-    if brief.rhythm { parts.push("节奏（抽样估计）"); }
-    if brief.composition { parts.push("构图（色块分布）"); }
-    if brief.subtitles.is_some() { parts.push("字幕时间（用自有文字）"); }
-    let adopted = if parts.is_empty() { "自主选镜 · 等长分段".to_string() } else {
-        format!("参考 {:.2}–{:.2} 秒 · {}",brief.offset,brief.offset+brief.duration,parts.join("、"))
+    if brief.rhythm { parts.push(t("openFilm.shotRhythmHint")); }
+    if brief.composition { parts.push(t("openFilm.shotCompositionHint")); }
+    if brief.subtitles.is_some() { parts.push(t("openFilm.shotCaptionHint")); }
+    let adopted = if parts.is_empty() { t("openFilm.shotIndependent") } else {
+        tf("openFilm.shotReferenceRange", &[&format!("{:.2}",brief.offset), &format!("{:.2}",brief.offset+brief.duration), &parts.join(" · ")])
     };
-    let summary = format!("授权目录：{}\n{} 个视频 · {} 段 · {}\n要求：{}",folder.display(),sources.len(),slots.len(),adopted,brief.goal);
+    let summary = tf("openFilm.shotPlanSummary", &[&folder.display(), &sources.len(), &slots.len(), &adopted, &brief.goal]);
     let video=project.active().video;
     let fill_canvas=brief.composition.then_some((video.width,video.height));
     Ok(Plan { folder:root, sources, slots, fill_canvas, epoch,revision,summary,adopted })
@@ -281,7 +281,7 @@ impl Plan {
             clips.push(DesignClip {clip:video, layer:0,role:Some(TrackRole::ARoll),media:Some(media),background:None});
             for (i,(start,end)) in slot.timings.iter().enumerate() {
                 let Some(content) = choice.speech.get(i) else { break };
-                let mut title = Clip::blank("","",ClipKind::Text,"字幕",*start,end-start);
+                let mut title = Clip::blank("","",ClipKind::Text,t("captions.captions"),*start,end-start);
                 title.offset_y=0.34;
                 title.text=Some(TextStyle {content:content.clone(),..Default::default()});
                 clips.push(DesignClip {clip:title,layer:1,role:Some(TrackRole::Caption),media:None,background:None});
@@ -321,12 +321,12 @@ fn show(ui:&OpenFilm, plan:&Plan) {
             let previous=&other.options[other.selected];
             previous.source==option.source && previous.to>option.from && previous.from<option.to
         });
-        let words=if option.speech.is_empty() {"暂无可核对文字".into()} else {option.speech.join(" / ")};
-        let note=if repeated {" · 与前段重复"} else {""};
+        let words=if option.speech.is_empty() {t("openFilm.shotNoWords")} else {option.speech.join(" / ")};
+        let note=if repeated {t("openFilm.shotRepeated")} else {String::new()};
         ShotChoice {
-            title:format!("第 {} 段 · {:.2}–{:.2} 秒 · 候选 {}/{}{}",i+1,slot.start,slot.end,slot.selected+1,slot.options.len(),note).into(),
-            evidence:format!("{} · 取 {:.2}–{:.2} 秒\n估计镜头边界 {:.2}–{:.2} 秒\n字幕线索：{}\n{}",
-                source.media.name,option.from,option.to,option.shot.0,option.shot.1,words,option.reason).into(),
+            title:tf("openFilm.shotPartTitle", &[&(i+1), &format!("{:.2}",slot.start), &format!("{:.2}",slot.end), &(slot.selected+1), &slot.options.len(), &note]).into(),
+            evidence:tf("openFilm.shotEvidence", &[&source.media.name, &format!("{:.2}",option.from), &format!("{:.2}",option.to),
+                &format!("{:.2}",option.shot.0), &format!("{:.2}",option.shot.1), &words, &option.reason]).into(),
             own: host::image_of(source.frames.frame((option.from+option.to)/2.)),
             reference: slot.reference.as_ref().map(host::image_of).unwrap_or_default(),
             replaceable:slot.options.len()>1,
@@ -350,13 +350,13 @@ pub(super) fn bind(app:&App) {
             let epoch=host::project_epoch();
             let revision=studio.edit_revision();
             clear(&ui);
-            if studio.session.is_none() { ui.set_shot_status("请先打开工程".into()); return; }
+            if studio.session.is_none() { ui.set_shot_status(crate::i18n::t("openFilm.shotOpenProject").into()); return; }
             let Some(duration)=duration.trim().parse::<f64>().ok().filter(|s|s.is_finite() && *s>=0.1) else {
-                ui.set_shot_status("请填写至少 0.1 秒的片头时长".into()); return;
+                ui.set_shot_status(crate::i18n::t("openFilm.shotMinDuration").into()); return;
             };
             if (rhythm||subtitles||composition) && (ui.get_reference_state()!=2
                 || !REVIEW.with_borrow(|r| *r==Some((epoch,revision)))) {
-                ui.set_shot_status("请先对比当前参考片和时间线，再选用参考项。".into()); return;
+                ui.set_shot_status(crate::i18n::t("openFilm.shotCompareFirst").into()); return;
             }
             let reference=ui.get_reference_path();
             let reference=(!reference.is_empty()).then(|| PathBuf::from(reference.as_str()));
@@ -365,9 +365,9 @@ pub(super) fn bind(app:&App) {
             let goal=goal.trim().to_owned();
             host::after_dialog(
                 move || {
-                    let folder=crate::platform::pick_folder("仅授权此目录本层的视频和同名 SRT","")?;
+                    let folder=crate::platform::pick_folder(&t("openFilm.shotPickFolder"),"")?;
                     let srt=if subtitles {
-                        Some(crate::platform::pick_files("选择参考片 SRT，仅使用时间码",Some(("SRT",&["srt"])))?.into_iter().next()?)
+                        Some(crate::platform::pick_files(&t("openFilm.shotPickSrt"),Some(("SRT",&["srt"])))?.into_iter().next()?)
                     } else {None};
                     Some((folder,srt))
                 },
@@ -375,20 +375,20 @@ pub(super) fn bind(app:&App) {
                     let ui=app.global::<OpenFilm>();
                     if generation!=GENERATION.load(Ordering::Relaxed) { return; }
                     if epoch!=host::project_epoch() || revision!=studio.edit_revision() {
-                        ui.set_shot_status("工程已变化，请重新选镜".into()); return;
+                        ui.set_shot_status(crate::i18n::t("openFilm.shotChanged").into()); return;
                     }
                     let Some(session)=studio.session.as_ref() else {return};
                     let project=session.project().clone();
                     let brief=Brief{goal,duration,reference,offset,rhythm,composition,subtitles:srt};
                     ui.set_shot_busy(true);
-                    ui.set_shot_status("正在本机抽帧、匹配字幕与镜头边界…".into());
+                    ui.set_shot_status(crate::i18n::t("openFilm.shotScanning").into());
                     host::spawn_long(move ||scan(brief,folder,project,epoch,revision,generation),
                         move |studio,app,_,result|{
                             if generation!=GENERATION.load(Ordering::Relaxed) { return; }
                             let ui=app.global::<OpenFilm>();
                             ui.set_shot_busy(false);
                             if epoch!=host::project_epoch() || revision!=studio.edit_revision() {
-                                ui.set_shot_status("工程已变化，请重新选镜".into()); return;
+                                ui.set_shot_status(crate::i18n::t("openFilm.shotChanged").into()); return;
                             }
                             match result {
                                 Ok(plan)=>{show(&ui,&plan); BANK.replace(Some(plan));}
@@ -419,22 +419,22 @@ pub(super) fn bind(app:&App) {
             studio.flush_commit();
             if plan.epoch!=host::project_epoch() || plan.revision!=studio.edit_revision()
                 || studio.session.is_none() {
-                ui.set_shot_status("工程已变化，请重新选镜".into()); return;
+                ui.set_shot_status(crate::i18n::t("openFilm.shotChanged").into()); return;
             }
             if plan.slots.iter().any(|slot|{
                 let source=&plan.sources[slot.options[slot.selected].source];
                 stamp(&plan.folder,Path::new(&source.media.path)).as_ref()!=Some(&source.stamp)
             }) {
-                ui.set_shot_status("源文件已变化或超出授权目录，请重新选择。".into()); return;
+                ui.set_shot_status(crate::i18n::t("openFilm.shotSourceChanged").into()); return;
             }
             let before=studio.project().timelines.len();
             studio.apply(plan.command());
             let created=studio.project().timelines.len()==before+1;
             if created {
                 super::reference_compare::reset(&app);
-                ui.set_shot_status(format!("已新建可编辑片头 · {} 段 · {}。原时间线不变，可整组撤销。",plan.slots.len(),plan.adopted).into());
+                ui.set_shot_status(tf("openFilm.shotCreated", &[&plan.slots.len(), &plan.adopted]).into());
             } else {
-                ui.set_shot_status("未能新建片头，未采用候选。".into());
+                ui.set_shot_status(crate::i18n::t("openFilm.shotCreateFailed").into());
             }
             studio.publish(&app,&shell.models);
             // Free-lane projects append the opening above their empty starter rows.

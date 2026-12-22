@@ -459,7 +459,7 @@ impl Session {
         command: Command,
     ) -> Result<EditorView, concat_project::CommandError> {
         let records = !command.is_view_state();
-        let outcome = self.editor.apply(command)?;
+        let outcome = self.editor.apply_within_with_derivation_rows(None, command, &self.overrides)?;
         if records && outcome.applied {
             self.batches.native_edit(None);
             self.manual_last = false;
@@ -479,7 +479,7 @@ impl Session {
         let records = !command.is_view_state();
         let outcome = self
             .editor
-            .apply_within(gesture, command)
+            .apply_within_with_derivation_rows(gesture, command, &self.overrides)
             .map_err(|error| error.to_string())?;
         if records && outcome.applied {
             self.batches.native_edit(gesture);

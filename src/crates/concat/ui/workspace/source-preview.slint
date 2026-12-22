@@ -7,6 +7,11 @@
 export global SourcePreview {
     in property <bool> open;
     in property <string> name;
+    /// Direct media, including a file borrowed from another project.
+    in property <bool> original;
+    in property <string> dimensions;
+    in property <int> audio-count;
+    in property <int> target-row: -1;
     /// The card's row, or -1.
     in property <int> row: -1;
     /// The Audio page's card playing, or empty for a file in the bin.

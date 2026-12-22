@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah and BobbyCat contributors
 
 import { Button } from "std-widgets.slint";
+import { SourcePreview } from "source-preview.slint";
+import { Fmt } from "../util.slint";
 import { I18n } from "../i18n.slint";
 import { Theme, SegmentedControl, Tip } from "../primitives/primitives.slint";
 import { SectionTabs } from "../primitives/section-tabs.slint";
@@ -33,9 +35,9 @@ import {
 // - A transition selected on its own: its panel, and nothing of the clips
 //   either side of it.
 
-// One fact: muted label left, value right. The value wraps rather than
-// elides — a folder path you cannot read is a path you have to go find.
+// Keep long values readable. Only the folder uses a single-line summary.
 component FactRow inherits HorizontalLayout {
+    in property <bool> compact;
     in property <string> label;
     in property <string> value;
 
@@ -61,15 +63,15 @@ component FactRow inherits HorizontalLayout {
         color: Theme.fg;
         font-family: Theme.font-technical;
         font-size: Theme.fs;
-        horizontal-alignment: right;
+        horizontal-alignment: left;
         // The label beside this one is centred and the row is taller than a
         // line; without this the value rides at the top of it.
         vertical-alignment: center;
         // Selectable, never editable: this is a readout of the project, and
         // the Modify button is where changing it lives.
         read-only: true;
-        single-line: false;
-        wrap: word-wrap;
+        single-line: root.compact;
+        wrap: root.compact ? no-wrap : word-wrap;
         selection-background-color: Theme.accent;
         selection-foreground-color: Theme.on-accent;
     }
@@ -86,6 +88,7 @@ component TipFactRow inherits Rectangle {
     height: row.preferred-height;
 
     row := FactRow {
+        compact: true;
         x: 0;
         y: 0;
         width: root.width;
@@ -138,13 +141,15 @@ export component ConfigPane inherits Rectangle {
     in property <SelectedClipData> selected;
     /// The selected clip's media's audio tracks; see Editor.audio-tracks.
     in property <[string]> audio-tracks;
-    property <bool> has-selection: root.selected.present;
+    property <bool> bin-preview: SourcePreview.open && SourcePreview.row >= 0;
+    property <bool> has-selection: root.selected.present && !root.bin-preview;
     /// The transition selected on its own on the lanes, when no clip is.
     in property <SelectedTransitionData> transition;
     in property <[AppliedParamData]> transition-knobs;
     in property <[TransitionChoiceData]> transition-choices;
-    property <bool> on-transition: root.transition.present && !root.has-selection;
+    property <bool> on-transition: root.transition.present && !root.has-selection && !root.bin-preview;
     in property <string> project-name: I18n.t("common.untitledProject");
+    in property <string> folder-summary;
     in property <string> project-folder: "—";
     /// The active timeline, whose frame, rate and duration the rows below
     /// report. Named in the panel so a project with three cuts at three
@@ -548,7 +553,14 @@ export component ConfigPane inherits Rectangle {
                     // top of it opens the table back up.
                     spacing: 0px;
 
-                    HorizontalLayout {
+                    if root.bin-preview: VerticalLayout {
+                        FactHeading { title: I18n.t("common.media"); }
+                        FactRow { label: I18n.t("common.name"); value: SourcePreview.name; }
+                        FactRow { label: I18n.t("common.duration"); value: Fmt.short-duration(SourcePreview.duration); }
+                        if SourcePreview.dimensions != "": FactRow { label: I18n.t("common.frame"); value: SourcePreview.dimensions; }
+                        FactRow { label: I18n.lang == "zh-Hans" ? "音轨" : "Audio tracks"; value: "\{SourcePreview.audio-count}"; }
+                    }
+                    if !root.bin-preview: HorizontalLayout {
                         padding: Theme.pad;
                         Text {
                             text: I18n.t("studio.selectClipTimelineFirst");
@@ -559,13 +571,13 @@ export component ConfigPane inherits Rectangle {
                     }
                     FactHeading { title: I18n.t("configPane.project"); }
                     FactRow { label: I18n.t("common.name"); value: root.project-name; }
-                    FactRow { label: I18n.t("configPane.folder"); value: root.project-folder; }
+                    TipFactRow { label: I18n.t("configPane.folder"); value: root.folder-summary; tip: root.project-folder; }
 
                     // The frame is a timeline's, not the project's: two cuts
                     // of one edit can be two shapes, and these rows say which
                     // one they are describing.
                     FactHeading { title: I18n.t("configPane.timeline"); }
-                    FactRow { label: I18n.t("common.name"); value: root.timeline-name; }
+                    FactRow { label: I18n.t("common.name"); value: I18n.lang == "zh-Hans" && root.timeline-name == "Timeline 1" ? "时间线 1" : root.timeline-name; }
                     FactRow { label: I18n.t("common.frame"); value: root.project-output; }
                     FactRow { label: I18n.t("common.rate"); value: root.project-rate; }
                     FactRow { label: I18n.t("common.duration"); value: root.project-duration; }

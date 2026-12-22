@@ -5,6 +5,18 @@
 use super::*;
 use concat_core::timeline::TrackRole;
 
+// Only a transport tick can reuse this readout. Edits, selection changes
+// and worker completions still publish the whole inspector.
+fn static_on_tick(clip: &Clip, shown: &SelectedClipData) -> bool {
+    shown.present
+        && shown.batch == 1
+        && shown.id.as_str() == clip.id.as_str()
+        && matches!(clip.kind, model::ClipKind::Video | model::ClipKind::Audio)
+        && clip.keys.is_empty()
+        && clip.masks.is_empty()
+        && clip.cutout.is_none()
+}
+
 impl Studio {
     // ── notices ──
 
@@ -92,8 +104,9 @@ impl Studio {
         });
     }
 
-    pub fn publish_dock(&self, _app: &App, models: &Models) {
+    pub fn publish_dock(&self, app: &App, models: &Models) {
         let out = self.dock_layout();
+        app.set_inspector_in_layout(self.dock.contains(PaneKind::Inspector));
         sync(&models.seats, out.seats);
         sync(&models.dividers, out.dividers);
         // A timeline put back while something plays brings its meters
@@ -237,12 +250,47 @@ impl Studio {
     /// The timeline and the readouts that follow it: what runs on every
     /// event of a scrub, a drag, a trim or a knob.
     pub fn publish_lanes(&self, app: &App, models: &Models) {
+        self.publish_lane_data(app, models, true);
+    }
+
+    pub(super) fn publish_transport_tick(&self, app: &App, models: &Models) {
+        // Rebuilding selected() makes fresh Slint models and reseeds the
+        // open inspector even when only the playhead moved.
+        let reuse = self.playing
+            && self.echo.is_none()
+            && self.view().single(&self.selection).is_some_and(|clip| {
+                static_on_tick(clip, &app.global::<Editor>().get_selected_clip())
+            });
+        self.publish_lane_data(app, models, !reuse);
+    }
+
+    fn publish_lane_data(&self, app: &App, models: &Models, refresh_selected: bool) {
         self.captions.publish_workbench(
             self,
             app.global::<crate::ui::CaptionWorkbench>(),
             app.global::<crate::ui::CaptionAssist>(),
         );
         let editor = app.global::<Editor>();
+        let current = self.media.analysis_visible();
+        editor.set_analysis_busy(current && self.media.analysis_cancel.is_some());
+        editor.set_analysis_status(if current { self.media.analysis_status.as_str() } else { "" }.into());
+        editor.set_analysis_filter(self.media.analysis_filter);
+        let filtered = self.media.analysis_rows.iter().filter(|row| {
+            current && (self.media.analysis_filter == 0 || row.kind == self.media.analysis_filter)
+        });
+        // Slint's empty images do not compare equal. Don't replace the whole
+        // model on every refresh when some rows display icons.
+        let displayed = editor.get_analysis_rows();
+        if displayed.row_count() != filtered.clone().count()
+            || !displayed.iter().zip(filtered.clone()).all(|(old, row)| {
+                old.kind == row.kind && old.asset_id == row.asset_id && old.label == row.label
+                    && old.range == row.range && old.seconds == row.seconds && old.aspect == row.aspect
+                    && (old.thumbnail == row.thumbnail
+                        || (old.thumbnail.size().width == 0 && row.thumbnail.size().width == 0))
+            })
+        {
+            editor.set_analysis_rows(std::rc::Rc::new(slint::VecModel::from(filtered.cloned().collect::<Vec<_>>())).into());
+        }
         let view = self.view();
         let project = view.project;
         sync(
@@ -385,7 +433,9 @@ impl Studio {
             None => DropData::default(),
         });
 
-        editor.set_selected_clip(self.selected());
+        if refresh_selected {
+            editor.set_selected_clip(self.selected());
+        }
         editor.set_voice_effects_active(self.voice_effects_active());
         editor.set_selected_transition(self.selected_transition_data());
         let (knobs, choices) = self.transition_knobs();
@@ -626,5 +676,58 @@ impl Studio {
         }
         sync(&models.visual_wheels, wheel_groups);
         sync(&models.visual_curves, curve_groups);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_static_selection_keeps_its_inspector_only_for_the_same_clip() {
+        let mut clip = Clip::blank("c26", "t25", model::ClipKind::Video, "m6", 0.0, 6.9);
+        clip.fade_in = 0.55;
+        clip.fade_out = 1.0;
+        let mut shown = SelectedClipData {
+            present: true,
+            batch: 1,
+            id: "c26".into(),
+            ..Default::default()
+        };
+        assert!(static_on_tick(&clip, &shown));
+        shown.batch = 2;
+        assert!(!static_on_tick(&clip, &shown));
+        shown.batch = 1;
+        shown.id = "c27".into();
+        assert!(!static_on_tick(&clip, &shown));
+    }
+
+    #[test]
+    fn keyed_sound_and_picture_masks_and_cutouts_still_follow_the_playhead() {
+        use concat_project::model::{ClipKind, KeyEase, KeyProperty, Mask, MaskShape};
+        let shown = SelectedClipData {
+            present: true,
+            batch: 1,
+            id: "c26".into(),
+            ..Default::default()
+        };
+        let mut clip = Clip::blank("c26", "t25", ClipKind::Audio, "m6", 0.0, 6.9);
+        assert!(static_on_tick(&clip, &shown));
+        clip.set_key(KeyProperty::Volume, 0.5, 0.4, KeyEase::LINEAR);
+        assert!(!static_on_tick(&clip, &shown));
+        let mut clip = Clip::blank("c26", "t25", ClipKind::Video, "m6", 0.0, 6.9);
+        clip.set_key(KeyProperty::Scale, 0.5, 1.5, KeyEase::LINEAR);
+        assert!(!static_on_tick(&clip, &shown));
+        clip.keys.clear();
+        clip.masks.push(Mask::of("m", "", MaskShape::Circle));
+        assert!(!static_on_tick(&clip, &shown));
+        clip.masks.clear();
+        clip.cutout = Some(model::Cutout {
+            mode: model::CutoutMode::Auto,
+            subject: model::Subject::Auto,
+            feather: model::DEFAULT_FEATHER,
+            strokes: vec![],
+        });
+        assert!(!static_on_tick(&clip, &shown));
     }
 }

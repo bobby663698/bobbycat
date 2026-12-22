@@ -252,6 +252,37 @@ impl Studio {
         }
     }
 
+    // A desktop bin preview and a double click must agree on the destination.
+    // Old projects have untyped tracks. Prefer the top free picture lane and
+    // the bottom free sound lane, without changing existing layer order.
+    pub fn bin_target(&self, item: &model::MediaItem) -> Option<usize> {
+        use model::TrackRole;
+        let timeline = self.timeline();
+        let audio = item.kind == model::MediaKind::Audio;
+        let duration = if item.kind == model::MediaKind::Image {
+            DEFAULT_IMAGE_DURATION
+        } else {
+            item.duration.unwrap_or(5.0)
+        };
+        let start = f64::from(self.playhead.max(0.0));
+        let roles = if audio { [TrackRole::AudioA, TrackRole::AudioB] }
+            else { [TrackRole::ARoll, TrackRole::BRoll] };
+        let ceiling = timeline.tracks.iter().position(|t| t.role == Some(TrackRole::Caption))
+            .unwrap_or(timeline.tracks.len());
+        let mut candidates = timeline.tracks[..ceiling].iter().enumerate()
+            .filter(|(_, t)| !self.locked(&t.id) && t.visible && timeline.is_free(&t.id, start, duration, &[]));
+        for role in roles {
+            if let Some((index, _)) = candidates.clone().find(|(_, t)| t.role == Some(role)) {
+                return Some(index);
+            }
+        }
+        if audio {
+            candidates.find(|(_, t)| t.role.is_none()).map(|(i, _)| i)
+        } else {
+            candidates.rev().find(|(_, t)| t.role.is_none()).map(|(i, _)| i)
+        }
+    }
+
     /// A card clicked rather than dragged: the playhead names the moment
     /// and the engine finds a lane with room.
     pub fn place_at_playhead(&mut self, payload: &str) {

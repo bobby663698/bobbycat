@@ -97,6 +97,48 @@ pub fn propose_streaming(
     timeline: &str,
     sink: &mut dyn FnMut(&str),
 ) -> Result<Vec<Candidate>, ProposeError> {
+    if crate::semantic::requested(&brief.goal) {
+        return Err(ParseError::Blocked("语义导演需要当前已保存工程和明确字幕授权。".into()).into());
+    }
     let reply = chat(endpoint, &messages(brief, timeline), sink)?;
+    Ok(director::parse(&reply)?)
+}
+
+/// Semantic requests are grounded in the actual saved project, before and after the model call.
+pub(crate) fn propose_semantic(
+    endpoint: &Endpoint, brief: &Brief, timeline: &str, folder: &Path,
+) -> Result<Vec<Candidate>, ProposeError> {
+    let read = || {
+        let text = std::fs::read_to_string(manifest_path(folder))
+            .map_err(|_| ParseError::Blocked("无法读取保存后的工程。".into()))?;
+        let document = serde_json::from_str(&text)?;
+        concat_project::from_document(&document)
+            .ok_or_else(|| ParseError::Blocked("无法读取保存后的工程。".into()))
+    };
+    let project = read()?;
+    let context: serde_json::Value = serde_json::from_str(timeline).map_err(ParseError::from)?;
+    if context["activeTimelineId"].as_str() != Some(project.active().id.as_str()) {
+        return Err(ParseError::Blocked("活动时间线已变化，请重新生成。".into()).into());
+    }
+    let prepared = crate::semantic::Prepared::new(&brief.goal, &project)?;
+    let reply = chat(endpoint, &[Message::user(prepared.prompt().to_owned())], &mut |_| {})?;
+    if read()? != project {
+        return Err(ParseError::Blocked("工程已变化，请重新生成。".into()).into());
+    }
+    Ok(vec![prepared.candidate(&project, &reply)?])
+}
+
+/// A one-operation image request, using the same parser as ordinary proposals.
+pub(crate) fn propose_images(
+    endpoint: &Endpoint,
+    brief: &Brief,
+    timeline: &str,
+    images: &[concat_agent::ImageAttachment],
+    consent: concat_agent::ImageConsent,
+) -> Result<Vec<Candidate>, ProposeError> {
+    if crate::semantic::requested(&brief.goal) {
+        return Err(ParseError::Blocked("语义导演采用独立的字幕授权，不能使用图像提交通道。".into()).into());
+    }
+    let reply = concat_agent::chat_with_images(endpoint, &messages(brief, timeline), consent, images, &mut |_| {})?;
     Ok(director::parse(&reply)?)
 }

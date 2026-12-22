@@ -15,7 +15,7 @@ impl Rect {
         inner.0 >= self.0 && inner.1 >= self.1 && inner.2 <= self.2 && inner.3 <= self.3
     }
 
-    fn overlaps(self, other: Self) -> bool {
+    pub(super) fn overlaps(self, other: Self) -> bool {
         self.0 < self.2
             && self.1 < self.3
             && other.0 < self.2

@@ -841,7 +841,7 @@ export component PresetStack inherits VerticalLayout {
             padding-top: 2px;
 
             Text {
-                text: root.favourites-only
+                text: root.favourites-only && root.query == ""
                     ? I18n.t("clipInspector.nothingStarredYetHover")
                     : I18n.t1("clipInspector.noMatchesThat", "\{root.noun}");
                 color: Theme.fg-dim;
@@ -1710,6 +1710,7 @@ export component VideoPanel inherits VerticalLayout {
 
             Param {
                 label: I18n.t("common.positionX");
+                short-label: "X";
                 keyable: true;
                 field: ClipField.offset-x;
                 value <=> root.offset-x;
@@ -1725,6 +1726,7 @@ export component VideoPanel inherits VerticalLayout {
 
             Param {
                 label: I18n.t("common.positionY");
+                short-label: "Y";
                 keyable: true;
                 field: ClipField.offset-y;
                 value <=> root.offset-y;
@@ -2322,6 +2324,7 @@ export component VideoPanel inherits VerticalLayout {
 
             if root.mask >= 0: Param {
                 label: I18n.t("common.positionX");
+                short-label: "X";
                 keyable: true;
                 field: ClipField.mask-x;
                 value <=> root.mask-x;
@@ -2337,6 +2340,7 @@ export component VideoPanel inherits VerticalLayout {
 
             if root.mask >= 0: Param {
                 label: I18n.t("common.positionY");
+                short-label: "Y";
                 keyable: true;
                 field: ClipField.mask-y;
                 value <=> root.mask-y;

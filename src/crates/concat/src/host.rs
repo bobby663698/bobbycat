@@ -92,6 +92,9 @@ impl Host {
         };
         // Every effect's pipeline, compiled while the window opens rather
         // than at the first frame each effect draws.
+        // Windows defers shared-device warm-up until the window's initial
+        // surface configuration and first frames have settled.
+        #[cfg(not(windows))]
         host.monitor.warm_shaders();
         Ok(host)
     }
@@ -134,7 +137,7 @@ impl Shell {
     /// Makes this the process's shell. Called once from `main`.
     pub fn install(shell: Rc<Shell>) {
         if let Some(window) = shell.app.upgrade() {
-            let trace = std::env::var("BOBBYCAT_PREVIEW_TRACE").as_deref() == Ok("1");
+            let trace = crate::panes::monitor::preview_trace();
             use slint::ComponentHandle;
             // Renderer completion, not monitor scan-out. Never count a UI-only
             // repaint as another video frame or inspect an in-flight studio edit.
@@ -144,6 +147,9 @@ impl Shell {
                 if !matches!(state, slint::RenderingState::AfterRendering) { return; }
                 let Some(shell) = weak.upgrade() else { return };
                 let Ok(studio) = shell.studio.try_borrow() else { return };
+                if !studio.playing && studio.source.is_none() && studio.hover.is_none() {
+                    studio.monitor.still_rendered();
+                }
                 let Some((first, ordinal, index)) = studio.monitor.playback_sample() else { return };
                 if !studio.playing || previous == Some((first, ordinal)) { return; }
                 previous = Some((first, ordinal));

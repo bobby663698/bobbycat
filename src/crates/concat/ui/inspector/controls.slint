@@ -6,6 +6,7 @@ import { Theme } from "../theme/theme.slint";
 import { Fmt, Focus } from "../util.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { NumberField } from "../primitives/number-field.slint";
+import { Tip } from "../primitives/tooltip.slint";
 import { ColorPicker } from "../primitives/color-picker.slint";
 import { IconButton } from "../primitives/panel.slint";
 import { ClipField, ClipKeyData, Keyframes } from "../timeline/model.slint";
@@ -395,6 +396,7 @@ export component HelpButton inherits Rectangle {
 // with the number field beside it.
 export component Param inherits VerticalLayout {
     in property <string> label;
+    in property <string> short-label;
     in-out property <float> value;
     in property <float> minimum;
     in property <float> maximum;
@@ -425,6 +427,13 @@ export component Param inherits VerticalLayout {
     /// knob whose meaning is not in its name.
     in property <string> help;
 
+    // Keep all three key targets intact. A short unit leaves room for signed percentages.
+    property <bool> compact: root.keyable && !root.rail
+        && root.key-name == "" && root.help == "" && (root.unit == "%" || root.unit == "°");
+    property <length> field-width: root.unit == "" ? 64px : root.compact ? 74px : 84px;
+    property <length> field-gap: root.compact ? 4px : 8px;
+    property <length> key-gap: root.compact ? 2px : 6px;
+
     callback changed(value: float);
 
     padding-left: Theme.space-sm;
@@ -434,15 +443,31 @@ export component Param inherits VerticalLayout {
     HorizontalLayout {
         // Double-click the label to put the value back. The label rather
         // than the field, which a double-click would only start typing in.
-        Text {
+        caption := Text {
+            // The full label alone determines the layout. Paint the short form
+            // over the same box when the two axes would otherwise look alike.
+            property <bool> abbreviate: root.short-label != "" && self.preferred-width > self.width;
             text: root.label;
-            color: Theme.fg-muted;
+            accessible-role: text;
+            accessible-label: root.label;
             font-size: Theme.fs;
-            vertical-alignment: center;
+            color: self.abbreviate ? transparent : Theme.fg-muted;
             min-width: 0px;
+            vertical-alignment: center;
+            horizontal-stretch: root.short-label != "" ? 1 : 0;
             overflow: elide;
 
-            TouchArea {
+            Text {
+                text: root.short-label;
+                color: caption.abbreviate ? Theme.fg-muted : transparent;
+                font-size: Theme.fs;
+                vertical-alignment: center;
+            }
+            Tip {
+                text: root.label;
+                active: label-touch.has-hover && caption.preferred-width > caption.width;
+            }
+            label-touch := TouchArea {
                 enabled: root.enabled;
                 double-clicked => {
                     root.value = root.default-value;
@@ -454,7 +479,7 @@ export component Param inherits VerticalLayout {
         if root.help != "": Rectangle { width: 6px; }
         if root.help != "": HelpButton { text: root.help; }
 
-        Rectangle { horizontal-stretch: 1; }
+        if root.short-label == "": Rectangle { horizontal-stretch: 1; }
 
         // The readout says what the field cannot: a unit, a word for zero.
         // A plain number is already in the field beside it, and saying it
@@ -467,9 +492,9 @@ export component Param inherits VerticalLayout {
             vertical-alignment: center;
         }
 
-        if !root.rail: Rectangle { width: 8px; }
+        if !root.rail: Rectangle { width: root.field-gap; }
         if !root.rail: NumberField {
-            width: root.unit == "" ? 64px : 84px;
+            width: root.field-width;
             value <=> root.value;
             minimum: root.minimum;
             maximum: root.maximum;
@@ -495,7 +520,7 @@ export component Param inherits VerticalLayout {
 
         // After the number field: the cluster is about the value, and it
         // trails whatever last states the value.
-        if root.keyable: Rectangle { width: 6px; }
+        if root.keyable: Rectangle { width: root.key-gap; }
         if root.keyable: VerticalLayout {
             alignment: center;
             KeyCluster {

@@ -6,6 +6,7 @@ import { Glyph } from "../icons.slint";
 import { Button } from "../primitives/modal.slint";
 import { Theme } from "../theme/theme.slint";
 import { OpenFilm } from "contract.slint";
+import { CodexChat } from "codex-chat.slint";
 
 component ReferenceFrame inherits VerticalLayout {
     in property <string> caption;
@@ -68,7 +69,8 @@ export component ReferencePicker inherits VerticalLayout {
             clicked => { OpenFilm.reference-pick(); }
         }
         Button {
-            label: root.planner ? "收起选镜" : "自动选镜";
+            label: I18n.lang == "zh-Hans" ? (root.planner ? "收起选镜" : "自动选镜")
+                : (root.planner ? "Hide shot planner" : "Plan shots");
             enabled: root.state != 1;
             clicked => {
                 root.planner = !root.planner;
@@ -141,12 +143,30 @@ export component ReferencePicker inherits VerticalLayout {
         color: Theme.fg-muted;
         wrap: word-wrap;
     }
+    if root.state == 2 && OpenFilm.reference-range != "": Text {
+        text: OpenFilm.reference-range;
+        color: Theme.fg-muted;
+        font-size: Theme.fs-sm;
+        wrap: word-wrap;
+    }
+
     if root.state == 4: Text {
         text: OpenFilm.reference-failure-reason;
         color: Theme.danger;
         wrap: word-wrap;
     }
 
+    if root.state == 2 && OpenFilm.reference-pairs.length > 0 && CodexChat.available && CodexChat.agent-id != "custom": Button {
+        label: I18n.lang == "zh-Hans" ? "将对照时间码加入对话草稿（不含画面）" : "Add compared timecodes to chat draft (no images)";
+        glyph: Glyph.link;
+        enabled: !CodexChat.switching;
+        clicked => {
+            CodexChat.reference-add("reference", root.path,
+                OpenFilm.reference-pairs[0].reference-label + " → " + OpenFilm.reference-pairs[0].timeline-label
+                + " … " + OpenFilm.reference-pairs[OpenFilm.reference-pairs.length - 1].reference-label
+                + " → " + OpenFilm.reference-pairs[OpenFilm.reference-pairs.length - 1].timeline-label);
+        }
+    }
     for pair in OpenFilm.reference-pairs: HorizontalLayout {
         spacing: 8px;
         ReferenceFrame { caption: pair.reference-label; picture: pair.reference-image; }
@@ -156,7 +176,7 @@ export component ReferencePicker inherits VerticalLayout {
     if root.planner: VerticalLayout {
         spacing: Theme.space-sm;
         Text {
-            text: root.state == 2 ? "选择片头要参考的部分" : "选镜只读取授权目录本层的视频与同名 SRT。对比参考片后，可选择沿用的部分。";
+            text: root.state == 2 ? I18n.t("openFilm.planParts") : I18n.t("openFilm.planIntro");
             color: Theme.fg;
             font-size: Theme.fs;
             wrap: word-wrap;
@@ -164,7 +184,7 @@ export component ReferencePicker inherits VerticalLayout {
         if root.path == "": HorizontalLayout {
             spacing: Theme.space-sm;
             Text {
-                text: "片头时长（秒）";
+                text: I18n.t("openFilm.openingLength");
                 color: Theme.fg-muted;
                 font-size: Theme.fs-sm;
                 vertical-alignment: center;
@@ -176,36 +196,36 @@ export component ReferencePicker inherits VerticalLayout {
             Button {
                 block: true;
                 primary: root.rhythm;
-                label: "节奏";
+                label: I18n.t("openFilm.planRhythm");
                 clicked => { root.rhythm = !root.rhythm; }
             }
             Button {
                 block: true;
                 primary: root.subtitles;
-                label: "字幕时间";
+                label: I18n.t("openFilm.planCaptions");
                 clicked => { root.subtitles = !root.subtitles; }
             }
             Button {
                 block: true;
                 primary: root.composition;
-                label: "构图";
+                label: I18n.t("openFilm.planComposition");
                 clicked => { root.composition = !root.composition; }
             }
         }
         if root.state == 2: Text {
-            text: "节奏和构图按抽样估计。选「构图」会居中裁切并铺满画布。字幕只取参考 SRT 时间，文字用自己的。";
+            text: I18n.t("openFilm.planEstimate");
             color: Theme.fg-muted;
             font-size: Theme.fs-sm;
             wrap: word-wrap;
         }
         goal := LineEdit {
-            placeholder-text: "输入文件名或对白关键词，用空格分开";
+            placeholder-text: I18n.t("openFilm.planKeyword");
             changed text => { OpenFilm.shot-reset(); }
         }
         Button {
             block: true;
             enabled: root.state != 1;
-            label: OpenFilm.shot-busy ? "停止选镜" : "授权素材目录并生成候选";
+            label: OpenFilm.shot-busy ? I18n.t("openFilm.planStop") : I18n.t("openFilm.planScan");
             clicked => {
                 if (OpenFilm.shot-busy) { OpenFilm.shot-reset(); }
                 else {
@@ -233,10 +253,10 @@ export component ReferencePicker inherits VerticalLayout {
             HorizontalLayout {
                 spacing: Theme.space-sm;
                 if option.reference.width > 0: ReferenceFrame {
-                    caption: "参考片";
+                    caption: I18n.t("openFilm.reference");
                     picture: option.reference;
                 }
-                ReferenceFrame { caption: "我的候选"; picture: option.own; }
+                ReferenceFrame { caption: I18n.t("openFilm.planOwn"); picture: option.own; }
             }
             Text {
                 text: option.evidence;
@@ -248,12 +268,12 @@ export component ReferencePicker inherits VerticalLayout {
                 spacing: Theme.space-sm;
                 Button {
                     block: true;
-                    label: "上一个镜头";
+                    label: I18n.t("openFilm.planPrevious");
                     clicked => { OpenFilm.shot-replace(index, -1); }
                 }
                 Button {
                     block: true;
-                    label: "下一个镜头";
+                    label: I18n.t("openFilm.planNext");
                     clicked => { OpenFilm.shot-replace(index, 1); }
                 }
             }
@@ -261,7 +281,7 @@ export component ReferencePicker inherits VerticalLayout {
         if OpenFilm.shot-choices.length > 0: Button {
             primary: true;
             block: true;
-            label: "用所选镜头新建时间线 · 可撤销";
+            label: I18n.t("openFilm.planApply");
             clicked => { OpenFilm.shot-apply(); }
         }
     }

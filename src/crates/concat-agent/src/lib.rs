@@ -119,8 +119,89 @@ pub fn chat(
     sink: &mut dyn FnMut(&str),
 ) -> Result<String, Error> {
     match endpoint.flavour {
-        Flavour::Anthropic => anthropic::stream(endpoint, messages, sink),
-        Flavour::OpenAi => openai::stream(endpoint, messages, sink),
+        Flavour::Anthropic => anthropic::stream(endpoint, messages, None, sink),
+        Flavour::OpenAi => openai::stream(endpoint, messages, None, sink),
+    }
+}
+
+/// Explicit consent for a single image-bearing request. The caller must obtain
+/// this again for each operation after showing the actual frames and endpoint.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ImageConsent {
+    Declined,
+    ApprovedForThisRequest,
+}
+
+pub const MAX_IMAGE_ATTACHMENTS: usize = 4;
+pub const MAX_IMAGE_BYTES: usize = 128 * 1024;
+pub const MAX_IMAGE_EDGE: u32 = 512;
+
+/// One locally re-encoded low-resolution PNG. Never part of the serializable
+/// conversation history, and deliberately has no Debug implementation.
+pub struct ImageAttachment {
+    png: Vec<u8>,
+}
+
+impl ImageAttachment {
+    /// Locally encode the selected frame's RGB pixels as PNG. No paths,
+    /// arbitrary encoded files or metadata are accepted by this API.
+    pub fn from_rgb(width: u32, height: u32, pixels: &[u8]) -> Result<Self, Error> {
+        let invalid = || Error::Protocol("image must be a bounded RGB frame".into());
+        if width == 0 || height == 0 || width > MAX_IMAGE_EDGE || height > MAX_IMAGE_EDGE
+            || pixels.len() != (width as usize) * (height as usize) * 3
+        {
+            return Err(invalid());
+        }
+        let mut png = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut png, width, height);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().map_err(|_| invalid())?;
+            writer.write_image_data(pixels).map_err(|_| invalid())?;
+            writer.finish().map_err(|_| invalid())?;
+        }
+        if png.len() > MAX_IMAGE_BYTES {
+            return Err(invalid());
+        }
+        Ok(Self { png })
+    }
+
+    pub(crate) fn base64(&self) -> String {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        STANDARD.encode(&self.png)
+    }
+}
+
+fn approve_images(endpoint: &Endpoint, messages: &[Message], consent: ImageConsent,
+    images: &[ImageAttachment]) -> Result<(), Error> {
+    if !endpoint.accepts_images || endpoint.image_destination().is_none() {
+        return Err(Error::Protocol("the selected endpoint has no explicit image-input capability".into()));
+    }
+    if consent != ImageConsent::ApprovedForThisRequest {
+        return Err(Error::Protocol("this operation has no image-sharing approval".into()));
+    }
+    if images.is_empty() || images.len() > MAX_IMAGE_ATTACHMENTS
+        || !messages.last().is_some_and(|m| m.role == Role::User)
+    {
+        return Err(Error::Protocol("image input requires 1–4 frames on the final user turn".into()));
+    }
+    Ok(())
+}
+
+/// Explicit, bounded image-bearing variant of chat. The ordinary chat API
+/// always sends text only. Images are attached to the final user turn only.
+pub fn chat_with_images(
+    endpoint: &Endpoint,
+    messages: &[Message],
+    consent: ImageConsent,
+    images: &[ImageAttachment],
+    sink: &mut dyn FnMut(&str),
+) -> Result<String, Error> {
+    approve_images(endpoint, messages, consent, images)?;
+    match endpoint.flavour {
+        Flavour::Anthropic => anthropic::stream(endpoint, messages, Some(images), sink),
+        Flavour::OpenAi => openai::stream(endpoint, messages, Some(images), sink),
     }
 }
 
@@ -321,5 +402,116 @@ mod diagnostic_tests {
             probe(Flavour::OpenAi, "200 OK", r#"{"data":[{}]}"#),
             Err(ModelDiagnosticError::InvalidResponse)
         );
+    }
+}
+
+#[cfg(test)]
+mod image_protocol_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn fixture_image() -> ImageAttachment {
+        ImageAttachment::from_rgb(1, 1, &[255, 0, 0]).unwrap()
+    }
+
+    #[test]
+    fn image_payload_is_bounded_and_encoded_as_plain_png() {
+        let image = fixture_image();
+        assert!(image.png.starts_with(b"\x89PNG\r\n\x1a\n"));
+        // A PNG produced from pixels carries no user-supplied text/EXIF chunks.
+        let mut rest = &image.png[8..];
+        while rest.len() >= 12 {
+            let size = u32::from_be_bytes(rest[..4].try_into().unwrap()) as usize;
+            assert!(matches!(&rest[4..8], b"IHDR" | b"IDAT" | b"IEND"));
+            rest = &rest[12 + size..];
+        }
+        assert!(rest.is_empty());
+        assert!(ImageAttachment::from_rgb(0, 1, &[]).is_err());
+        assert!(ImageAttachment::from_rgb(MAX_IMAGE_EDGE + 1, 1, &[]).is_err());
+        assert!(ImageAttachment::from_rgb(1, 1, &[255, 0]).is_err());
+        // Incompressible deterministic fixture exceeds the compressed size cap.
+        let mut seed = 0x914ba9af_u32;
+        let pixels: Vec<u8> = (0..MAX_IMAGE_EDGE * MAX_IMAGE_EDGE * 3).map(|_| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as u8
+        }).collect();
+        assert!(ImageAttachment::from_rgb(MAX_IMAGE_EDGE, MAX_IMAGE_EDGE, &pixels).is_err());
+    }
+
+    #[test]
+    fn image_requests_require_explicit_capability_and_approval() {
+        let mut endpoint = Endpoint::custom("mock", "https://never-request.invalid", "vision");
+        let messages = [Message::user("describe frame")];
+        let frames: Vec<_> = (0..5).map(|_| fixture_image()).collect();
+        assert!(approve_images(&endpoint, &messages, ImageConsent::ApprovedForThisRequest, &frames[..1]).is_err());
+        endpoint.accepts_images = true;
+        assert!(approve_images(&endpoint, &messages, ImageConsent::Declined, &frames[..1]).is_err());
+        assert!(approve_images(&endpoint, &messages, ImageConsent::ApprovedForThisRequest, &frames).is_err());
+        assert!(approve_images(&endpoint, &messages, ImageConsent::ApprovedForThisRequest, &[]).is_err());
+        assert!(approve_images(&endpoint, &[Message::assistant("prior")], ImageConsent::ApprovedForThisRequest, &frames[..1]).is_err());
+        assert!(approve_images(&endpoint, &messages, ImageConsent::ApprovedForThisRequest, &frames[..4]).is_ok());
+    }
+
+    #[test]
+    fn image_wire_shapes_keep_old_text_turns_plain() {
+        let mut endpoint = Endpoint::custom("mock", "https://never-request.invalid", "chosen");
+        endpoint.temperature = Some(0.5);
+        endpoint.max_tokens = Some(256);
+        let messages = [
+            Message::system("system"),
+            Message::user("previous question"),
+            Message::assistant("previous reply"),
+            Message::user("describe frame 1"),
+        ];
+        let frames = [fixture_image()];
+        let encoded = frames[0].base64();
+        let openai_text = json!({
+            "model":"chosen", "stream":true, "temperature":0.5, "max_tokens":256,
+            "messages":[
+                {"role":"system","content":"system"},
+                {"role":"user","content":"previous question"},
+                {"role":"assistant","content":"previous reply"},
+                {"role":"user","content":"describe frame 1"}
+            ]
+        });
+        let anthropic_text = json!({
+            "model":"chosen","system":"system","stream":true,"temperature":0.5,"max_tokens":256,
+            "messages":[
+                {"role":"user","content":"previous question"},
+                {"role":"assistant","content":"previous reply"},
+                {"role":"user","content":"describe frame 1"}
+            ]
+        });
+        assert_eq!(openai::request_body(&endpoint,&messages,None).to_string(), openai_text.to_string());
+        assert_eq!(anthropic::request_body(&endpoint,&messages,None).to_string(), anthropic_text.to_string());
+        let mut openai_expected = openai_text;
+        openai_expected["messages"][3]["content"] = json!([
+            {"type":"text","text":"describe frame 1"},
+            {"type":"image_url","image_url":{"url":format!("data:image/png;base64,{encoded}"),"detail":"low"}}
+        ]);
+        let mut anthropic_expected = anthropic_text;
+        anthropic_expected["messages"][2]["content"] = json!([
+            {"type":"text","text":"describe frame 1"},
+            {"type":"image","source":{"type":"base64","media_type":"image/png","data":encoded}}
+        ]);
+        assert_eq!(openai::request_body(&endpoint,&messages,Some(&frames)),openai_expected);
+        assert_eq!(anthropic::request_body(&endpoint,&messages,Some(&frames)),anthropic_expected);
+        // The exact encoded pixels shown for approval are transported in both formats.
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        for base64 in [
+            openai_expected["messages"][3]["content"][1]["image_url"]["url"]
+                .as_str().unwrap().strip_prefix("data:image/png;base64,").unwrap(),
+            anthropic_expected["messages"][2]["content"][1]["source"]["data"].as_str().unwrap(),
+        ] {
+            let png = STANDARD.decode(base64).unwrap();
+            let decoder = png::Decoder::new(std::io::Cursor::new(png));
+            let mut reader = decoder.read_info().unwrap();
+            let mut pixels = vec![0; reader.output_buffer_size()];
+            let info = reader.next_frame(&mut pixels).unwrap();
+            assert_eq!((info.width, info.height), (1, 1));
+            assert_eq!(&pixels[..info.buffer_size()], &[255, 0, 0]);
+        }
     }
 }

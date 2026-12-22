@@ -1,0 +1,943 @@
+
+=== test -p concat-mcp --test e2e --offline --locked -j 1 --target x86_64-pc-windows-msvc ===
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:348:9
+    |
+348 |         media_id: String,
+    |         ^^^^^^^^^^^^^^^^
+    |
+    = note: requested on the command line with `-W missing-docs`
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:350:9
+    |
+350 |         favorite: Option<bool>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:352:9
+    |
+352 |         tags: Option<Vec<String>>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:357:9
+    |
+357 |         clip_id: String,
+    |         ^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:358:9
+    |
+358 |         item: NewMedia,
+    |         ^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:359:9
+    |
+359 |         plugin_id: String,
+    |         ^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:360:9
+    |
+360 |         parameters: std::collections::BTreeMap<u32, f64>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:361:9
+    |
+361 |         render_id: String,
+    |         ^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:366:9
+    |
+366 |         clip_id: String,
+    |         ^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:367:9
+    |
+367 |         bypassed: bool,
+    |         ^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3140:5
+     |
+3140 |     pub original: String,
+     |     ^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3141:5
+     |
+3141 |     pub original_stream: Option<u32>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3142:5
+     |
+3142 |     pub processed: String,
+     |     ^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3143:5
+     |
+3143 |     pub render_id: String,
+     |     ^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3144:5
+     |
+3144 |     pub plugin_id: String,
+     |     ^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3145:5
+     |
+3145 |     pub parameters: std::collections::BTreeMap<u32, f64>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3146:5
+     |
+3146 |     pub bypassed: bool,
+     |     ^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a method
+    --> crates\concat-project\src\model.rs:4186:5
+     |
+4186 |     pub fn is_favorite(&self) -> bool {
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a method
+    --> crates\concat-project\src\model.rs:4190:5
+     |
+4190 |     pub fn tags(&self) -> impl Iterator<Item = &str> {
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `concat-project` (lib) generated 19 warnings
+warning: variable does not need to be mutable
+   --> patches\whisper-rs-sys\build.rs:154:13
+    |
+154 |         let mut bindings = bindgen::Builder::default()
+    |             ----^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `whisper-rs-sys` (build script) generated 1 warning
+warning: missing documentation for a struct
+  --> crates\concat-host\src\project_history.rs:25:1
+   |
+25 | pub struct Snapshot {
+   | ^^^^^^^^^^^^^^^^^^^
+   |
+   = note: requested on the command line with `-W missing-docs`
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:27:5
+   |
+27 |     pub saved_at: SystemTime,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:28:5
+   |
+28 |     pub label: Option<String>,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:35:5
+   |
+35 |     pub added: usize,
+   |     ^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:36:5
+   |
+36 |     pub removed: usize,
+   |     ^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:37:5
+   |
+37 |     pub changed: usize,
+   |     ^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:38:5
+   |
+38 |     pub conflicts: Vec<String>,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct
+  --> crates\concat-host\src\project_history.rs:77:1
+   |
+77 | pub struct Recovery {
+   | ^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:78:5
+   |
+78 |     pub diff: Option<HistoryDiff>,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:80:5
+   |
+80 |     pub name: String,
+   |     ^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:81:5
+   |
+81 |     pub timelines: usize,
+   |     ^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:82:5
+   |
+82 |     pub clips: usize,
+   |     ^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:83:5
+   |
+83 |     pub missing_media: usize,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct
+  --> crates\concat-host\src\project_storage.rs:12:1
+   |
+12 | pub struct CacheUsage {
+   | ^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_storage.rs:13:5
+   |
+13 |     pub bytes: u64,
+   |     ^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_storage.rs:14:5
+   |
+14 |     pub proxy_bytes: u64,
+   |     ^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_storage.rs:15:5
+   |
+15 |     pub rebuildable_bytes: u64,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a function
+  --> crates\concat-host\src\project_storage.rs:82:1
+   |
+82 | pub fn cache_dir(project: &Path) -> PathBuf {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a function
+  --> crates\concat-host\src\project_storage.rs:86:1
+   |
+86 | pub fn proxy_dir(project: &Path) -> PathBuf {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a function
+   --> crates\concat-host\src\project_storage.rs:131:1
+    |
+131 | pub fn inspect(project: &Path, referenced: &[String]) -> Result<CacheUsage, String> {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a method
+   --> crates\concat-host\src\session.rs:305:5
+    |
+305 |     pub fn toggle_property_lock(&mut self, id: &str, key: &str) -> Result<(), String> {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `concat-host` (lib) generated 21 warnings
+   Compiling tempfile v3.27.0
+   Compiling concat-mcp v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-mcp)
+    Finished `test` profile [unoptimized] target(s) in 10.50s
+     Running tests\e2e.rs (E:\cargo-target-wbmerge-b330294-20261216\x86_64-pc-windows-msvc\debug\deps\e2e-1f9f93941b1daee7.exe)
+
+running 3 tests
+test a_modern_client_discovers_and_is_told_which_versions_are_spoken ... concat mcp: serving through {"mode":"headless","writesUnder":["\\\\?\\E:\\cargo-target-wbmerge-b330294-20261216\\tmp\\.tmpvOIo8o"]}
+ok
+test an_agent_edits_previews_and_exports_a_project_headless ... concat mcp: serving through {"mode":"headless","writesUnder":["\\\\?\\E:\\cargo-target-wbmerge-b330294-20261216\\tmp\\.tmpC38lEF"]}
+ok
+test through_a_running_server_the_agent_shares_its_api ... concat mcp: serving through {"address":"127.0.0.1:50580","mode":"window"}
+ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.60s
+
+=== EXIT 0 ===
+
+=== test -p concat-host --lib track::tests --offline --locked -j 1 --target x86_64-pc-windows-msvc ===
+   Compiling serde v1.0.229
+   Compiling bindgen v0.72.1
+   Compiling concat-eval v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-eval)
+   Compiling serde_json v1.0.151
+   Compiling concat-core v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-core)
+   Compiling ffmpeg-sys-the-third v6.0.0+ffmpeg-9.0
+   Compiling ffmpeg-the-third v6.0.0+ffmpeg-9.0
+   Compiling concat-project v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-project)
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:348:9
+    |
+348 |         media_id: String,
+    |         ^^^^^^^^^^^^^^^^
+    |
+    = note: requested on the command line with `-W missing-docs`
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:350:9
+    |
+350 |         favorite: Option<bool>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:352:9
+    |
+352 |         tags: Option<Vec<String>>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:357:9
+    |
+357 |         clip_id: String,
+    |         ^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:358:9
+    |
+358 |         item: NewMedia,
+    |         ^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:359:9
+    |
+359 |         plugin_id: String,
+    |         ^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:360:9
+    |
+360 |         parameters: std::collections::BTreeMap<u32, f64>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:361:9
+    |
+361 |         render_id: String,
+    |         ^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:366:9
+    |
+366 |         clip_id: String,
+    |         ^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:367:9
+    |
+367 |         bypassed: bool,
+    |         ^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3140:5
+     |
+3140 |     pub original: String,
+     |     ^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3141:5
+     |
+3141 |     pub original_stream: Option<u32>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3142:5
+     |
+3142 |     pub processed: String,
+     |     ^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3143:5
+     |
+3143 |     pub render_id: String,
+     |     ^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3144:5
+     |
+3144 |     pub plugin_id: String,
+     |     ^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3145:5
+     |
+3145 |     pub parameters: std::collections::BTreeMap<u32, f64>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3146:5
+     |
+3146 |     pub bypassed: bool,
+     |     ^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a method
+    --> crates\concat-project\src\model.rs:4186:5
+     |
+4186 |     pub fn is_favorite(&self) -> bool {
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a method
+    --> crates\concat-project\src\model.rs:4190:5
+     |
+4190 |     pub fn tags(&self) -> impl Iterator<Item = &str> {
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `concat-project` (lib) generated 19 warnings
+   Compiling concat-render v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-render)
+   Compiling concat-vision v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-vision)
+   Compiling concat-media v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-media)
+   Compiling concat-effects v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-effects)
+   Compiling concat-plugin v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-plugin)
+   Compiling ureq v2.12.1
+   Compiling concat-export v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-export)
+   Compiling concat-worker v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-worker)
+   Compiling concat-host v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-host)
+warning: missing documentation for a struct
+  --> crates\concat-host\src\project_history.rs:25:1
+   |
+25 | pub struct Snapshot {
+   | ^^^^^^^^^^^^^^^^^^^
+   |
+   = note: requested on the command line with `-W missing-docs`
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:27:5
+   |
+27 |     pub saved_at: SystemTime,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:28:5
+   |
+28 |     pub label: Option<String>,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:35:5
+   |
+35 |     pub added: usize,
+   |     ^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:36:5
+   |
+36 |     pub removed: usize,
+   |     ^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:37:5
+   |
+37 |     pub changed: usize,
+   |     ^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:38:5
+   |
+38 |     pub conflicts: Vec<String>,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct
+  --> crates\concat-host\src\project_history.rs:77:1
+   |
+77 | pub struct Recovery {
+   | ^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:78:5
+   |
+78 |     pub diff: Option<HistoryDiff>,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:80:5
+   |
+80 |     pub name: String,
+   |     ^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:81:5
+   |
+81 |     pub timelines: usize,
+   |     ^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:82:5
+   |
+82 |     pub clips: usize,
+   |     ^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:83:5
+   |
+83 |     pub missing_media: usize,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct
+  --> crates\concat-host\src\project_storage.rs:12:1
+   |
+12 | pub struct CacheUsage {
+   | ^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_storage.rs:13:5
+   |
+13 |     pub bytes: u64,
+   |     ^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_storage.rs:14:5
+   |
+14 |     pub proxy_bytes: u64,
+   |     ^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_storage.rs:15:5
+   |
+15 |     pub rebuildable_bytes: u64,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a function
+  --> crates\concat-host\src\project_storage.rs:82:1
+   |
+82 | pub fn cache_dir(project: &Path) -> PathBuf {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a function
+  --> crates\concat-host\src\project_storage.rs:86:1
+   |
+86 | pub fn proxy_dir(project: &Path) -> PathBuf {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a function
+   --> crates\concat-host\src\project_storage.rs:131:1
+    |
+131 | pub fn inspect(project: &Path, referenced: &[String]) -> Result<CacheUsage, String> {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a method
+   --> crates\concat-host\src\session.rs:305:5
+    |
+305 |     pub fn toggle_property_lock(&mut self, id: &str, key: &str) -> Result<(), String> {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `concat-host` (lib test) generated 21 warnings
+    Finished `test` profile [unoptimized] target(s) in 1m 36s
+     Running unittests src\lib.rs (E:\cargo-target-wbmerge-b330294-20261216\x86_64-pc-windows-msvc\debug\deps\concat_host-8b549da81d5d1854.exe)
+
+running 4 tests
+test track::tests::a_missing_sample_never_wraps_to_the_first_frame ... ok
+test track::tests::a_request_with_no_span_asks_for_two_reads ... ok
+test track::tests::reframe_retry_is_denser_but_keeps_the_exact_source_endpoints ... ok
+test track::tests::reframe_retry_matches_stills_at_nonzero_in_point_and_last_frame ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 211 filtered out; finished in 0.09s
+
+=== EXIT 0 ===
+
+=== test -p concat --lib codex_chat --offline --locked -j 1 --target x86_64-pc-windows-msvc ===
+   Compiling wgpu-hal v30.0.1 (E:\bc-0301-workbuddy-20261216\src\patches\wgpu-hal)
+   Compiling wgpu-core-deps-windows-linux-android v30.0.1
+   Compiling wgpu-core v30.0.1
+   Compiling concat-eval v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-eval)
+   Compiling concat-core v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-core)
+   Compiling wgpu v30.0.1
+   Compiling concat-project v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-project)
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:348:9
+    |
+348 |         media_id: String,
+    |         ^^^^^^^^^^^^^^^^
+    |
+    = note: requested on the command line with `-W missing-docs`
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:350:9
+    |
+350 |         favorite: Option<bool>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:352:9
+    |
+352 |         tags: Option<Vec<String>>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:357:9
+    |
+357 |         clip_id: String,
+    |         ^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:358:9
+    |
+358 |         item: NewMedia,
+    |         ^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:359:9
+    |
+359 |         plugin_id: String,
+    |         ^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:360:9
+    |
+360 |         parameters: std::collections::BTreeMap<u32, f64>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:361:9
+    |
+361 |         render_id: String,
+    |         ^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:366:9
+    |
+366 |         clip_id: String,
+    |         ^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+   --> crates\concat-project\src\commands\mod.rs:367:9
+    |
+367 |         bypassed: bool,
+    |         ^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3140:5
+     |
+3140 |     pub original: String,
+     |     ^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3141:5
+     |
+3141 |     pub original_stream: Option<u32>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3142:5
+     |
+3142 |     pub processed: String,
+     |     ^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3143:5
+     |
+3143 |     pub render_id: String,
+     |     ^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3144:5
+     |
+3144 |     pub plugin_id: String,
+     |     ^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3145:5
+     |
+3145 |     pub parameters: std::collections::BTreeMap<u32, f64>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+    --> crates\concat-project\src\model.rs:3146:5
+     |
+3146 |     pub bypassed: bool,
+     |     ^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a method
+    --> crates\concat-project\src\model.rs:4186:5
+     |
+4186 |     pub fn is_favorite(&self) -> bool {
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a method
+    --> crates\concat-project\src\model.rs:4190:5
+     |
+4190 |     pub fn tags(&self) -> impl Iterator<Item = &str> {
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `concat-project` (lib) generated 19 warnings
+   Compiling concat-log v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-log)
+   Compiling concat-render v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-render)
+   Compiling whisper-rs-sys v0.15.0 (E:\bc-0301-workbuddy-20261216\src\patches\whisper-rs-sys)
+warning: variable does not need to be mutable
+   --> patches\whisper-rs-sys\build.rs:154:13
+    |
+154 |         let mut bindings = bindgen::Builder::default()
+    |             ----^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `whisper-rs-sys` (build script) generated 1 warning
+   Compiling concat-vision v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-vision)
+   Compiling concat-media v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-media)
+   Compiling concat-effects v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-effects)
+   Compiling concat-plugin v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-plugin)
+   Compiling i-slint-core v1.18.1
+   Compiling concat-export v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-export)
+   Compiling concat-text v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-text)
+   Compiling concat-worker v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-worker)
+   Compiling i-slint-renderer-skia v1.18.1 (E:\bc-0301-workbuddy-20261216\src\patches\i-slint-renderer-skia)
+   Compiling concat-host v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-host)
+warning: missing documentation for a struct
+  --> crates\concat-host\src\project_history.rs:25:1
+   |
+25 | pub struct Snapshot {
+   | ^^^^^^^^^^^^^^^^^^^
+   |
+   = note: requested on the command line with `-W missing-docs`
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:27:5
+   |
+27 |     pub saved_at: SystemTime,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:28:5
+   |
+28 |     pub label: Option<String>,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:35:5
+   |
+35 |     pub added: usize,
+   |     ^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:36:5
+   |
+36 |     pub removed: usize,
+   |     ^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:37:5
+   |
+37 |     pub changed: usize,
+   |     ^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:38:5
+   |
+38 |     pub conflicts: Vec<String>,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct
+  --> crates\concat-host\src\project_history.rs:77:1
+   |
+77 | pub struct Recovery {
+   | ^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:78:5
+   |
+78 |     pub diff: Option<HistoryDiff>,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:80:5
+   |
+80 |     pub name: String,
+   |     ^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:81:5
+   |
+81 |     pub timelines: usize,
+   |     ^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:82:5
+   |
+82 |     pub clips: usize,
+   |     ^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_history.rs:83:5
+   |
+83 |     pub missing_media: usize,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct
+  --> crates\concat-host\src\project_storage.rs:12:1
+   |
+12 | pub struct CacheUsage {
+   | ^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_storage.rs:13:5
+   |
+13 |     pub bytes: u64,
+   |     ^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_storage.rs:14:5
+   |
+14 |     pub proxy_bytes: u64,
+   |     ^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a struct field
+  --> crates\concat-host\src\project_storage.rs:15:5
+   |
+15 |     pub rebuildable_bytes: u64,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a function
+  --> crates\concat-host\src\project_storage.rs:82:1
+   |
+82 | pub fn cache_dir(project: &Path) -> PathBuf {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a function
+  --> crates\concat-host\src\project_storage.rs:86:1
+   |
+86 | pub fn proxy_dir(project: &Path) -> PathBuf {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a function
+   --> crates\concat-host\src\project_storage.rs:131:1
+    |
+131 | pub fn inspect(project: &Path, referenced: &[String]) -> Result<CacheUsage, String> {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: missing documentation for a method
+   --> crates\concat-host\src\session.rs:305:5
+    |
+305 |     pub fn toggle_property_lock(&mut self, id: &str, key: &str) -> Result<(), String> {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `concat-host` (lib) generated 21 warnings
+   Compiling concat-agent v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-agent)
+   Compiling whisper-rs v0.16.0
+   Compiling concat-autoedit v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-autoedit)
+   Compiling i-slint-renderer-software v1.18.1
+   Compiling i-slint-backend-winit v1.18.1
+   Compiling concat-api v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-api)
+   Compiling concat v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat)
+   Compiling concat-speech v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-speech)
+   Compiling concat-server v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-server)
+   Compiling i-slint-backend-selector v1.18.1
+   Compiling slint v1.18.1
+   Compiling concat-mcp v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-mcp)
+warning: concat@0.3.0: warning: The property 'viewport-height' has been deprecated. Please use 'content-height' instead
+warning: concat@0.3.0:     --> E:\bc-0301-workbuddy-20261216\src\crates\concat\ui\primitives\modal.slint:256:17
+warning: concat@0.3.0:      |
+warning: concat@0.3.0:  256 |                 viewport-height: Math.max(self.height, content.preferred-height);
+warning: concat@0.3.0:      |                 ^^^^^^^^^^^^^^^
+warning: concat@0.3.0:      |
+warning: concat@0.3.0: warning: The property 'viewport-height' has been deprecated. Please use 'content-height' instead
+warning: concat@0.3.0:     --> E:\bc-0301-workbuddy-20261216\src\crates\concat\ui\primitives\modal.slint:260:38
+warning: concat@0.3.0:      |
+warning: concat@0.3.0:  260 |                     height: scroller.viewport-height;
+warning: concat@0.3.0:      |                                      ^^^^^^^^^^^^^^^
+warning: concat@0.3.0: warning: The property 'viewport-width' has been deprecated. Please use 'content-width' instead
+warning: concat@0.3.0:     --> E:\bc-0301-workbuddy-20261216\src\crates\concat\ui\workspace\music-ducking.slint:252:13
+warning: concat@0.3.0:      |
+warning: concat@0.3.0:  252 |             viewport-width: self.width;
+warning: concat@0.3.0:      |             ^^^^^^^^^^^^^^
+warning: concat@0.3.0: warning: The property 'viewport-height' has been deprecated. Please use 'content-height' instead
+warning: concat@0.3.0:     --> E:\bc-0301-workbuddy-20261216\src\crates\concat\ui\workspace\music-ducking.slint:253:13
+warning: concat@0.3.0:      |
+warning: concat@0.3.0:  253 |             viewport-height: ranges.preferred-height;
+warning: concat@0.3.0:      |             ^^^^^^^^^^^^^^^
+warning: concat@0.3.0: warning: The property 'viewport-width' has been deprecated. Please use 'content-width' instead
+warning: concat@0.3.0:     --> E:\bc-0301-workbuddy-20261216\src\crates\concat\ui\dialogs\clip-audio-review.slint:101:13
+warning: concat@0.3.0:      |
+warning: concat@0.3.0:  101 |             viewport-width: self.width;
+warning: concat@0.3.0:      |             ^^^^^^^^^^^^^^
+warning: concat@0.3.0: warning: The property 'viewport-height' has been deprecated. Please use 'content-height' instead
+warning: concat@0.3.0:     --> E:\bc-0301-workbuddy-20261216\src\crates\concat\ui\dialogs\clip-audio-review.slint:102:13
+warning: concat@0.3.0:      |
+warning: concat@0.3.0:  102 |             viewport-height: intervals.preferred-height;
+warning: concat@0.3.0:      |             ^^^^^^^^^^^^^^^
+warning: concat@0.3.0: warning: Component is neither used nor exported
+warning: concat@0.3.0:     --> E:\bc-0301-workbuddy-20261216\src\crates\concat\ui\start.slint:1331:1
+warning: concat@0.3.0:      |
+warning: concat@0.3.0: 1331 | / component TextLink inherits Pressable {
+warning: concat@0.3.0: 1332 | |     in property <string> text;
+warning: concat@0.3.0: 1333 | |
+warning: concat@0.3.0: 1334 | |     label: root.text;
+warning: concat@0.3.0: ...    |
+warning: concat@0.3.0: 1359 | | }
+warning: concat@0.3.0:      | |_^
+warning: concat@0.3.0: warning: Component is neither used nor exported
+warning: concat@0.3.0:     --> E:\bc-0301-workbuddy-20261216\src\crates\concat\ui\start.slint:1496:1
+warning: concat@0.3.0:      |
+warning: concat@0.3.0: 1496 | / component LearnGrid inherits Rectangle {
+warning: concat@0.3.0: 1497 | |     in property <[LearnItem]> items;
+warning: concat@0.3.0: 1498 | |
+warning: concat@0.3.0: 1499 | |     callback link(name: string);
+warning: concat@0.3.0: ...    |
+warning: concat@0.3.0: 1517 | | }
+warning: concat@0.3.0:      | |_^
+   Compiling concat-script v0.3.0 (E:\bc-0301-workbuddy-20261216\src\crates\concat-script)
+BobbyCat UI compile: E:\cargo-target-wbmerge-b330294-20261216\bc-ui\8b18e135a83a6ea477041ec8
+    Finished `test` profile [unoptimized] target(s) in 16m 02s
+     Running unittests src\lib.rs (E:\cargo-target-wbmerge-b330294-20261216\x86_64-pc-windows-msvc\debug\deps\concat-3aa8d4cb2cb9478e.exe)
+
+running 39 tests
+test codex_chat::agents::tests::isolated_model_only_proposes_real_edits_then_window_can_restore ... ok
+test codex_chat::agents::tests::unlisted_tools_and_extra_fields_are_never_executable ... ok
+test codex_chat::change::tests::later_edits_survive_but_conflicting_ones_are_refused ... ok
+test codex_chat::delivery::comparisons_do_not_take_over_read_only_requests_or_lose_the_other_offer ... ok
+test codex_chat::delivery::picked_segment_accepts_only_current_indices_and_leaves_the_file_intact ... ok
+test codex_chat::message::tests::pipes_without_a_rule_and_fenced_examples_remain_plain_text ... ok
+test codex_chat::message::tests::separates_file_rows_and_tables_without_rewriting_the_reply ... ok
+test codex_chat::permissions::tests::approval_is_bound_to_one_operation_and_one_directory ... ok
+test codex_chat::permissions::tests::writes_external_calls_and_nonliteral_commands_never_reuse_consent ... ok
+test codex_chat::privacy::tests::preserve_fields_but_never_a_directory_or_credential ... ok
+test codex_chat::privacy::tests::rail_never_shows_a_multiline_path_dump ... ok
+test codex_chat::tests::activity_flow_framing_writes_and_nested_clip_ids_are_locatable ... ok
+test codex_chat::tests::activity_flow_receipts_require_native_evidence ... ok
+test codex_chat::tests::activity_flow_separates_terminal_status_from_tool_purpose ... ok
+test codex_chat::tests::approvals_require_the_current_turn_except_for_standalone_mcp ... ok
+test codex_chat::tests::chat_keeps_tool_restrictions_and_prompts_for_external_calls ... ok
+test codex_chat::tests::chat_pins_its_own_editor_and_separates_personal_permissions ... ok
+test codex_chat::tests::deltas_and_final_item_do_not_duplicate_the_reply ... ok
+test codex_chat::tests::editor_tool_state_needs_one_complete_editing_server ... ok
+test codex_chat::tests::failed_resume_or_history_keeps_the_original_destination ... ok
+test codex_chat::tests::fastest_preference_uses_low_and_falls_back_to_an_available_model ... ok
+test codex_chat::tests::history_recovers_export_receipts_without_submitting_new_jobs ... ok
+test codex_chat::tests::long_edit_progress_extends_idle_deadline_but_not_stop ... ok
+test codex_chat::tests::markdown_context_is_bounded_not_recursive_and_not_replayed_in_history ... ok
+test codex_chat::tests::markdown_paths_support_chinese_spaces_and_picker_lines ... ok
+test codex_chat::tests::new_and_resumed_threads_use_the_same_edit_policy ... ok
+test codex_chat::tests::only_persistent_workspace_write_threads_are_accepted ... ok
+test codex_chat::tests::only_the_exact_request_gets_a_single_approval ... ok
+test codex_chat::tests::personal_tools_require_confirmation_even_with_tool_overrides ... ok
+test codex_chat::tests::process_cards_show_editor_metadata_without_sensitive_payloads ... ok
+test codex_chat::tests::queued_files_are_paths_and_references_are_not_attachments ... ok
+test codex_chat::tests::resume_commits_the_correct_transcript_including_empty_threads ... ok
+test codex_chat::tests::review_command_is_opt_in_and_history_keeps_only_the_request ... ok
+test codex_chat::tests::rough_cut_command_only_adds_context_for_an_exact_command ... ok
+test codex_chat::tests::send_and_refresh_require_an_idle_session ... ok
+test codex_chat::tests::session_update_is_compact_and_handles_numeric_timestamps ... ok
+test codex_chat::tests::stopping_keeps_final_export_receipt_without_extending_timeout ... ok
+test codex_chat::tests::turn_metrics_and_export_results_follow_only_matching_events ... ok
+test codex_chat::tests::voiceover_permission_shows_origin_without_key_or_path ... ok
+
+test result: ok. 39 passed; 0 failed; 0 ignored; 0 measured; 403 filtered out; finished in 0.78s
+
+=== EXIT 0 ===

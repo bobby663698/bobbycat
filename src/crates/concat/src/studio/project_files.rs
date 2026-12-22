@@ -447,6 +447,13 @@ impl Studio {
     /// Lets the open project go, unsaved: what `close_project` does once
     /// the save has landed, and what quitting without saving does instead.
     pub(super) fn release_project(&mut self) {
+        self.ai.release_local_analysis();
+        if let Some(cancel) = self.media.analysis_cancel.take() {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        self.media.analysis_rows.clear();
+        self.media.analysis_status.clear();
+        self.media.analysis_filter = 0;
         self.host.cutouts.cancel();
         self.host.stabilizers.cancel();
         self.host.enhancers.cancel();

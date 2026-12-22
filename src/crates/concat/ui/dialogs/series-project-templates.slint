@@ -6,6 +6,108 @@ import { Theme } from "../theme/theme.slint";
 import { Button, Modal } from "../primitives/modal.slint";
 import { FocusRing } from "../primitives/focus-ring.slint";
 import { Select } from "../primitives/select.slint";
+import { Glyph, Icon } from "../icons.slint";
+
+export struct TemplateMatches {
+    names: [string],
+    indices: [int],
+    current: int,
+}
+
+export global TemplateSearch {
+    pure callback filter(names: [string], selected: int, query: string) -> TemplateMatches;
+}
+
+// The selector owns only a filtered view. The dialog keeps the real selection,
+// its slot fills and its preview until the user explicitly picks another row.
+export component TemplatePicker inherits HorizontalLayout {
+    in property <[string]> names;
+    in property <int> selected: -1;
+    in property <string> label;
+    in property <string> noun: I18n.t("seriesDesign.templateName");
+    in property <string> empty-label;
+    in property <bool> enabled;
+    callback picked(index: int);
+    private property <TemplateMatches> hits: TemplateSearch.filter(root.names, root.selected, search.text);
+    out property <bool> selected-visible: root.hits.current >= 0 && root.hits.current < root.hits.names.length;
+    out property <bool> typing: search.has-focus;
+    out property <bool> wrap-backward: !root.typing || !options.enabled;
+
+    public function clear-search() { search.text = ""; }
+    public function take-focus() {
+        if (options.enabled) { options.take-focus(); }
+        else { search.focus(); }
+    }
+
+    spacing: 8px;
+    horizontal-stretch: 1;
+    options := Select {
+        horizontal-stretch: 3;
+        controlled: true;
+        options: root.hits.names;
+        current: root.selected-visible ? root.hits.current : -1;
+        glyph: root.selected-visible ? Glyph.check : Glyph.none;
+        enabled: root.enabled && root.hits.indices.length > 0;
+        placeholder: root.names.length == 0 ? root.empty-label
+            : root.hits.indices.length == 0 ? I18n.t1("clipInspector.noMatchesThat", root.noun)
+            : I18n.t("start.choose");
+        accessible-role: combobox;
+        accessible-label: root.label;
+        accessible-enabled: self.enabled;
+        accessible-value: root.selected-visible ? root.hits.names[root.hits.current] : self.placeholder;
+        changed(index) => {
+            if (self.enabled && index >= 0 && index < root.hits.indices.length
+                && root.hits.indices[index] != root.selected) {
+                root.picked(root.hits.indices[index]);
+            }
+        }
+    }
+    Rectangle {
+        horizontal-stretch: 2;
+        min-width: 96px;
+        height: Theme.h;
+        border-radius: Theme.r;
+        background: Theme.field;
+        opacity: root.enabled ? 1 : 0.45;
+        clip: true;
+        TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: MouseCursor.text;
+            clicked => { search.focus(); }
+        }
+        Icon { x: 8px; glyph: Glyph.search; size: 12px; tint: Theme.fg-muted; }
+        search := TextInput {
+            x: 26px;
+            width: Math.max(0px, parent.width - (self.text == "" ? 32px : 50px));
+            height: parent.height;
+            enabled: root.enabled;
+            single-line: true;
+            font-size: Theme.fs;
+            color: Theme.fg;
+            vertical-alignment: center;
+            accessible-label: root.noun;
+            accepted => { if (options.enabled) { options.take-focus(); } }
+        }
+        if search.text == "" && !search.has-focus: Text {
+            x: search.x;
+            width: search.width;
+            text: root.noun;
+            font-size: Theme.fs;
+            color: Theme.fg-muted;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        if search.text != "": TouchArea {
+            x: parent.width - 22px;
+            width: 22px;
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => { root.clear-search(); search.focus(); }
+            Icon { glyph: Glyph.close; size: 10px; tint: Theme.fg-muted; }
+        }
+        FocusRing { active: search.has-focus; }
+    }
+}
 
 export struct SeriesProjectTemplateRow {
     id: string,
@@ -83,7 +185,7 @@ export component SeriesProjectTemplates inherits Modal {
     callback restore-entry-focus();
 
     property <bool> has-template: root.data.template-index >= 0
-        && root.data.template-index < root.templates.length;
+        && root.data.template-index < root.templates.length && template.selected-visible;
     property <bool> has-slot: root.has-template && root.data.slot-index >= 0
         && root.data.slot-index < root.slots.length;
     property <bool> can-create: !root.data.busy && root.has-template
@@ -114,10 +216,13 @@ export component SeriesProjectTemplates inherits Modal {
     }
 
     changed data => {
+        // Typing detaches TextInput.text from its initial binding. Follow
+        // the template picked by the host without touching an in-flight edit.
+        if (root.data.open && name.text != root.data.name) { name.text = root.data.name; }
         if (root.data.open != root.was-open) {
             root.was-open = root.data.open;
             root.picker-focus = PickerFocus.none;
-            if (root.was-open) { root.take-focus(); }
+            if (root.was-open) { template.clear-search(); root.take-focus(); }
             else { root.restore-entry-focus(); }
         } else if (root.data.open && root.data.busy != root.was-busy) {
             if (root.data.busy) { form.focus(); }
@@ -170,24 +275,23 @@ export component SeriesProjectTemplates inherits Modal {
                 focus-on-click: false;
                 focus-on-tab-navigation: false;
                 capture-key-pressed(event) => {
-                    if (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift)) {
+                    if (template.wrap-backward
+                        && (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift))) {
                         if (root.can-create) { create.take-focus(); }
                         else { cancel.take-focus(); }
                         return accept;
                     }
                     return reject;
                 }
-                template := Select {
-                    options: root.template-labels;
-                    current: root.data.template-index;
+                template := TemplatePicker {
+                    width: parent.width;
+                    height: parent.height;
+                    names: root.template-labels;
+                    selected: root.data.template-index;
                     enabled: !root.data.busy && root.templates.length > 0;
-                    placeholder: I18n.t("series.projects.empty");
-                    accessible-role: combobox;
-                    accessible-label: I18n.t("mediaPane.templates");
-                    accessible-enabled: self.enabled;
-                    accessible-value: root.has-template
-                        ? root.templates[root.data.template-index].label : self.placeholder;
-                    changed(index) => {
+                    empty-label: I18n.t("series.projects.empty");
+                    label: I18n.t("mediaPane.templates");
+                    picked(index) => {
                         if (index >= 0 && index < root.templates.length) {
                             root.template-picked(root.templates[index].id);
                         }
@@ -202,6 +306,7 @@ export component SeriesProjectTemplates inherits Modal {
                         "\{root.slots.length}");
                 }
                 slot := Select {
+                    controlled: true;
                     current: root.data.slot-index;
                     options: root.slot-labels;
                     enabled: !root.data.busy;

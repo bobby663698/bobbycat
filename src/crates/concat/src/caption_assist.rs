@@ -61,6 +61,87 @@ pub(crate) fn apply(
     Ok(())
 }
 
+/// Remove one explicitly aligned token and give the native cut its exact
+/// clip-relative span. Estimated intervals must first be confirmed or
+/// adjusted with the existing timing editor.
+pub(crate) fn word_cut_style(
+    style: &TextStyle, duration: f64, index: usize,
+) -> Result<(TextStyle, (f64, f64)), &'static str> {
+    let invalid = "captions.wordCutTiming";
+    let mut timing = style.highlight.clone()
+        .filter(|mark| mark.text == style.content).ok_or(invalid)?;
+    let token = timing.tokens.get(index).cloned().ok_or(invalid)?;
+    if token.origin == TimingOrigin::Estimated || !token.start.is_finite()
+        || !token.stop.is_finite() || token.start < 0.0 || token.stop <= token.start
+        || token.stop > duration || token.first >= token.end
+    {
+        return Err(invalid);
+    }
+    let length = style.content.chars().count();
+    if token.end > length { return Err(invalid); }
+    let mut next = style.clone();
+    let byte = |i| style.content.char_indices().nth(i).map_or(style.content.len(), |(at, _)| at);
+    let first = token.first;
+    // Removing the first word also removes its newly exposed separator.
+    let end = if style.content[..byte(first)].chars().all(char::is_whitespace) {
+        token.end + style.content[byte(token.end)..].chars().take_while(|ch| ch.is_whitespace()).count()
+    } else {
+        token.end
+    };
+    next.content.replace_range(byte(first)..byte(end), "");
+    if next.content.trim().is_empty() { return Err("captions.wordCutWhole"); }
+    let removed = end - first;
+    let seconds = token.stop - token.start;
+    next.edit_runs(concat_project::runs::TextEdit { at: first, removed, inserted: 0 });
+    timing.tokens.remove(index);
+    for other in timing.tokens.iter_mut().skip(index) {
+        if other.first < end || other.start < token.stop { return Err(invalid); }
+        other.first -= removed;
+        other.end -= removed;
+        other.start -= seconds;
+        other.stop -= seconds;
+    }
+    timing.text.clone_from(&next.content);
+    next.highlight = Some(timing);
+    Ok((next, (token.start, token.stop)))
+}
+
+pub(crate) fn plan_word_cut(
+    studio: &Studio, track: Option<&str>, id: &str, index: i32,
+) -> Result<(Clip, Command), String> {
+    let invalid = || t("captions.cutUnavailable");
+    let caption = selected(studio, track).filter(|clip| clip.id == id)
+        .ok_or_else(invalid)?;
+    if studio.locked(&caption.track_id) { return Err(t("captions.cutLocked")); }
+    let (style, (start, end)) = word_cut_style(
+        caption.text.as_ref().unwrap(), caption.duration,
+        usize::try_from(index).map_err(|_| invalid())?,
+    ).map_err(|key| if key == "captions.wordCutWhole" {
+        t("captions.wordCutWhole")
+    } else { t("captions.wordCutTiming") })?;
+    let timeline = studio.timeline();
+    let span = (caption.start + start, caption.start + end);
+    if !timeline.linkage || !caption.keys.is_empty() {
+        return Err(invalid());
+    }
+    let mut sources = timeline.clips.iter().filter(|clip| {
+        clip.kind == ClipKind::Video && timeline.background_lane() == Some(clip.track_id.as_str())
+            && clip.start < span.0 && span.1 < clip.start + clip.duration
+            && clip.speed_curve.is_none() && clip.speed.is_finite() && clip.speed > 0.0
+            && clip.keys.is_empty()
+            && clip.filters.iter().chain(&clip.video_effects).all(|effect| effect.keys.is_empty())
+            && clip.masks.iter().all(|mask| mask.keys.is_empty())
+    });
+    let source = sources.next().ok_or_else(invalid)?;
+    if sources.next().is_some() || studio.locked(&source.track_id)
+        || timeline.clips.iter().any(|clip| clip.id != source.id && clip.track_id == source.track_id
+            && clip.start < span.1 && span.0 < clip.start + clip.duration)
+    { return Err(invalid()); }
+    let mut edited = caption.clone();
+    edited.text = Some(style);
+    Ok((edited, Command::RemovePauses { clip_id: source.id.clone(), spans: vec![span] }))
+}
+
 /// Keep the editor's hard breaks. A proposed wrap only inserts characters,
 /// never replacing the words or retiming the caption.
 fn layout<'a>(
@@ -109,25 +190,71 @@ fn apply_breaks(style: &TextStyle, positions: &[usize]) -> Option<TextStyle> {
         return None;
     }
     let mut next = style.clone();
+    let mut content = style.content.clone();
     for &byte in positions.iter().rev() {
-        let at = next.content[..byte].chars().count();
-        next.content.insert(byte, '\n');
-        next.edit_runs(concat_project::runs::TextEdit { at, removed: 0, inserted: 1 });
-        if let Some(mark) = &mut next.highlight
-            && mark.text == style.content
-        {
-            for token in &mut mark.tokens {
-                token.first += usize::from(token.first >= at);
-                token.end += usize::from(token.end > at);
+        content.insert(byte, '\n');
+    }
+    set_words(&mut next, &content, None);
+    Some(next)
+}
+
+// Hard breaks move character offsets, not the recorded words or their time ranges.
+// All other input keeps the text editor's normal caret and style handling.
+pub(crate) fn set_words(style: &mut TextStyle, value: &str, caret: Option<usize>) {
+    if style.content == value { return; }
+    if (style.highlight.is_none() && style.runs.is_empty())
+        || !(style.content.contains(['\n', '\r']) || value.contains(['\n', '\r']))
+    {
+        style.set_content(value.to_owned(), caret);
+        return;
+    }
+    let mut old = style.content.char_indices().peekable();
+    let mut new = value.chars().peekable();
+    let mut breaks = Vec::new();
+    loop {
+        match (old.peek().copied(), new.peek().copied()) {
+            (None, None) => break,
+            (Some((_, a)), Some(b)) if a == b => { old.next(); new.next(); }
+            (Some((byte, '\n' | '\r')), _) => {
+                breaks.push((byte, None));
+                old.next();
+            }
+            (pos, Some(ch @ ('\n' | '\r'))) => {
+                breaks.push((pos.map_or(style.content.len(), |(byte, _)| byte), Some(ch)));
+                new.next();
+            }
+            _ => {
+                style.set_content(value.to_owned(), caret);
+                return;
             }
         }
     }
-    if let Some(mark) = &mut next.highlight
-        && mark.text == style.content
-    {
-        mark.text.clone_from(&next.content);
+    let aligned = style.highlight.as_ref().is_some_and(|mark| mark.text == style.content);
+    for (byte, ch) in breaks.into_iter().rev() {
+        let at = style.content[..byte].chars().count();
+        if let Some(ch) = ch {
+            style.content.insert(byte, ch);
+        } else {
+            style.content.remove(byte);
+        }
+        style.edit_runs(concat_project::runs::TextEdit {
+            at, removed: usize::from(ch.is_none()), inserted: usize::from(ch.is_some()),
+        });
+        if aligned && let Some(mark) = &mut style.highlight {
+            for token in &mut mark.tokens {
+                if ch.is_some() {
+                    token.first += usize::from(token.first >= at);
+                    token.end += usize::from(token.end > at);
+                } else {
+                    token.first -= usize::from(token.first > at);
+                    token.end -= usize::from(token.end > at);
+                }
+            }
+        }
     }
-    Some(next)
+    if aligned && let Some(mark) = &mut style.highlight {
+        mark.text.clone_from(&style.content);
+    }
 }
 
 fn split_term_or_number(text: &str, terms: &[String]) -> bool {
@@ -144,6 +271,16 @@ fn split_term_or_number(text: &str, terms: &[String]) -> bool {
                 })
             })
     })
+}
+
+// The editor shows milliseconds. An untouched boundary must not round into its neighbour.
+fn token_time(input: &str, original: f64) -> Option<f64> {
+    let input = input.trim();
+    if input == format!("{original:.3}") {
+        Some(original)
+    } else {
+        input.parse().ok()
+    }
 }
 
 fn text_patch(
@@ -176,19 +313,14 @@ fn text_patch(
         }
         Action::Retime { index, start, end } => {
             let index = usize::try_from(index).map_err(|_| "captions.assistToken")?;
-            let start = start
-                .trim()
-                .parse()
-                .map_err(|_| "captions.assistStartInvalid")?;
-            let end = end
-                .trim()
-                .parse()
-                .map_err(|_| "captions.assistEndInvalid")?;
             let timing = next
                 .highlight
                 .as_mut()
                 .filter(|timing| timing.text == style.content)
                 .ok_or("captions.assistNoTiming")?;
+            let token = timing.tokens.get(index).ok_or("captions.assistToken")?;
+            let start = token_time(&start, token.start).ok_or("captions.assistStartInvalid")?;
+            let end = token_time(&end, token.stop).ok_or("captions.assistEndInvalid")?;
             if !timing.retime(index, start, end, duration) {
                 return Err("captions.assistRangeInvalid");
             }
@@ -237,8 +369,9 @@ pub(crate) fn publish(
                 };
                 rows.push(crate::ui::CaptionAssistToken {
                     label: format!("{label} · {origin}").into(),
-                    start: token.start.to_string().into(),
-                    end: token.stop.to_string().into(),
+                    start: format!("{:.3}", token.start).into(),
+                    end: format!("{:.3}", token.stop).into(),
+                    verified: token.origin != TimingOrigin::Estimated,
                 });
             }
             if enabled
@@ -310,6 +443,56 @@ pub(crate) fn publish(
 mod tests {
     use super::*;
     use concat_project::model::{RunStyle, TextRun};
+
+    #[test]
+    fn manual_line_breaks_keep_word_timing_and_character_styles() {
+        let mut style = TextStyle {
+            content: "甲中丙".into(),
+            highlight: Some(CaptionHighlight::estimate("甲中丙", 1.0)),
+            ..Default::default()
+        };
+        style.highlight.as_mut().unwrap().tokens[1].origin = TimingOrigin::Recognizer;
+        style.style_range(1, 2, &RunStyle { color: Some("#FFCC00".into()), ..Default::default() });
+        let original = style.clone();
+        set_words(&mut style, "甲\n中\n丙", Some(4));
+        let mark = style.highlight.as_ref().unwrap();
+        assert_eq!(mark.text, style.content);
+        for (i, token) in mark.tokens.iter().enumerate() {
+            let before = &original.highlight.as_ref().unwrap().tokens[i];
+            assert_eq!((token.first, token.end), (i * 2, i * 2 + 1));
+            assert_eq!((token.start, token.stop, token.origin), (before.start, before.stop, before.origin));
+        }
+        assert_eq!(style.run_style_at(2), original.run_style_at(1));
+        set_words(&mut style, "甲中丙", Some(1));
+        assert_eq!(style, original);
+        set_words(&mut style, "甲\n新丙", None);
+        assert_ne!(style.highlight.as_ref().unwrap().text, style.content);
+    }
+
+    #[test]
+    fn confirming_displayed_milliseconds_keeps_exact_word_boundaries() {
+        let style = TextStyle {
+            content: "甲乙丙".into(),
+            highlight: Some(CaptionHighlight::estimate("甲乙丙", 1.0)),
+            ..Default::default()
+        };
+        let save = |start: &str, end: &str| text_patch(
+            &style, 1.0, &VideoSettings::default(), &[],
+            Action::Retime { index: 1, start: start.into(), end: end.into() },
+        );
+        for (start, end, expected) in [
+            ("0.333", "0.667", (1.0 / 3.0, 2.0 / 3.0)),
+            ("0.400", "0.667", (0.4, 2.0 / 3.0)),
+            ("0.333", "0.600", (1.0 / 3.0, 0.6)),
+        ] {
+            let next = save(start, end).unwrap().unwrap();
+            let token = &next.highlight.as_ref().unwrap().tokens[1];
+            assert_eq!((token.start, token.stop), expected);
+            assert_eq!(token.origin, TimingOrigin::Manual);
+        }
+        assert_eq!(save("0.332", "0.667").unwrap_err(), "captions.assistRangeInvalid");
+        assert_eq!(save("0.333", "0.668").unwrap_err(), "captions.assistRangeInvalid");
+    }
 
     #[test]
     fn suggested_breaks_keep_names_numbers_hard_breaks_and_token_times() {

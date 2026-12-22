@@ -333,15 +333,30 @@ it on the GPU when the app first needs the card (`concat-host`'s
 The Windows package carries the itemised source lists and licence texts under
 `licenses/`; see `licenses/README-BobbyCat.md` for the full index.
 
-- **Community sound effects (216 files)**: CC0 1.0. The catalogue is embedded in
+- **Community audio (382 files, including short music cues)**: CC0 1.0. The catalogue is embedded in
   the executable and the same files ship in `resources/assets/audio/community/`;
   `licenses/audio/community/manifest.json` lists each file's author, pack URL,
   byte size and SHA-256. Sources by pack: Kenney Interface Sounds (100),
   UI Audio (4), Digital Audio (13), Sci-fi Sounds (5), Impact Sounds (34),
-  RPG Audio (50), and IndieDevs "10 Track Modern Chiptune Demo" (10).
-  Only Interface Sounds has an upstream licence text here
-  (`licenses/audio/community/LICENSE-Kenney-Interface.txt`); the other packs
-  are documented by their pack URLs and the manifest.
+  RPG Audio (50), Kenney Music Jingles (85 short one-shots), Casino Audio
+  (54 card, chip and dice Foley sounds), IndieDevs
+  "10 Track Modern Chiptune Demo" (10), and artisticdude RPG Sound Pack
+  (27 original short sounds: 19 Foley and 8 labelled action/transition sounds). The upstream licence texts for
+  Interface Sounds, Music Jingles and Casino Audio are in
+  `licenses/audio/community/LICENSE-Kenney-Interface.txt`,
+  `licenses/audio/community/LICENSE-Kenney-MusicJingles.txt`, and
+  `licenses/audio/community/LICENSE-Kenney-CasinoAudio.txt`.
+  Casino Audio 1.1 is sourced from https://kenney.nl/assets/casino-audio,
+  credited to Kenney Vleugels under CC0 1.0.
+  Music Jingles is sourced from https://kenney.nl/assets/music-jingles,
+  credited to Kenney Vleugels, under CC0 1.0. These are short sound effects,
+  not background music tracks. Other pack sources are in the manifest.
+  The artisticdude sounds are original unmodified WAV files from
+  https://opengameart.org/content/rpg-sound-pack. The author's CC0 declaration,
+  attribution and archive hash are recorded in
+  licenses/audio/community/SOURCE-artisticdude-RPG.txt; the upstream legal
+  code is licenses/audio/community/LICENSE-CC0-1.0.txt.
+  Both are copied to the installer licence directory.
 - **BobbyCat-generated sounds (10 files)**: CC0 1.0. See
   `licenses/audio/local/manifest.json` and `assets/audio/manifest.json`.
 - **Music tracks (11 files: 10 IndieDevs + `music-pulse-loop.wav`)**: CC0 1.0.
@@ -355,3 +370,25 @@ The Windows package carries the itemised source lists and licence texts under
 Paths such as `assets/...` elsewhere in this file refer to the source tree; in
 the installed package the same material lives under `resources/assets/...` and
 `licenses/...`.
+
+### Kimi4 supplemental title fonts
+
+- **Liu Jian Mao Cao**: Copyright 2018 The Liu Jian Mao Cao Project Authors. SIL Open Font License 1.1. Original font files from Google Fonts commit ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9 (https://github.com/googlefonts/liujianmaocao). See `fonts/LICENSE-LiuJianMaoCao.txt`.
+- **Zhi Mang Xing**: Copyright 2018 The Zhi Mang Xing Project Authors. SIL Open Font License 1.1. Original font files from Google Fonts commit ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9 (https://github.com/googlefonts/zhimangxing). See `fonts/LICENSE-ZhiMangXing.txt`.
+- **LXGW WenKai Mono TC**: Copyright 2024 The LXGW WenKai Project Authors. SIL Open Font License 1.1. Original font files from Google Fonts commit ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9 (https://github.com/lxgw/LxgwWenkaiTC). See `fonts/LICENSE-LXGWWenKaiMonoTC.txt`.
+- **Poppins**: Copyright 2020 The Poppins Project Authors. SIL Open Font License 1.1. Original font files from Google Fonts commit ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9 (https://github.com/itfoundry/Poppins). See `fonts/LICENSE-Poppins.txt`.
+- **Lato**: Lukasz Dziedzic, tyPoland. SIL Open Font License 1.1. Original font files from Google Fonts commit ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9 (https://github.com/googlefonts/lato). See `fonts/LICENSE-Lato.txt`.
+
+### YuNet local face detector (Windows)
+
+- The fixed face_detection_yunet_2023mar.onnx graph is from [OpenCV Zoo,
+  pinned commit f12e12798e8314f7c074a6656816c048dcc95b7a](https://github.com/opencv/opencv_zoo/tree/f12e12798e8314f7c074a6656816c048dcc95b7a/models/face_detection_yunet).
+  Copyright 2020 Shiqi Yu; [MIT License](https://raw.githubusercontent.com/opencv/opencv_zoo/f12e12798e8314f7c074a6656816c048dcc95b7a/models/face_detection_yunet/LICENSE).
+  Model SHA-256: 8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4.
+  The complete upstream license accompanies the model at
+  resources/models/yunet/LICENSE-YuNet.txt in the Windows package
+  (assets/models/yunet/LICENSE-YuNet.txt in source).
+- The local Rust decoder follows the published tensor contract described by
+  [OpenCV FaceDetectorYN 4.10.0](https://github.com/opencv/opencv/blob/4.10.0/modules/objdetect/src/face_detect.cpp).
+  It reports candidate face rectangles and model scores; it does not identify
+  people, store facial embeddings, or upload frames.

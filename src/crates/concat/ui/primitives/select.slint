@@ -14,6 +14,7 @@ import { Avatar, AvatarData } from "avatar.slint";
 // work; the list flips above the trigger when there is no room below, which
 // Slint's PopupWindow does on its own.
 export component Select inherits Rectangle {
+    in property <bool> controlled;
     in property <[string]> options;
     /// Optional second column, set against the trailing edge of each row —
     /// the "1:2" beside "Half". Shorter than `options` is fine; rows past its
@@ -92,7 +93,7 @@ export component Select inherits Rectangle {
         : root.placeholder;
     /// the current option has a mark, so the trigger wears it instead of words
     property <bool> marked: root.current >= 0 && root.current < root.icons.length;
-    property <Glyph> mark: root.marked ? root.icons[root.current] : Glyph.none;
+    in property <Glyph> mark: root.marked ? root.icons[root.current] : Glyph.none;
     /// the mark on the trigger, at the size of the glyph it replaces
     property <length> mark-size: 14px;
     /// The current option has an avatar, which the trigger shows before
@@ -138,7 +139,7 @@ export component Select inherits Rectangle {
 
     function commit(index: int) {
         if (index >= 0 && index < root.options.length && !root.off(index)) {
-            root.current = index;
+            if (!root.controlled) { root.current = index; }
             root.changed(index);
         }
         list.close();

@@ -21,6 +21,7 @@ mod workbench_bilingual;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use concat_project::Command;
 use concat_project::ass;
@@ -72,6 +73,7 @@ pub enum CaptionsMsg {
     WorkbenchCheck(String, bool),
     WorkbenchPreviewCut,
     WorkbenchApplyCut,
+    WorkbenchWordCut(String, i32, bool),
     WorkbenchStyle(bool, i32),
     WorkbenchSaveLook(String),
     WorkbenchStyleOverride(bool),
@@ -80,6 +82,9 @@ pub enum CaptionsMsg {
     WorkbenchTermsEdited(String),
     WorkbenchPunctuation,
     WorkbenchConfirm(String, bool),
+    WorkbenchConfirmAll(bool),
+    WorkbenchCorrectionScope(bool),
+    WorkbenchAutoWrap,
     WorkbenchReplace,
     WorkbenchResetReplace,
     Close,
@@ -130,6 +135,8 @@ struct Subject {
     /// the sound in: what the run's timing is kept by.
     model: String,
     windows: f32,
+    reused: bool,
+    cancelled: Arc<AtomicBool>,
 }
 
 /// Seconds whisper takes over one thirty-second window, per megabyte of
@@ -184,15 +191,17 @@ pub struct CaptionsPane {
     cut_revision: Option<((String, String), u64)>,
     cut_ids: Vec<String>,
     cut_previewed: bool,
+    word_cut_draft: Option<((String, String), u64, String, i32)>,
     correction: Option<CaptionCorrection>,
+    correction_all_tracks: bool,
     layout_terms: Option<((String, String), Vec<String>)>,
 }
 
 struct CaptionCorrection {
     scope: (String, String),
-    track: String,
+    tracks: Vec<String>,
     revision: u64,
-    rows: Vec<crate::ui::CaptionCorrectionRow>,
+    rows: Vec<(crate::ui::CaptionCorrectionRow, TextStyle)>,
 }
 
 impl CaptionsPane {
@@ -203,6 +212,7 @@ impl CaptionsPane {
             CaptionsMsg::WorkbenchTrack(index) => {
                 self.cut_ids.clear();
                 self.cut_previewed = false;
+                self.word_cut_draft = None;
                 self.correction = None;
                 self.pick_workbench_track(studio, index);
             }
@@ -225,16 +235,27 @@ impl CaptionsPane {
             CaptionsMsg::WorkbenchCheck(id, checked) => self.check_cut(studio, id, checked),
             CaptionsMsg::WorkbenchPreviewCut => self.cut_sentences(studio, false),
             CaptionsMsg::WorkbenchApplyCut => self.cut_sentences(studio, true),
+            CaptionsMsg::WorkbenchWordCut(id, index, apply) => self.cut_word(studio, id, index, apply),
             CaptionsMsg::WorkbenchFind(needle, replacement) => {
                 self.find_corrections(studio, &needle, &replacement)
             }
             CaptionsMsg::WorkbenchConfirm(id, confirmed) => {
                 if let Some(correction) = self.correction.as_mut()
-                    && let Some(row) = correction.rows.iter_mut().find(|row| row.id == id.as_str())
+                    && let Some((row, _)) = correction.rows.iter_mut().find(|(row, _)| row.id == id.as_str())
                 {
                     row.confirmed = confirmed;
                 }
             }
+            CaptionsMsg::WorkbenchConfirmAll(confirmed) => {
+                if self.current_correction(studio).is_some() && let Some(draft) = self.correction.as_mut() {
+                    for (row, _) in &mut draft.rows { row.confirmed = confirmed; }
+                }
+            }
+            CaptionsMsg::WorkbenchCorrectionScope(all) => {
+                self.correction_all_tracks = all;
+                self.correction = None;
+            }
+            CaptionsMsg::WorkbenchAutoWrap => self.auto_wrap(studio),
             CaptionsMsg::WorkbenchTerms(table) => self.find_term_corrections(studio, &table),
             CaptionsMsg::WorkbenchTermsEdited(table) => {
                 self.correction = None;
@@ -334,7 +355,10 @@ impl CaptionsPane {
                 }
             }
             CaptionsMsg::Cancel => {
-                studio.host.transcriber.cancel();
+                if let Some(subject) = self.subject.take() {
+                    subject.cancelled.store(true, Ordering::Relaxed);
+                    studio.host.transcriber.cancel();
+                }
                 self.running = false;
                 self.open = false;
             }
@@ -342,7 +366,7 @@ impl CaptionsPane {
             CaptionsMsg::Finished(result) => {
                 self.running = false;
                 let subject = self.subject.take();
-                if let (Ok(_), Some(subject)) = (&result, &subject) {
+                if let (Ok(_), Some(subject)) = (&result, &subject) && !subject.reused {
                     self.timings
                         .keep(&subject.model, self.pace.learned(subject.windows));
                 }
@@ -354,13 +378,13 @@ impl CaptionsPane {
                         let look = subject.look;
                         let (base, font) = caption_base(studio);
                         let cues = concat_project::caption_layout::speech_cues(
-                            segments.into_iter().map(|s| (s.start, s.end, s.text)),
+                            segments.iter().map(|s| (s.start, s.end, s.text.clone())),
                             subject.start,
                             subject.speed,
                             subject.duration,
                             self.protected_terms(studio),
                         );
-                        let commands = srt_commands(cues, look, base.as_ref());
+                        let commands = speech_commands(cues, &segments, &subject, look, base.as_ref());
                         let count = commands.len();
                         self.open = false;
                         if count == 0 {
@@ -375,7 +399,8 @@ impl CaptionsPane {
                             studio.apply(Command::Batch {
                                 commands: font.into_iter().chain(commands).collect(),
                             });
-                            studio.notify(&tf("captions.addedCaptions", &[&count]), false);
+                            let message = if subject.reused { "captions.reusedCaptions" } else { "captions.addedCaptions" };
+                            studio.notify(&tf(message, &[&count]), false);
                         }
                     }
                     // Asked for: the sheet is already on its way down.
@@ -730,7 +755,7 @@ impl CaptionsPane {
             path: media.path.clone(),
             audio_stream: clip.audio_stream,
             source_start: clip.source_start,
-            window: clip.duration * clip.speed,
+            window: concat_project::speed::source_consumed(&clip, clip.duration),
             model_id: model.clone(),
             language: (!concat_speech::transcribe::english_only(&model))
                 .then(|| self.language.clone())
@@ -758,9 +783,12 @@ impl CaptionsPane {
             (Stage::Loading, load),
             (Stage::Working, windows * per_window),
         ]);
+        let cancelled = Arc::new(AtomicBool::new(false));
         self.subject = Some(Subject {
             start: clip.start,
-            speed: clip.speed,
+            speed: if clip.speed_curve.is_some() { 1.0 } else { clip.speed },
+            reused: false,
+            cancelled: cancelled.clone(),
             duration: clip.duration,
             look: self.look(),
             model,
@@ -769,15 +797,47 @@ impl CaptionsPane {
         self.running = true;
         self.message.clear();
         let epoch = crate::host::project_epoch();
+        let project = studio.session.as_ref().map(|session| PathBuf::from(session.path()));
+        let timeline = studio.timeline().id.clone();
+        let stop = cancelled.clone();
         spawn_long_in_project(
             move || {
-                transcriber.transcribe(&dirs, &request, move |stage| {
-                    on_ui_in_project(epoch, move |studio, _, _| {
-                        studio.handle(Msg::Captions(CaptionsMsg::Progress(stage)));
-                    });
-                })
+                let cached = project.and_then(|root| {
+                    crate::material_audio::cached_caption_segments(&root, &clip.media_id, &dirs, &request)
+                });
+                if stop.load(Ordering::Relaxed) { return None; }
+                let reused = cached.is_some();
+                let mut result = match cached {
+                    Some(segments) => Ok(segments),
+                    None => transcriber.transcribe(&dirs, &request, move |stage| {
+                        let stop = stop.clone();
+                        on_ui_in_project(epoch, move |studio, _, _| {
+                            if !stop.load(Ordering::Relaxed) {
+                                studio.handle(Msg::Captions(CaptionsMsg::Progress(stage)));
+                            }
+                        });
+                    }),
+                };
+                if let Ok(segments) = &mut result && clip.speed_curve.is_some() {
+                    retime_speech_curve(&clip, segments);
+                }
+                Some((result, reused, clip))
             },
-            |studio, _, _, result| studio.handle(Msg::Captions(CaptionsMsg::Finished(result))),
+            move |studio, _, _, finished| {
+                let Some((result, reused, clip)) = finished else { return };
+                if cancelled.load(Ordering::Relaxed) { return; }
+                if studio.timeline().id != timeline || studio.clip(&clip.id) != Some(&clip)
+                    || studio.project().media_by_id(&clip.media_id).is_none_or(|item| item.path != media.path) {
+                    studio.captions.running = false;
+                    studio.captions.subject = None;
+                    studio.notify(&t("ai.proposalExpired"), true);
+                    return;
+                }
+                if let Some(subject) = studio.captions.subject.as_mut() {
+                    subject.reused = reused;
+                }
+                studio.handle(Msg::Captions(CaptionsMsg::Finished(result)));
+            },
         );
     }
 
@@ -910,7 +970,9 @@ impl CaptionsPane {
 
     fn find_corrections(&mut self, studio: &mut Studio, needle: &str, replacement: &str) {
         if !needle.is_empty() {
-            self.preview_corrections(studio, |words| words.replace(needle, replacement));
+            self.preview_corrections(studio, |words| {
+                words.match_indices(needle).map(|(at, hit)| (at..at + hit.len(), replacement)).collect()
+            });
         }
     }
 
@@ -950,29 +1012,50 @@ impl CaptionsPane {
         }
     }
 
-    fn preview_corrections(&mut self, studio: &mut Studio, transform: impl Fn(&str) -> String) {
+    fn correction_tracks(&self, studio: &Studio) -> Vec<String> {
+        if self.correction_all_tracks {
+            Self::workbench_tracks(studio).into_iter().filter(|track| !studio.locked(&track.id))
+                .map(|track| track.id.clone()).collect()
+        } else {
+            self.workbench_track(studio).filter(|track| !studio.locked(track))
+                .map(str::to_owned).into_iter().collect()
+        }
+    }
+
+    fn preview_corrections<'a>(
+        &mut self, studio: &mut Studio,
+        matches: impl Fn(&str) -> Vec<(std::ops::Range<usize>, &'a str)>,
+    ) {
         studio.flush_commit();
         self.correction = None;
-        let Some(track) = self.workbench_track(studio) else {
-            return;
-        };
-        let Some(scope) = Self::workbench_scope(studio) else {
-            return;
-        };
-        if studio.locked(track) {
-            return;
-        }
+        let tracks = self.correction_tracks(studio);
+        let Some(scope) = Self::workbench_scope(studio) else { return };
+        if tracks.is_empty() { return; }
         let mut rows: Vec<_> = studio
             .timeline()
             .clips
             .iter()
             .filter_map(|clip| {
-                if clip.track_id != track || clip.kind != ClipKind::Text {
+                if !tracks.contains(&clip.track_id) || studio.view().caption(&clip.track_id, &clip.id).is_none() {
                     return None;
                 }
-                let words = &clip.text.as_ref()?.content;
-                let revised = transform(words);
-                (revised != *words).then(|| {
+                let original = clip.text.as_ref()?;
+                let words = &original.content;
+                let edits = matches(words);
+                if edits.is_empty() { return None; }
+                let mut revised = original.clone();
+                // Right to left keeps every original offset valid and untouched styles in place.
+                for (range, replacement) in edits.into_iter().rev() {
+                    if revised.runs.is_empty() && revised.highlight.is_none() {
+                        revised.content.replace_range(range, replacement);
+                        continue;
+                    }
+                    let mut content = revised.content.clone();
+                    let caret = content[..range.start].chars().count() + replacement.chars().count();
+                    content.replace_range(range, replacement);
+                    crate::caption_assist::set_words(&mut revised, &content, Some(caret));
+                }
+                (revised.content != *words).then(|| {
                     (
                         clip.start,
                         crate::ui::CaptionCorrectionRow {
@@ -983,9 +1066,10 @@ impl CaptionsPane {
                             )
                             .into(),
                             original: words.as_str().into(),
-                            revised: revised.into(),
+                            revised: revised.content.as_str().into(),
                             confirmed: false,
                         },
+                        revised,
                     )
                 })
             })
@@ -994,20 +1078,20 @@ impl CaptionsPane {
             a.0.total_cmp(&b.0)
                 .then_with(|| a.1.id.as_str().cmp(b.1.id.as_str()))
         });
+        log::debug!("caption correction preview: {} matches across {} tracks, revision {}", rows.len(), tracks.len(), studio.edit_revision());
         self.correction = Some(CaptionCorrection {
             scope,
-            track: track.to_owned(),
+            tracks,
             revision: studio.edit_revision(),
-            rows: rows.into_iter().map(|(_, row)| row).collect(),
+            rows: rows.into_iter().map(|(_, row, text)| (row, text)).collect(),
         });
     }
 
     fn current_correction(&self, studio: &Studio) -> Option<&CaptionCorrection> {
         self.correction.as_ref().filter(|draft| {
             Self::workbench_scope(studio).as_ref() == Some(&draft.scope)
-                && self.workbench_track(studio) == Some(draft.track.as_str())
+                && self.correction_tracks(studio) == draft.tracks
                 && studio.edit_revision() == draft.revision
-                && !studio.locked(&draft.track)
         })
     }
 
@@ -1021,10 +1105,13 @@ impl CaptionsPane {
         let commands: Vec<_> = draft
             .rows
             .iter()
-            .filter(|row| row.confirmed)
-            .filter_map(|row| {
-                let mut text = self.workbench_row(studio, row.id.as_str())?.text.clone()?;
-                text.set_content(row.revised.to_string(), None);
+            .filter(|(row, _)| row.confirmed)
+            .filter_map(|(row, revised)| {
+                let clip = studio.clip(row.id.as_str())?;
+                if !draft.tracks.contains(&clip.track_id) { return None; }
+                let original = studio.view().caption(&clip.track_id, &clip.id)?.text.as_ref()?;
+                if original.content != row.original.as_str() { return None; }
+                let text = revised.clone();
                 Some(Command::UpdateClip {
                     clip_id: row.id.to_string(),
                     patch: concat_project::commands::ClipPatch {
@@ -1038,6 +1125,30 @@ impl CaptionsPane {
             studio.apply_manual_batch(commands);
             self.correction = None;
         }
+    }
+
+    /// Give existing imported or older captions a bounded layout box. The
+    /// font shaper uses this pixel width during both preview and export,
+    /// while intentional line breaks and subtitle times remain verbatim.
+    fn auto_wrap(&self, studio: &mut Studio) {
+        studio.flush_commit();
+        let Some(track) = self.workbench_track(studio) else { return };
+        if studio.locked(track) { return; }
+        let commands: Vec<_> = studio.timeline().clips.iter()
+            .filter(|clip| clip.kind == ClipKind::Text && clip.track_id == track)
+            .filter_map(|clip| {
+                let mut text = clip.text.clone()?;
+                if text.max_width > 0.0 && text.max_width <= CAPTION_WIDTH { return None; }
+                text.max_width = CAPTION_WIDTH;
+                Some(Command::UpdateClip { clip_id: clip.id.clone(),
+                    patch: concat_project::commands::ClipPatch {
+                        text: Some(Some(text)), ..Default::default()
+                    }
+                })
+            }).collect();
+        let count = commands.len().to_string();
+        if !commands.is_empty() { studio.apply_manual_batch(commands); }
+        studio.notify(&tf("captions.autoWrapCount", &[&count]), false);
     }
 
     fn set_style_override(&self, studio: &mut Studio, value: bool) {
@@ -1283,6 +1394,7 @@ impl CaptionsPane {
     }
 
     fn cut_sentences(&mut self, studio: &mut Studio, apply: bool) {
+        if !apply { self.word_cut_draft = None; }
         studio.flush_commit();
         if !self.cut_is_current(studio) || (apply && !self.cut_previewed) {
             self.cut_previewed = false;
@@ -1305,6 +1417,55 @@ impl CaptionsPane {
         }
     }
 
+    fn cut_word(&mut self, studio: &mut Studio, id: String, index: i32, apply: bool) {
+        if !apply { self.cut_previewed = false; }
+        studio.flush_commit();
+        let Some(scope) = Self::workbench_scope(studio) else { return };
+        let key = (scope, studio.edit_revision(), id.clone(), index);
+        if apply && self.word_cut_draft.as_ref() != Some(&key) {
+            studio.notify(&t("ai.proposalExpired"), true);
+            return;
+        }
+        self.word_cut_draft = None;
+        let plan = (|| {
+            let (edited, command) = crate::caption_assist::plan_word_cut(
+                studio, self.workbench_track(studio), &id, index,
+            )?;
+            let session = studio.session.as_ref().ok_or_else(|| t("captions.cutUnavailable"))?;
+            let project = session.preview_manual_batch(std::slice::from_ref(&edited), vec![command.clone()])
+                .map_err(|error| {
+                    log::warn!("word cut trial refused: {error}");
+                    t("captions.cutUnavailable")
+                })?;
+            let timeline = studio.timeline();
+            if timeline.tracks.iter().any(|track| studio.locked(&track.id)
+                && !timeline.clips.iter().filter(|clip| clip.track_id == track.id)
+                    .eq(project.active().clips.iter().filter(|clip| clip.track_id == track.id))) {
+                return Err(t("captions.cutLocked"));
+            }
+            Ok((edited, command, project))
+        })();
+        match plan {
+            Ok((edited, command, _)) if apply => {
+                studio.close_source();
+                studio.apply_manual_batch(vec![
+                    Command::UpdateClip { clip_id: edited.id, patch: concat_project::commands::ClipPatch {
+                        text: Some(edited.text), ..Default::default()
+                    }},
+                    command,
+                ]);
+            }
+            Ok((_, _, project)) => {
+                if studio.preview_scratch(&project, t("captions.wordCutPreview")) {
+                    self.word_cut_draft = Some(key);
+                } else {
+                    studio.notify(&t("ai.previewUnavailable"), true);
+                }
+            }
+            Err(message) => studio.notify(&message, true),
+        }
+    }
+
     pub fn publish_workbench(
         &self,
         studio: &Studio,
@@ -1320,6 +1481,12 @@ impl CaptionsPane {
         let tracks = Self::workbench_tracks(studio);
         let track_id = self.workbench_track(studio);
         let layout_terms = self.protected_terms(studio);
+        let cut_index = self.word_cut_draft.as_ref()
+            .filter(|(scope, revision, id, _)| Self::workbench_scope(studio).as_ref() == Some(scope)
+                && studio.edit_revision() == *revision
+                && studio.sole_selection().as_deref() == Some(id.as_str()))
+            .map_or(-1, |(_, _, _, index)| *index);
+        assist.set_word_cut_apply_index(cut_index);
         crate::caption_assist::publish(studio, track_id, layout_terms, assist);
         let names: Vec<slint::SharedString> = tracks
             .iter()
@@ -1342,14 +1509,22 @@ impl CaptionsPane {
         if !global
             .get_corrections()
             .iter()
-            .eq(correction_rows.iter().cloned())
+            .eq(correction_rows.iter().map(|(row, _)| row.clone()))
         {
             global
-                .set_corrections(std::rc::Rc::new(VecModel::from(correction_rows.to_vec())).into());
+                .set_corrections(std::rc::Rc::new(VecModel::from(
+                    correction_rows.iter().map(|(row, _)| row.clone()).collect::<Vec<_>>(),
+                )).into());
         }
         global.set_correction_empty(correction.is_some_and(|draft| draft.rows.is_empty()));
-        global.set_can_correct(track_id.is_some_and(|track| !studio.locked(track)));
-        global.set_can_replace(correction_rows.iter().any(|row| row.confirmed));
+        global.set_correction_all_tracks(self.correction_all_tracks);
+        global.set_can_correct(!self.correction_tracks(studio).is_empty());
+        global.set_can_auto_wrap(track_id.is_some_and(|track| !studio.locked(track)));
+        let selected_count = correction_rows.iter().filter(|(row, _)| row.confirmed).count();
+        global.set_can_replace(selected_count > 0);
+        global.set_correction_count(if correction.is_some() {
+            tf("captions.correctionCount", &[&selected_count.to_string(), &correction_rows.len().to_string()]).into()
+        } else { "".into() });
         let cut_current = self.cut_is_current(studio);
         global.set_can_preview(cut_current && !self.cut_ids.is_empty());
         global.set_can_apply(cut_current && self.cut_previewed);
@@ -1467,9 +1642,67 @@ fn language_at(index: i32) -> Option<String> {
         .map(|(code, _)| (*code).to_owned())
 }
 
+/// Both cached and newly transcribed segments use window-relative source
+/// seconds. For ramps map each boundary before laying out captions at 1x.
+fn retime_speech_curve(clip: &concat_project::model::Clip, segments: &mut [Segment]) {
+    let map = |start, end| {
+        concat_project::ducking::timeline_spans(clip, &[(start, end)])
+            .first().map(|&(a, b)| (a - clip.start, b - clip.start))
+    };
+    for segment in segments {
+        if let Some(span) = map(segment.start, segment.end) {
+            (segment.start, segment.end) = span;
+        }
+        for word in &mut segment.words {
+            if let Some(span) = map(word.start, word.stop) {
+                (word.start, word.stop) = span;
+            }
+        }
+    }
+}
+
 /// Imported cues keep the file's timing, including captions shorter than
 /// generated speech segments. The title command applies the engine's minimum
 /// clip duration where needed.
+fn speech_commands(
+    cues: Vec<srt::Cue>,
+    segments: &[Segment],
+    subject: &Subject,
+    look: (f64, f64),
+    base: Option<&TextStyle>,
+) -> Vec<Command> {
+    use concat_project::caption_timing::{CaptionHighlight, CaptionToken, TimingOrigin};
+    cues.into_iter().filter(|cue| !cue.text.trim().is_empty()).map(|cue| {
+        let text = cue.text.trim();
+        let mut command = caption_clip(text.to_owned(), cue.start, cue.end - cue.start, look, base);
+        if let Command::AddTextClip { style: Some(style), .. } = &mut command {
+            let mut matches = segments.iter().filter_map(|segment| {
+                let mut matches = segment.text.match_indices(text);
+                let (byte, _) = matches.next()?;
+                if matches.next().is_some() { return None; }
+                let start = subject.start + segment.start / subject.speed;
+                let end = subject.start + segment.end / subject.speed;
+                if cue.start < start - 0.001 || cue.end > end + 0.001 { return None; }
+                Some((segment, segment.text[..byte].chars().count()))
+            });
+            if let Some((segment, offset)) = matches.next().filter(|_| matches.next().is_none()) {
+                let length = text.chars().count();
+                let tokens: Vec<_> = segment.words.iter().filter_map(|word| {
+                    let start = subject.start + word.start / subject.speed - cue.start;
+                    let stop = subject.start + word.stop / subject.speed - cue.start;
+                    (word.first >= offset && word.end <= offset + length && start >= 0.0 && stop <= cue.end - cue.start).then(|| CaptionToken {
+                        first: word.first - offset, end: word.end - offset, start, stop, origin: TimingOrigin::Recognizer,
+                    })
+                }).collect();
+                if !tokens.is_empty() {
+                    style.highlight = Some(CaptionHighlight { text: text.into(), enabled: false, color: "#ffd54f".into(), tokens });
+                }
+            }
+        }
+        command
+    }).collect()
+}
+
 fn srt_commands(cues: Vec<srt::Cue>, look: (f64, f64), base: Option<&TextStyle>) -> Vec<Command> {
     cues.into_iter()
         .filter(|cue| !cue.text.trim().is_empty())
@@ -1772,49 +2005,54 @@ fn parse_caption_terms(table: &str) -> Option<Vec<(&str, &str)>> {
     Some(terms)
 }
 
-fn replace_caption_terms(mut words: &str, terms: &[(&str, &str)]) -> String {
-    let mut revised = String::with_capacity(words.len());
+fn replace_caption_terms<'a>(
+    mut words: &str, terms: &[(&str, &'a str)],
+) -> Vec<(std::ops::Range<usize>, &'a str)> {
+    let len = words.len();
+    let mut edits = Vec::new();
     while let Some(first) = words.chars().next() {
         if let Some((suffix, canonical)) = terms.iter().find_map(|(variant, canonical)| {
             words
                 .strip_prefix(*variant)
                 .map(|suffix| (suffix, *canonical))
         }) {
-            revised.push_str(canonical);
+            edits.push((len - words.len()..len - suffix.len(), canonical));
             words = suffix;
         } else {
-            revised.push(first);
             words = &words[first.len_utf8()..];
         }
     }
-    revised
+    edits
 }
 
-fn chinese_punctuation(words: &str) -> String {
+fn chinese_punctuation(words: &str) -> Vec<(std::ops::Range<usize>, &'static str)> {
     fn han(ch: char) -> bool {
         matches!(ch, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{20000}'..='\u{323af}')
     }
 
-    let mut chars = words.chars().peekable();
+    let mut chars = words.char_indices().peekable();
     let mut previous = None;
-    let mut revised = String::with_capacity(words.len());
-    while let Some(ch) = chars.next() {
-        let next = chars.peek().copied();
+    let mut edits = Vec::new();
+    while let Some((at, ch)) = chars.next() {
+        let next = chars.peek().map(|&(_, ch)| ch);
         let adjacent = previous.is_some_and(han) || next.is_some_and(han);
         let between_han_and_break =
             previous.is_some_and(han) && next.is_none_or(|next| next.is_whitespace() || han(next));
-        revised.push(match ch {
-            ',' if adjacent => '，',
-            ';' if adjacent => '；',
-            ':' if adjacent => '：',
-            '?' if adjacent => '？',
-            '!' if adjacent => '！',
-            '.' if between_han_and_break => '。',
-            _ => ch,
-        });
+        let replacement = match ch {
+            ',' if adjacent => Some("，"),
+            ';' if adjacent => Some("；"),
+            ':' if adjacent => Some("："),
+            '?' if adjacent => Some("？"),
+            '!' if adjacent => Some("！"),
+            '.' if between_han_and_break => Some("。"),
+            _ => None,
+        };
+        if let Some(replacement) = replacement {
+            edits.push((at..at + ch.len_utf8(), replacement));
+        }
         previous = Some(ch);
     }
-    revised
+    edits
 }
 
 /// The look captions are set in, before their own size and place: the
@@ -1975,6 +2213,12 @@ mod tests {
                 offset_y: Some(0.3),
             }).unwrap());
         }
+        let other_track = s.timeline().tracks[1].id.clone();
+        let other = s.apply(Command::AddTextClip {
+            track_id:Some(other_track), above:true, start:0.0,duration:Some(0.75),
+            style:Some(TextStyle {content:"另轨 QA09".into(),..Default::default()}),offset_y:Some(0.3)
+        }).unwrap();
+        let other_text = |s: &Studio| s.clip(&other).unwrap().text.as_ref().unwrap().content.clone();
         let text = |s: &Studio, i: usize| {
             s.clip(&ids[i]).unwrap().text.as_ref().unwrap().content.clone()
         };
@@ -1987,9 +2231,7 @@ mod tests {
         let before = s.timeline().clone();
 
         s.handle(Captions(WorkbenchFind("QA09".into(), "确认项".into())));
-        for id in &ids {
-            s.handle(Captions(WorkbenchConfirm(id.clone(), true)));
-        }
+        s.handle(Captions(WorkbenchConfirmAll(true)));
         s.handle(Captions(WorkbenchConfirm(ids[1].clone(), false)));
         assert_eq!(s.timeline(), &before, "preview modified the timeline");
         s.handle(Captions(WorkbenchReplace));
@@ -2008,6 +2250,179 @@ mod tests {
         assert_eq!(s.timeline(), &before, "one undo must restore both confirmed rows");
         s.undo();
         assert_eq!(s.timeline(), &original, "the previous pass remains a separate undo");
+        assert_eq!(other_text(&s), "另轨 QA09");
+        s.handle(Captions(WorkbenchCorrectionScope(true)));
+        s.handle(Captions(WorkbenchFind("QA09".into(), "全轨".into())));
+        s.handle(Captions(WorkbenchConfirmAll(true)));
+        assert_eq!(s.timeline(), &original);
+        s.handle(Captions(WorkbenchReplace));
+        assert_eq!(other_text(&s), "另轨 全轨");
+        assert_eq!(text(&s, 0), "甲, 全轨");
+        s.undo();
+        assert_eq!(s.timeline(), &original);
+    }
+
+    #[test]
+    fn repeated_caption_hits_keep_intervening_runs_on_replay_and_undo() {
+        use super::CaptionsMsg::*;
+        use crate::{host::Host, panes::Msg::Captions, studio::Studio};
+        use concat_host::{AppDirs, Session, projects};
+        use concat_project::{Command, caption_timing::CaptionHighlight, model::{RunStyle, TextStyle}};
+
+        let root = tempfile::tempdir().unwrap();
+        let info = projects::create(&root.path().to_string_lossy(), "Styled", 640, 360, 30, 1, [0,0,0,255]).unwrap();
+        let mut s = Studio::new(Host::start_in(AppDirs::under(&root.path().join("app")), None).unwrap());
+        s.session = Some(Session::open_info(&info).unwrap());
+        let mut style = TextStyle {
+            content: "甲中甲".into(),
+            highlight: Some(CaptionHighlight::estimate("甲中甲", 1.0)),
+            ..Default::default()
+        };
+        style.style_range(1, 2, &RunStyle { font_weight: Some(700.0), ..Default::default() });
+        let id = s.apply(Command::AddTextClip {
+            track_id: Some(s.timeline().tracks[0].id.clone()), above: true, start: 0.0,
+            duration: Some(1.0), style: Some(style), offset_y: Some(0.3),
+        }).unwrap();
+        s.handle(Captions(WorkbenchTrack(0)));
+        let original = s.timeline().clone();
+        for (replacement, expected, at) in [("乙", "乙中乙", 1), ("乙丙", "乙丙中乙丙", 2)] {
+            s.handle(Captions(WorkbenchFind("甲".into(), replacement.into())));
+            s.handle(Captions(WorkbenchReplace));
+            assert_eq!(s.timeline(), &original, "an unchecked row must stay untouched");
+            s.handle(Captions(WorkbenchConfirm(id.clone(), true)));
+            s.handle(Captions(WorkbenchReplace));
+            let style = s.clip(&id).unwrap().text.as_ref().unwrap();
+            assert_eq!(style.content, expected);
+            assert_eq!(style.run_style_at(at).font_weight, Some(700.0));
+            let doc = s.session.as_ref().unwrap().document();
+            let saved = concat_project::from_document(&doc).unwrap();
+            let replay = concat_project::overrides::visible(&saved);
+            assert_eq!(replay.active().clip(&id).unwrap().text.as_ref().unwrap().runs, style.runs);
+            s.undo();
+            assert_eq!(s.timeline(), &original);
+        }
+        s.selection = vec![id.clone()];
+        s.handle(Captions(WorkbenchEdit(id.clone(), "甲\n中\n甲".into())));
+        let clip = s.clip(&id).unwrap();
+        assert_eq!(clip.duration, 1.0);
+        let text = clip.text.as_ref().unwrap();
+        assert_eq!(text.run_style_at(2).font_weight, Some(700.0));
+        assert_eq!(text.highlight.as_ref().unwrap().text, "甲\n中\n甲");
+        s.undo();
+        assert_eq!(s.timeline(), &original);
+    }
+
+    #[test]
+    fn switching_cut_previews_invalidates_the_previous_confirmation_even_on_failure() {
+        use super::{CaptionsMsg, CaptionsPane};
+        use crate::{host::Host, studio::Studio};
+        let root = tempfile::tempdir().unwrap();
+        let mut studio = Studio::new(Host::start_in(concat_host::AppDirs::under(root.path()), None).unwrap());
+        let draft = (("project".to_owned(), "timeline".to_owned()), 1, "clip".to_owned(), 0);
+        let mut pane = CaptionsPane { cut_previewed: true, ..Default::default() };
+        pane.cut_word(&mut studio, "clip".into(), 0, false);
+        assert!(!pane.cut_previewed);
+        pane.word_cut_draft = Some(draft.clone());
+        pane.cut_sentences(&mut studio, false);
+        assert!(pane.word_cut_draft.is_none());
+        pane.word_cut_draft = Some(draft);
+        pane.update(CaptionsMsg::WorkbenchTrack(0), &mut studio);
+        assert!(pane.word_cut_draft.is_none());
+    }
+
+    #[test]
+    fn first_word_cut_removes_separator_and_preserves_following_timing() {
+        use concat_project::{caption_timing::CaptionHighlight, model::TextStyle};
+        let mut timing = CaptionHighlight::estimate("The Quick Brown", 3.0);
+        assert!(timing.retime(0, 0.0, 1.0, 3.0));
+        let style = TextStyle { content: "The Quick Brown".into(), highlight: Some(timing), ..Default::default() };
+        let (next, interval) = crate::caption_assist::word_cut_style(&style, 3.0, 0).unwrap();
+        assert_eq!(interval, (0.0, 1.0));
+        assert_eq!(next.content, "Quick Brown");
+        let mark = next.highlight.unwrap();
+        assert_eq!(mark.text, next.content);
+        assert_eq!((mark.tokens[0].first, mark.tokens[0].end, mark.tokens[0].start), (0, 5, 0.0));
+    }
+
+    #[test]
+    fn aligned_word_cut_preview_and_undo_restore_video_and_caption() {
+        use crate::{host::Host, studio::Studio};
+        use concat_host::{AppDirs, Session, projects};
+        use concat_project::{Command, DocumentSettings, model::{Clip, ClipKind, Project, TextStyle}, to_document};
+        use concat_project::caption_timing::CaptionHighlight;
+        use std::sync::Arc;
+        let root = tempfile::tempdir().unwrap();
+        let info = projects::create(&root.path().to_string_lossy(), "Word cut", 640, 360, 30, 1, [0,0,0,255]).unwrap();
+        let mut project = Project::new();
+        project.media.push(concat_project::model::MediaItem {
+            id: "m10".into(), path: "fixture.mp4".into(), name: "Source".into(),
+            kind: concat_project::model::MediaKind::Video, duration: Some(10.0), ..Default::default()
+        });
+        let timeline = project.active_mut();
+        timeline.linkage = true;
+        let caption_track = timeline.tracks[0].id.clone();
+        let main_track = timeline.tracks.last().unwrap().id.clone();
+        let mut source = Clip::blank("c10", &main_track, ClipKind::Video, "Source", 0.0, 10.0);
+        source.media_id = "m10".into();
+        let mut caption = Clip::blank("c11", &caption_track, ClipKind::Text, "甲乙丙", 2.0, 3.0);
+        let mut timing = CaptionHighlight::estimate("甲乙丙", 3.0);
+        timing.retime(1, 1.0, 2.0, 3.0);
+        caption.text = Some(TextStyle { content: "甲乙丙".into(), highlight: Some(timing), ..Default::default() });
+        let mut later = Clip::blank("c12", &caption_track, ClipKind::Text, "后句", 6.0, 1.0);
+        later.text = Some(TextStyle { content: "后句".into(), ..Default::default() });
+        timeline.clips.extend([Arc::new(source), Arc::new(caption), Arc::new(later)]);
+        let settings = DocumentSettings { name:"Word cut".into(),width:640,height:360,rate_num:30,rate_den:1,canvas:[0,0,0,255] };
+        projects::save(&info.path, &to_document(&settings,&project)).unwrap();
+        let dirs = AppDirs::under(&root.path().join("app"));
+        let mut s = Studio::new(Host::start_in(dirs, None).unwrap());
+        s.session = Some(Session::open_info(&info).unwrap());
+        s.selection = vec!["c11".into()];
+        let before = s.timeline().clone();
+        assert!(crate::caption_assist::plan_word_cut(&s, Some(&caption_track), "c11", 0).is_err(), "unconfirmed timing");
+        let (edited, command) = crate::caption_assist::plan_word_cut(&s, Some(&caption_track), "c11", 1).unwrap();
+        let preview = s.session.as_ref().unwrap().preview_manual_batch(std::slice::from_ref(&edited), vec![command.clone()]).unwrap();
+        assert_eq!(s.timeline(), &before);
+        assert_eq!(preview.active().clip("c11").unwrap().text.as_ref().unwrap().content, "甲丙");
+        assert_eq!(preview.active().clip("c11").unwrap().duration, 2.0);
+        assert_eq!(preview.active().clip("c12").unwrap().start, 5.0);
+        assert_eq!(preview.active().clips.iter().filter(|c| c.kind == ClipKind::Video).map(|c| c.duration).sum::<f64>(),9.0);
+        s.apply_manual_batch(vec![Command::UpdateClip { clip_id: edited.id, patch: concat_project::commands::ClipPatch {
+            text: Some(edited.text), ..Default::default()
+        }}, command]);
+        assert_eq!(s.timeline(), preview.active());
+        s.undo();
+        assert_eq!(s.timeline(), &before);
+    }
+
+    #[test]
+    fn automatic_track_wrap_updates_width_and_preserves_hard_breaks_and_undo() {
+        use crate::{host::Host, studio::Studio, panes::Msg::Captions};
+        use concat_host::{AppDirs, Session, projects};
+        use concat_project::{Command, model::TextStyle};
+        let root = tempfile::tempdir().unwrap();
+        let info=projects::create(&root.path().to_string_lossy(),"Wrap",1080,1920,30,1,[0,0,0,255]).unwrap();
+        let mut s=Studio::new(Host::start_in(AppDirs::under(&root.path().join("app")),None).unwrap());
+        s.session=Some(Session::open_info(&info).unwrap());
+        let track=s.timeline().tracks[0].id.clone();
+        let mut ids=Vec::new();
+        for (i,width) in [0.0,0.42,1.2].into_iter().enumerate() {
+            ids.push(s.apply(Command::AddTextClip { track_id:Some(track.clone()),above:true,start:i as f64,
+                duration:Some(0.75),style:Some(TextStyle { content:"手动换行
+自动换行".into(),max_width:width,..Default::default() }),
+                offset_y:Some(0.3) }).unwrap());
+        }
+        let before=s.timeline().clone();
+        s.handle(Captions(super::CaptionsMsg::WorkbenchTrack(0)));
+        s.handle(Captions(super::CaptionsMsg::WorkbenchAutoWrap));
+        for (id,width) in ids.iter().zip([0.9,0.42,0.9]) {
+            let clip=s.clip(id).unwrap();
+            let old=before.clip(id).unwrap();
+            assert_eq!(clip.text.as_ref().unwrap().content,old.text.as_ref().unwrap().content);
+            assert_eq!((clip.start,clip.duration),(old.start,old.duration));
+            assert_eq!(clip.text.as_ref().unwrap().max_width,width);
+        }
+        s.undo();
+        assert_eq!(s.timeline(),&before);
     }
 
     #[test]
@@ -2093,6 +2508,66 @@ mod tests {
         sentence.set_key(KeyProperty::OffsetY, 0.5, 0.22, KeyEase::LINEAR);
         super::format_sentence(&sentence, &reference, &format, &mut commands);
         assert!(matches!(commands.as_slice(), [Command::UpdateClip { .. }]));
+    }
+
+    #[test]
+    fn cached_captions_map_speed_ramps_and_undo_without_touching_previous_edits() {
+        use concat_project::{Command, Editor, caption_layout::speech_cues, model::{Clip, ClipKind, SpeedPoint}};
+        use concat_speech::transcribe::{Segment, WordTiming};
+        let mut clip = Clip::blank("c1", "t1", ClipKind::Video, "source", 10.0, 4.0);
+        clip.source_start = 2.0;
+        clip.speed_curve = Some(vec![
+            SpeedPoint { at: 0.0, speed: 1.0, slope: None },
+            SpeedPoint { at: 1.0, speed: 3.0, slope: None },
+        ]);
+        // Window-relative source offsets at timeline seconds 1, 2, 3, 4.
+        let mut segments = vec![
+            Segment { start: 1.25, end: 5.25, text: "第一句".into(), words: vec![
+                WordTiming { first: 0, end: 1, start: 1.25, stop: 3.0 },
+            ] },
+            Segment { start: 5.25, end: 8.0, text: "第二句".into(), words: Vec::new() },
+        ];
+        super::retime_speech_curve(&clip, &mut segments);
+        let subject = super::Subject {
+            start: clip.start, speed: 1.0, duration: clip.duration, look: (0.35, 0.05),
+            model: "tiny".into(), windows: 1.0, reused: true, cancelled: Default::default(),
+        };
+        let cues = speech_cues(
+            segments.iter().map(|s| (s.start, s.end, s.text.clone())),
+            subject.start, subject.speed, subject.duration, &[],
+        );
+        assert_eq!(cues.len(), 2);
+        assert!((cues[0].start - 11.0).abs() < 1e-8);
+        assert!((cues[1].start - 13.0).abs() < 1e-8);
+        assert!((cues[1].end - 14.0).abs() < 1e-8);
+        let commands = super::speech_commands(cues, &segments, &subject, subject.look, None);
+        let Command::AddTextClip { style: Some(style), .. } = &commands[0] else { panic!() };
+        let token = &style.highlight.as_ref().unwrap().tokens[0];
+        assert!(token.start.abs() < 1e-8 && (token.stop - 1.0).abs() < 1e-8);
+        let mut editor = Editor::new();
+        editor.apply(super::caption_clip("原字幕".into(), 1.0, 1.0, subject.look, None)).unwrap();
+        let before = editor.project().active().clone();
+        editor.apply(Command::Batch { commands }).unwrap();
+        assert_eq!(editor.project().active().clips.len(), before.clips.len() + 2);
+        assert!(editor.undo());
+        assert_eq!(editor.project().active(), &before);
+    }
+
+    #[test]
+    fn speech_captions_keep_recognizer_timing_at_clip_speed() {
+        use concat_project::{Command, srt, caption_timing::TimingOrigin};
+        let segment = concat_speech::transcribe::Segment {
+            start: 0.0, end: 4.0, text: "Hello".into(),
+            words: vec![concat_speech::transcribe::WordTiming { first: 0, end: 5, start: 1.0, stop: 3.0 }],
+        };
+        let subject = super::Subject { start: 10.0, speed: 2.0, duration: 2.0, look: (0.35, 0.05), model: String::new(), windows: 1.0, reused: false, cancelled: Default::default() };
+        let cues = srt::parse("1\n00:00:10,000 --> 00:00:12,000\nHello\n").unwrap();
+        let commands = super::speech_commands(cues, &[segment], &subject, subject.look, None);
+        let [Command::AddTextClip { style: Some(style), .. }] = commands.as_slice() else { panic!() };
+        let highlight = style.highlight.as_ref().unwrap();
+        assert!(!highlight.enabled);
+        assert_eq!(highlight.tokens[0].origin, TimingOrigin::Recognizer);
+        assert_eq!((highlight.tokens[0].start, highlight.tokens[0].stop), (0.5, 1.5));
     }
 
     #[test]

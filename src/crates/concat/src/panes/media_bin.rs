@@ -11,6 +11,7 @@
 //! controller's art store. An import probes on a worker and comes back
 //! as [`MediaMsg::Imported`], one batch of `AddMedia` commands.
 
+mod analysis;
 mod library;
 pub(crate) use library::verify_download;
 
@@ -82,6 +83,11 @@ pub struct MediaBin {
     other_projects: Vec<MediaItem>,
     search_epoch: u64,
     pub selected: HashSet<String>,
+    pub(crate) analysis_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    analysis_asset: Option<String>,
+    pub(crate) analysis_status: String,
+    pub(crate) analysis_filter: i32,
+    pub(crate) analysis_rows: Vec<crate::ui::MaterialAnalysisRow>,
     /// The selection in the order it was made, oldest first: the order a
     /// phone's picks are numbered and laid down in, as every phone
     /// editor's picker numbers them. May name what has since been let go
@@ -110,6 +116,11 @@ impl Default for MediaBin {
             other_projects: Vec::new(),
             search_epoch: 0,
             selected: HashSet::new(),
+            analysis_cancel: None,
+            analysis_asset: None,
+            analysis_status: String::new(),
+            analysis_filter: 0,
+            analysis_rows: Vec::new(),
             picked: Vec::new(),
             filter: MediaFilter::All,
             query: String::new(),
@@ -141,6 +152,8 @@ impl MediaBin {
                 };
                 if let Some(item) = self.other(&id) {
                     studio.preview_file(&item.id, &item.name, std::path::Path::new(&item.path));
+                    self.selected.clear();
+                    self.picked.clear();
                     return;
                 }
                 self.select(id.clone(), additive);
@@ -478,6 +491,24 @@ impl MediaBin {
             // The current timeline's placement index decides this in visible().
             MediaFilter::Recent => true,
         }
+    }
+
+    pub(crate) fn current_analysis(&self) -> bool {
+        self.selected.len() == 1
+            && self.analysis_asset.as_ref().is_some_and(|id| self.selected.contains(id))
+    }
+
+    pub(crate) fn begin_analysis(&mut self, id: &str, cancel: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+        self.begin_batch(cancel);
+        self.analysis_asset = Some(id.to_owned());
+    }
+
+    pub(crate) fn begin_batch(&mut self, cancel: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+        if let Some(previous) = self.analysis_cancel.replace(cancel) {
+            previous.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        self.analysis_asset = None;
+        self.analysis_rows.clear();
     }
 
     /// A click: the one card, or toggled into what is held.
@@ -958,6 +989,38 @@ mod tests {
         assert_eq!(bin.selected.len(), 2);
         bin.select("a".into(), true);
         assert!(!bin.selected.contains("a"));
+    }
+
+    #[test]
+    fn analysis_follows_exactly_one_selected_source() {
+        let mut bin = MediaBin::default();
+        bin.select("v1".into(), false);
+        assert!(!bin.current_analysis());
+        bin.begin_analysis("v1", Default::default());
+        assert!(bin.current_analysis());
+        bin.select("v2".into(), true);
+        assert!(!bin.current_analysis());
+        bin.select("v2".into(), false);
+        assert!(!bin.current_analysis());
+        bin.select("v1".into(), false);
+        assert!(bin.current_analysis());
+        bin.selected.clear();
+        assert!(!bin.current_analysis());
+    }
+
+    #[test]
+    fn a_new_source_supersedes_the_pending_analysis() {
+        let mut bin = MediaBin::default();
+        bin.select("v1".into(), false);
+        let old = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        bin.begin_analysis("v1", old.clone());
+        bin.select("v2".into(), false);
+        bin.begin_analysis("v2", Default::default());
+        assert!(old.load(std::sync::atomic::Ordering::Relaxed));
+        assert!(!std::sync::Arc::ptr_eq(bin.analysis_cancel.as_ref().unwrap(), &old));
+        assert!(bin.current_analysis());
+        bin.select("v1".into(), false);
+        assert!(!bin.current_analysis());
     }
 
     #[test]

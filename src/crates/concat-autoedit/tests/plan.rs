@@ -179,3 +179,15 @@ fn the_asr_gate_blocks_sound_but_not_a_silent_picture() {
     assert!(rejection.why.contains("asr_timing_review"));
     assert_eq!(rejection.command, None);
 }
+
+#[test]
+fn recognized_skill_is_added_to_model_prompt_without_replacing_the_brief() {
+    let user = "/探房剪辑 保留主持人口播";
+    let brief = Brief { goal: user.into(), ..Brief::default() };
+    let prompt_text = prompt(&brief, "{}");
+    assert!(prompt_text.contains(user));
+    assert!(prompt_text.contains("按已确认的房间和动线分组"));
+    assert!(prompt_text.contains("Hard rules. All twelve apply"));
+    let without = prompt(&Brief { goal:"请保留 /探房剪辑 这句字幕".into(), ..Brief::default() }, "{}");
+    assert!(!without.contains("按已确认的房间和动线分组"));
+}

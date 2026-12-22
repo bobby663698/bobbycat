@@ -623,9 +623,16 @@ pub fn select_backend(
 pub fn report_startup_failure(error: &str) {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        let mut description = format!("BobbyCat could not start.\n\n{error}");
+        if let Ok(dirs) = concat_host::AppDirs::locate() {
+            let prefs = crate::prefs::Preferences::load(&dirs);
+            crate::i18n::select(prefs.locale.as_deref().unwrap_or(crate::i18n::ENGLISH), &dirs);
+        }
+        let mut description = format!("{}\n\n{}", crate::i18n::t("startup.failure"),
+            crate::i18n::t("startup.safeGraphicsHint"));
         if let Some(path) = concat_host::logs::current() {
-            description.push_str(&format!("\n\nLog: {}", path.display()));
+            description.push_str(&format!("\n\n{}", crate::i18n::tf("startup.logPath", &[&path.display()])));
+        } else {
+            description.push_str(&format!("\n\n{error}"));
         }
         rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)

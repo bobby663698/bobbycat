@@ -300,6 +300,7 @@ fn a_copy_keeps_the_speed_curve() {
 /// the tie to a video its sound was detached from.
 #[test]
 fn a_copy_carries_everything_but_its_place_and_ties() {
+    let _english = crate::i18n::language_lock();
     let mut bench = Bench::new(MediaKind::Video, Some(10.0));
     let laid = bench.lay(0.0);
     bench.trim(&laid, TrimEdge::Start, 1.5);
@@ -376,6 +377,29 @@ fn a_copy_carries_everything_but_its_place_and_ties() {
     // A copy of a copy says so again.
     let again = bench.copy(&copy, &track, end + copy.duration);
     assert_eq!(bench.clip(&again).name, "take.mov copy copy");
+}
+
+#[test]
+fn new_clip_copies_follow_the_editor_language_and_keep_the_source_name() {
+    use crate::i18n;
+
+    let (_root, mut studio, id) = super::seeded_studio();
+    let original = studio.clip(&id).unwrap().name.clone();
+    studio.copy_clips(Some(&id));
+    let _language = i18n::language_lock();
+    i18n::select("zh-Hans", &studio.host.dirs);
+    studio.paste_clips(Some(&id));
+    let pasted = studio.selection[0].clone();
+    studio.duplicate_selected();
+    let duplicate = studio.selection[0].clone();
+    i18n::select(i18n::ENGLISH, &studio.host.dirs);
+    studio.paste_clips(Some(&duplicate));
+    let english = &studio.selection[0];
+
+    assert_eq!(studio.clip(&id).unwrap().name, original);
+    assert_eq!(studio.clip(&pasted).unwrap().name, format!("{original} 副本"));
+    assert_eq!(studio.clip(&duplicate).unwrap().name, format!("{original} 副本 副本"));
+    assert_eq!(studio.clip(english).unwrap().name, format!("{original} copy"));
 }
 
 /// A start that would cover a clip already there is not where the copy

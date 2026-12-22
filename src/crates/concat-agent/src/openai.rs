@@ -4,26 +4,34 @@
 //! (`/v1`), LM Studio (`/v1`), and most company gateways. The only thing that
 //! changes is `base` and `model`.
 
-use crate::{Endpoint, Error, Message, Role};
+use crate::{Endpoint, Error, ImageAttachment, Message, Role};
 use serde_json::{Value, json};
 use std::io::BufReader;
 
-pub fn stream(
+pub(super) fn request_body(
     endpoint: &Endpoint,
     messages: &[Message],
-    sink: &mut dyn FnMut(&str),
-) -> Result<String, Error> {
-    let url = format!("{}/chat/completions", endpoint.base.trim_end_matches('/'));
-
+    images: Option<&[ImageAttachment]>,
+) -> Value {
     let msgs: Vec<Value> = messages
         .iter()
-        .map(|m| {
+        .enumerate()
+        .map(|(index, m)| {
             let role = match m.role {
                 Role::System => "system",
                 Role::User => "user",
                 Role::Assistant => "assistant",
             };
-            json!({ "role": role, "content": m.content })
+            if index + 1 == messages.len() && m.role == Role::User && let Some(images) = images {
+                let mut content = vec![json!({ "type": "text", "text": m.content })];
+                content.extend(images.iter().map(|image| json!({
+                    "type": "image_url",
+                    "image_url": { "url": format!("data:image/png;base64,{}", image.base64()), "detail": "low" }
+                })));
+                json!({ "role": role, "content": content })
+            } else {
+                json!({ "role": role, "content": m.content })
+            }
         })
         .collect();
 
@@ -39,6 +47,17 @@ pub fn stream(
         body["max_tokens"] = json!(n);
     }
 
+    body
+}
+
+pub fn stream(
+    endpoint: &Endpoint,
+    messages: &[Message],
+    images: Option<&[ImageAttachment]>,
+    sink: &mut dyn FnMut(&str),
+) -> Result<String, Error> {
+    let url = format!("{}/chat/completions", endpoint.base.trim_end_matches('/'));
+    let body = request_body(endpoint, messages, images);
     let resp = crate::successful(
         crate::model_agent()
             .build()

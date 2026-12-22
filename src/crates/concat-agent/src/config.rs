@@ -41,6 +41,10 @@ pub struct Endpoint {
     pub model: String,
     /// Which wire format this endpoint speaks.
     pub flavour: Flavour,
+    /// Explicitly configured image-input support for this address and model.
+    /// A compatible wire format or a listed model does not imply support.
+    #[serde(default, skip_serializing_if = "images_disabled")]
+    pub accepts_images: bool,
     /// Sampling temperature, when the endpoint accepts one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temperature: Option<f32>,
@@ -48,6 +52,8 @@ pub struct Endpoint {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_tokens: Option<u32>,
 }
+
+fn images_disabled(value: &bool) -> bool { !*value }
 
 impl std::fmt::Debug for Endpoint {
     fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -60,6 +66,19 @@ impl std::fmt::Debug for Endpoint {
 }
 
 impl Endpoint {
+    /// Reject credentials, query strings and non-loopback plain HTTP in
+    /// a destination that will receive images, including hand-edited config.
+    pub fn image_destination(&self) -> Option<String> {
+        normalized_address(&self.base).ok()
+    }
+
+    /// Check the configured destination, exact model, protocol and credential selection.
+    pub fn same_image_endpoint(&self, other: &Self) -> bool {
+        self.base == other.base && self.model == other.model && self.flavour == other.flavour
+            && self.key == other.key && self.key_env == other.key_env
+            && self.credential_ref == other.credential_ref
+    }
+
     /// The key to send: the environment's if `key_env` names one that is set,
     /// otherwise the stored one.
     pub fn resolve_key(&self) -> String {
@@ -88,6 +107,7 @@ impl Endpoint {
             credential_ref: None,
             model: "gpt-4o".into(),
             flavour: Flavour::OpenAi,
+            accepts_images: false,
             temperature: None,
             max_tokens: None,
         }
@@ -103,6 +123,7 @@ impl Endpoint {
             credential_ref: None,
             model: "claude-sonnet-4-20250514".into(),
             flavour: Flavour::Anthropic,
+            accepts_images: false,
             temperature: None,
             max_tokens: None,
         }
@@ -122,6 +143,7 @@ impl Endpoint {
             credential_ref: None,
             model: model.into(),
             flavour: Flavour::OpenAi,
+            accepts_images: false,
             temperature: None,
             max_tokens: None,
         }
@@ -183,6 +205,21 @@ impl Config {
         flavour: Flavour,
     ) -> Result<(), DesktopEndpointError> {
         save_desktop_endpoint_inner(base, model, key, key_env, Some(flavour))
+    }
+
+    /// Record user-confirmed capability for exactly this endpoint. It does
+    /// not grant permission to upload any material.
+    pub fn set_desktop_image_capability(expected: &Endpoint, enabled: bool) -> Result<(), DesktopEndpointError> {
+        if expected.image_destination().is_none() {
+            return Err(DesktopEndpointError::InvalidAddress);
+        }
+        let path = config_path();
+        let _locked = lock_config(&path).map_err(|_| DesktopEndpointError::Config)?;
+        let mut config = Config::load_from(&path).map_err(|_| DesktopEndpointError::Config)?;
+        let endpoint = config.active_endpoint_mut().filter(|endpoint| endpoint.same_image_endpoint(expected))
+            .ok_or(DesktopEndpointError::Config)?;
+        endpoint.accepts_images = enabled;
+        config.save_to(&path).map_err(|_| DesktopEndpointError::Config)
     }
 
     fn load_from(path: &Path) -> Result<Self, Error> {
@@ -326,6 +363,9 @@ fn configure(
     if let Some(endpoint) = config.active_endpoint_mut() {
         let changed_base = normalized_address(&endpoint.base).ok().as_deref() != Some(base.as_str());
         let changed_flavour = flavour.is_some_and(|flavour| flavour != endpoint.flavour);
+        if changed_base || changed_flavour || endpoint.model != model {
+            endpoint.accepts_images = false;
+        }
         if changed_base || changed_flavour || !key_env.is_empty() {
             endpoint.key.clear();
             endpoint.key_env = None;
@@ -414,6 +454,28 @@ fn save_desktop_endpoint_inner(
 #[cfg(test)]
 mod desktop_tests {
     use super::*;
+
+    #[test]
+    fn image_capability_is_default_off_and_bound_to_endpoint_identity() {
+        let mut endpoint: Endpoint = serde_json::from_value(serde_json::json!({
+            "name": "old", "base": "https://gateway.invalid", "model": "old",
+            "flavour": "openai"
+        })).unwrap();
+        assert!(!endpoint.accepts_images);
+        assert!(!serde_json::to_value(&endpoint).unwrap().as_object().unwrap().contains_key("accepts_images"));
+        endpoint.accepts_images = true;
+        let mut config = Config { endpoints: vec![endpoint], ..Default::default() };
+        configure(&mut config, "https://gateway.invalid/", "old", "", None).unwrap();
+        assert!(config.active_endpoint().unwrap().accepts_images);
+        configure(&mut config, "https://gateway.invalid", "new", "", None).unwrap();
+        assert!(!config.active_endpoint().unwrap().accepts_images);
+        config.active_endpoint_mut().unwrap().accepts_images = true;
+        configure(&mut config, "https://gateway2.invalid", "new", "", None).unwrap();
+        assert!(!config.active_endpoint().unwrap().accepts_images);
+        config.active_endpoint_mut().unwrap().accepts_images = true;
+        configure(&mut config, "https://gateway2.invalid", "new", "", Some(Flavour::Anthropic)).unwrap();
+        assert!(!config.active_endpoint().unwrap().accepts_images);
+    }
 
     #[test]
     fn an_old_key_is_kept_for_model_edits_but_not_sent_to_a_new_address() {

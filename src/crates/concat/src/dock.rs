@@ -145,6 +145,29 @@ impl Dock {
         }
     }
 
+    /// The local picker swaps an existing inspector like a centre drop.
+    /// Look in the active tree, including seats covered by a drawer.
+    pub fn change_pane(&mut self, index: usize, kind: PaneKind) {
+        fn inspector(node: &mut Dock) -> Option<&mut PaneKind> {
+            match node {
+                Dock::Leaf(held) => (*held == PaneKind::Inspector).then_some(held),
+                Dock::Split { first, second, .. } => inspector(first).or_else(|| inspector(second)),
+            }
+        }
+
+        let Some(path) = self.leaf_path(index) else {
+            return;
+        };
+        if kind == PaneKind::Inspector
+            && let Dock::Leaf(previous) = *self.at(&path)
+            && previous != kind
+            && let Some(other) = inspector(self)
+        {
+            *other = previous;
+        }
+        *self.at_mut(&path) = Dock::Leaf(kind);
+    }
+
     /// Turn one leaf into a split, with a new view on the named side of it.
     /// Half and half: the seat being split is the only thing that knows how
     /// much room there is, and half of it is the answer that needs no rule.
@@ -428,6 +451,33 @@ mod saved_tests {
         assert!((timeline.y + timeline.height - 720.0).abs() < 0.01);
         assert!(layout.seats.iter().filter(|seat| seat.kind != PaneKind::Timeline)
             .all(|seat| seat.y + seat.height <= timeline.y));
+    }
+
+    #[test]
+    fn choosing_an_existing_inspector_swaps_only_the_two_seats() {
+        let mut dock = default_dock();
+        let original = dock.to_saved();
+        dock.change_pane(0, PaneKind::Inspector);
+        assert_eq!(dock.kind_at(0), Some(PaneKind::Inspector));
+        assert_eq!(dock.kind_at(1), Some(PaneKind::Preview));
+        assert_eq!(dock.kind_at(2), Some(PaneKind::Media));
+        assert_eq!(dock.kind_at(3), Some(PaneKind::Timeline));
+        dock.change_pane(2, PaneKind::Inspector);
+        assert_eq!(dock.to_saved(), original);
+    }
+
+    #[test]
+    fn compact_picker_replaces_normally_until_an_inspector_exists() {
+        let mut dock = compact_dock();
+        dock.change_pane(0, PaneKind::Inspector);
+        assert_eq!(dock.kind_at(0), Some(PaneKind::Inspector));
+        assert_eq!(dock.kind_at(1), Some(PaneKind::Timeline));
+        dock.change_pane(1, PaneKind::Inspector);
+        assert_eq!(dock.kind_at(0), Some(PaneKind::Timeline));
+        assert_eq!(dock.kind_at(1), Some(PaneKind::Inspector));
+        dock.change_pane(1, PaneKind::Timeline);
+        assert_eq!(dock.kind_at(0), Some(PaneKind::Timeline));
+        assert_eq!(dock.kind_at(1), Some(PaneKind::Timeline));
     }
 
     #[test]

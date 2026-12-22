@@ -132,14 +132,59 @@ component RailEntry inherits Rectangle {
     }
 }
 
+component RailAction inherits Rectangle {
+    in property <string> label;
+    in property <string> hint: root.label;
+    in property <Glyph> glyph;
+    in property <bool> current;
+    callback pressed();
+    height: 48px;
+    border-radius: Theme.r;
+    background: root.current ? Theme.field-active : hit.has-hover ? Theme.field : transparent;
+    accessible-role: button;
+    accessible-label: root.hint;
+    accessible-action-default => { root.pressed(); }
+    VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        HorizontalLayout {
+            alignment: center;
+            Icon { glyph: root.glyph; size: 16px; tint: root.current ? Theme.accent : Theme.fg; }
+        }
+        Text {
+            text: root.label;
+            font-size: Theme.fs-sm;
+            color: root.current ? Theme.accent : Theme.fg-muted;
+            horizontal-alignment: center;
+            min-width: 0px;
+            overflow: elide;
+        }
+    }
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") { root.pressed(); return accept; }
+            return reject;
+        }
+    }
+    FocusRing { active: keys.has-focus; radius: Theme.r; }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.pressed(); } }
+    Tip { active: hit.has-hover; text: root.hint; }
+}
+
 export component SessionRail inherits Rectangle {
     in property <bool> overlay;
     in property <bool> compact;
     callback expand();
+    callback toggle();
     in property <string> project-name;
     callback open-project();
     callback show-library(destination: LibraryDestination);
     callback show-chat();
+    callback toggle-chat();
+    in property <bool> community-active;
+    in property <bool> chat-active;
+    in property <bool> chat-docked;
     callback open-settings();
     callback rail-resize(width: length);
 
@@ -158,56 +203,47 @@ export component SessionRail inherits Rectangle {
     if root.compact: VerticalLayout {
         width: parent.width;
         height: parent.height;
-        padding: 7px;
-        spacing: Theme.space-sm;
-        FocusButton {
-            label: I18n.t("sessionRail.conversations");
-            glyph: Glyph.chevron-right;
-            square: true;
-            large: true;
-            ghost: true;
-            clicked => { root.expand(); }
+        padding: 4px;
+        spacing: 4px;
+        RailAction {
+            label: I18n.t("app.sessionShort");
+            hint: I18n.t("app.sessions");
+            glyph: Glyph.rows;
+            pressed => { root.expand(); }
         }
-        FocusButton {
-            label: I18n.t("sessionRail.projects");
-            glyph: Glyph.folder;
-            square: true;
-            large: true;
-            ghost: true;
-            clicked => { root.open-project(); }
-        }
-        FocusButton {
-            label: I18n.t("sessionRail.community");
-            glyph: Glyph.chat;
-            square: true;
-            large: true;
-            ghost: true;
-            clicked => { root.show-library(LibraryDestination.community); }
-        }
-        FocusButton {
-            label: I18n.t("sessionRail.library");
+        Rectangle { height: 1px; background: Theme.line; }
+        RailAction {
+            label: I18n.t("app.switchMedia");
+            hint: I18n.t("sessionRail.library");
             glyph: Glyph.image;
-            square: true;
-            large: true;
-            ghost: true;
-            clicked => { root.show-library(LibraryDestination.project); }
+            current: !root.community-active && !root.chat-active;
+            pressed => { root.show-library(LibraryDestination.project); }
         }
-        FocusButton {
-            label: I18n.t("sessionRail.conversations");
+        RailAction {
+            label: I18n.t("app.chatCompact");
+            hint: I18n.t("app.chatLabel");
             glyph: Glyph.sparkle;
-            square: true;
-            large: true;
-            ghost: true;
-            clicked => { root.show-chat(); }
+            current: root.chat-active;
+            pressed => { root.toggle-chat(); }
+        }
+        RailAction {
+            label: I18n.lang == "zh-Hans" ? I18n.t("sessionRail.community") : "Hub";
+            hint: I18n.t("sessionRail.community");
+            glyph: Glyph.chat;
+            current: root.community-active;
+            pressed => { root.show-library(LibraryDestination.community); }
         }
         Rectangle { vertical-stretch: 1; }
-        FocusButton {
+        RailAction {
+            label: I18n.lang == "zh-Hans" ? I18n.t("sessionRail.projects") : "Project";
+            hint: I18n.t("sessionRail.projectSettings");
+            glyph: Glyph.folder;
+            pressed => { root.open-project(); }
+        }
+        RailAction {
             label: I18n.t("sessionRail.openSettings");
             glyph: Glyph.settings;
-            square: true;
-            large: true;
-            ghost: true;
-            clicked => { root.open-settings(); }
+            pressed => { root.open-settings(); }
         }
     }
 
@@ -218,12 +254,22 @@ export component SessionRail inherits Rectangle {
         padding: Theme.space-sm;
         spacing: Theme.space-sm;
 
-        search := SearchField {
-            placeholder: I18n.t("sessionRail.search");
-            esc-passes: root.overlay;
-            accessible-role: groupbox;
-            accessible-label: self.placeholder;
-            edited(value) => { list.content-y = 0px; }
+        HorizontalLayout {
+            spacing: Theme.space-xs;
+            search := SearchField {
+                placeholder: I18n.t("sessionRail.search");
+                esc-passes: root.overlay || !root.compact;
+                accessible-role: groupbox;
+                accessible-label: self.placeholder;
+                edited(value) => { list.content-y = 0px; }
+            }
+            FocusButton {
+                label: I18n.t("app.sessions");
+                glyph: Glyph.rows;
+                square: true;
+                ghost: true;
+                clicked => { root.toggle(); }
+            }
         }
 
         VerticalLayout {

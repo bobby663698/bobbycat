@@ -2092,6 +2092,13 @@ impl Studio {
         let timeline_name: SharedString = self.timeline().name.as_str().into();
         editor.set_project_name(self.project_name.as_str().into());
         editor.set_project_folder(folder.clone());
+        let count = folder.chars().count();
+        editor.set_folder_summary(if count > 18 {
+            format!("{}…{}", folder.chars().take(3).collect::<String>(),
+                folder.chars().skip(count - 13).collect::<String>()).into()
+        } else {
+            folder.clone()
+        });
         editor.set_timeline_name(timeline_name.clone());
         editor.set_project_output(format!("{width} × {height}").into());
         editor.set_project_rate(format!("{:.2} fps", self.frame_rate()).into());
@@ -3014,6 +3021,21 @@ impl Studio {
                     &keymap::label(&self.prefs, "redo"),
                     can_redo,
                 ),
+                row(
+                    "copy",
+                    t("common.copy"),
+                    Glyph::Copy,
+                    &keymap::label(&self.prefs, "copy"),
+                    selected > 0,
+                ),
+                row(
+                    "paste",
+                    t("studio.paste"),
+                    Glyph::Plus,
+                    &keymap::label(&self.prefs, "paste"),
+                    !self.clipboard.is_empty()
+                        && self.timeline().tracks.iter().any(|track| !self.locked(&track.id)),
+                ),
                 rule(),
                 row(
                     "keyboard-batch-attributes",
@@ -3429,4 +3451,41 @@ fn motion_place(kind: Option<&str>, looping: bool) -> i32 {
         })
     };
     place.map_or(-1, |place| place as i32)
+}
+
+#[test]
+fn edit_menu_copy_and_paste_follow_selection_and_clipboard() {
+    let (_root, mut studio, id) = crate::studio::seeded_studio();
+    studio.open_menu = 1;
+    let row = |s: &Studio, name: &str| {
+        s.menu_bar().into_iter().find(|item| item.id.as_str() == name).unwrap()
+    };
+    let copy = row(&studio, "copy");
+    assert!(copy.enabled);
+    assert!(!row(&studio, "paste").enabled);
+    assert_eq!(copy.shortcut.as_str(), keymap::label(&studio.prefs, "copy"));
+    studio.shortcut(copy.id.as_str());
+
+    let paste = row(&studio, "paste");
+    assert!(paste.enabled);
+    assert_eq!(paste.shortcut.as_str(), keymap::label(&studio.prefs, "paste"));
+    let original = studio.clip(&id).unwrap();
+    let end = original.start + original.duration;
+    studio.shortcut(paste.id.as_str());
+    assert!((studio.clip(&studio.selection[0]).unwrap().start - end).abs() < 1e-6);
+    studio.undo();
+    assert_eq!(studio.timeline().clips.len(), 1);
+
+    studio.selection.clear();
+    assert!(!row(&studio, "copy").enabled);
+    assert!(row(&studio, "paste").enabled);
+    let at = end as f32 + 5.0;
+    studio.playhead = at;
+    studio.shortcut(paste.id.as_str());
+    assert!((studio.clip(&studio.selection[0]).unwrap().start - f64::from(at)).abs() < 1e-6);
+    let tracks: Vec<_> = studio.timeline().tracks.iter().map(|track| track.id.clone()).collect();
+    for track in tracks {
+        studio.toggle_lock(&track);
+    }
+    assert!(!row(&studio, "paste").enabled);
 }

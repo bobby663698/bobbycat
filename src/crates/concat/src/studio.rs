@@ -1092,6 +1092,8 @@ pub struct Studio {
     /// about a track that the document does not.
     pub lanes: crate::panes::timeline::TimelinePane,
     pub selection: Vec<String>,
+    /// Selection before a bin double click, by the clip it inserted.
+    pub(crate) preview_insert_selections: HashMap<String, Vec<String>>,
     pub playhead: f32,
     pub playing: bool,
     transport: slint::Timer,
@@ -1604,9 +1606,10 @@ fn shelves(
         let name = i18n::package_name(package);
         let description = i18n::catalog_description(package);
         let starred = favourites.iter().any(|held| held == &meta.id);
-        let shown = if view.favourites {
-            starred
-        } else if !query.is_empty() {
+        if view.favourites && !starred {
+            continue;
+        }
+        let shown = if !query.is_empty() {
             // Across every shelf while a query is live. Someone typing
             // "echo" wants the echo, not the echo that happens to be filed
             // where they were already looking.
@@ -1615,6 +1618,8 @@ fn shelves(
                 || meta.name.to_lowercase().contains(&query)
                 || meta.description.to_lowercase().contains(&query)
                 || groups[group].1.to_lowercase().contains(&query)
+        } else if view.favourites {
+            true
         } else if !view.category.is_empty() {
             package.matches_category(&view.category)
         } else if view.group >= 0 {
@@ -1655,10 +1660,13 @@ fn shelves(
             };
             let id = format!("frei0r.{stem}");
             let starred = favourites.contains(&id);
-            let shown = if view.favourites {
-                starred
-            } else if !query.is_empty() {
+            if view.favourites && !starred {
+                continue;
+            }
+            let shown = if !query.is_empty() {
                 id.contains(&query) || name.to_lowercase().contains(&query)
+            } else if view.favourites {
+                true
             } else if !view.category.is_empty() {
                 view.category.eq_ignore_ascii_case("Frei0r")
             } else {
@@ -3108,7 +3116,8 @@ fn match_command(source: &Clip, created: &str) -> Command {
     let mut like = source.clone();
     // A title's name follows its words; anything else says it is a copy.
     if like.text.is_none() {
-        like.name = format!("{} copy", source.name);
+        let suffix = if i18n::current() == "zh-Hans" { "副本" } else { "copy" };
+        like.name = format!("{} {suffix}", source.name);
     }
     Command::MatchClip {
         clip_id: created.to_owned(),
@@ -3242,6 +3251,7 @@ impl Studio {
             waves: RefCell::new(HashMap::new()),
             lanes: crate::panes::timeline::TimelinePane::default(),
             selection: Vec::new(),
+            preview_insert_selections: HashMap::new(),
             playhead: 0.0,
             // ~20px a second: a ten-second cut fits a pane at its default width.
             playing: false,
@@ -3446,6 +3456,32 @@ mod tests {
         key_commands, key_field_of, knob_range, packed, place_in, shown, wheel_partners,
         write_keyable,
     };
+
+    #[test]
+    fn audio_favourites_intersect_the_search_query() {
+        let search = |query: &str| {
+            let view = super::LibraryView {
+                favourites: true,
+                query: query.to_owned(),
+                ..Default::default()
+            };
+            let (_, rows) = super::shelves(
+                super::SHELF_KINDS[2],
+                &view,
+                &["concat.echo".to_owned()],
+                &Default::default(),
+                &Default::default(),
+                |_| true,
+            );
+            rows
+        };
+        assert_eq!(search("").len(), 1);
+        let hit = search("  EcHo  ");
+        assert_eq!(hit.len(), 1);
+        assert_eq!(hit[0].id.as_str(), "concat.echo");
+        assert!(search("Noise Reduction").is_empty());
+        assert!(search("no-such-audio-effect").is_empty());
+    }
 
     /// The inspector writes its Voice isolation into the echo, and the
     /// commit is the difference between the echo and the document: a

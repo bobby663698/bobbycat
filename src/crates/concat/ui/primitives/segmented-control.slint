@@ -15,6 +15,7 @@ import { Tip } from "tooltip.slint";
 // range - none of them, as a mix of one's own is neither preset - lights
 // nothing.
 export component SegmentedControl inherits Rectangle {
+    in property <bool> controlled;
     in property <[string]> options;
     /// A glyph per option, in the same order. A segment with one wears it
     /// in place of its word - three alignments are three marks, not three
@@ -59,7 +60,7 @@ export component SegmentedControl inherits Rectangle {
 
     function select(index: int) {
         if (index >= 0 && index < root.options.length && !root.disabled[index]) {
-            root.current = index;
+            if (!root.controlled) { root.current = index; }
             root.changed(index);
         }
     }

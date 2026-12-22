@@ -15,6 +15,7 @@ pub(super) fn apply(
     project: &mut Project,
     mint: &mut IdMint,
     command: Command,
+    derivation_rows: Option<&[serde_json::Value]>,
 ) -> Result<Outcome, CommandError> {
     match command {
         Command::AddTimeline => {
@@ -90,6 +91,20 @@ pub(super) fn apply(
             }
 
             let mut copy = (**source).clone();
+            // A derived timeline is an independent snapshot of the picture
+            // and text the user actually sees. Resolve corrections into the
+            // fresh copy before changing its clip IDs; leave the original
+            // clips and sparse manual history completely untouched.
+            let rows = derivation_rows.unwrap_or_else(|| {
+                project.extra.get("overrides").and_then(serde_json::Value::as_array)
+                    .map(Vec::as_slice).unwrap_or(&[])
+            });
+            for row in rows {
+                if let Some(at) = row["at"].as_str()
+                    && let Some(clip) = copy.clip_mut(at) {
+                    crate::overrides::overlay(clip, row);
+                }
+            }
             let id = mint.next("tl");
             copy.id = id.clone();
             copy.name = name.to_owned();
@@ -345,6 +360,7 @@ pub(super) fn apply(
                 color: BookmarkColor::default(),
                 chapter: false,
             },
+            derivation_rows,
         ),
 
         Command::CreateBookmark {

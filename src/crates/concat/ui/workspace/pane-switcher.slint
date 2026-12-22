@@ -44,6 +44,7 @@ export enum PaneKind {
 export enum LibraryDestination { project, community, sounds }
 
 export global Panes {
+    in-out property <bool> analysis-open;
     // A shortcut targets a single seat. Other libraries retain their own tabs.
     in-out property <int> library-seat: -1;
     in-out property <LibraryDestination> library-destination: LibraryDestination.project;
@@ -65,7 +66,7 @@ export global Panes {
     public pure function label(kind: PaneKind) -> string {
         return kind == PaneKind.media ? I18n.t("paneSwitcher.library")
             : kind == PaneKind.preview ? I18n.t("common.preview")
-            : kind == PaneKind.inspector ? I18n.t("paneSwitcher.inspector")
+            : kind == PaneKind.inspector ? I18n.t("configPane.details")
             : kind == PaneKind.keyframes ? I18n.t("common.keyframes")
             : I18n.t("paneSwitcher.timeline");
     }
@@ -97,6 +98,8 @@ export global Panes {
 // One row of the dropdown: the view's mark, its name, and a tick on the one
 // that is already here.
 component SwitchRow inherits Rectangle {
+    in property <Glyph> row-icon: Panes.glyph(root.kind);
+    in property <string> row-label: Panes.label(root.kind);
     in property <PaneKind> kind;
     in property <bool> current;
 
@@ -123,7 +126,7 @@ component SwitchRow inherits Rectangle {
             VerticalLayout {
                 alignment: center;
                 Icon {
-                    glyph: Panes.glyph(root.kind);
+                    glyph: root.row-icon;
                     size: 13px;
                     tint: root.current ? Theme.accent : Theme.fg-muted;
                 }
@@ -131,7 +134,7 @@ component SwitchRow inherits Rectangle {
 
             Text {
                 horizontal-stretch: 1;
-                text: Panes.label(root.kind);
+                text: root.row-label;
                 color: root.current ? Theme.fg : Theme.fg-muted;
                 font-size: Theme.fs;
                 vertical-alignment: center;
@@ -358,12 +361,7 @@ export component PaneSwitcher inherits Rectangle {
         close-policy: close-on-click-outside;
 
         Rectangle {
-            // The tone the library's page strip gives its selected tab, which
-            // is also what the button that opened this wears. A picker and the
-            // list it opens are one control in two states, and one tone for
-            // both is what says so; `raised` put the list a step off the thing
-            // it belongs to.
-            background: Theme.field;
+            background: Theme.raised;
             border-width: 1px;
             border-color: Theme.line-strong;
             border-radius: Theme.r;
@@ -421,8 +419,8 @@ export component PaneSwitcher inherits Rectangle {
 
 // "Add a panel", for the window's own top-right corner.
 //
-// The same list as a seat's own dropdown, minus the tick and the remove row:
-// there is nothing here yet to be current and nothing yet to close. What it
+// The window reuses an existing inspector and ticks it when visible.
+// Other views can still be added more than once. What the menu
 // adds goes wherever there is most room — see `dock-add` in main.rs, which
 // halves the largest seat along its longer side, the way a tiling window
 // manager places a new window.
@@ -430,16 +428,18 @@ export component AddPaneButton inherits Rectangle {
     callback added(kind: PaneKind);
 
     property <length> menu-w: 168px;
-    /// Five view rows and the surface's padding; held to the room under the
-    /// button the way the seat's own menu is.
-    property <length> list-h: 5 * 26px + 8px;
+    in property <bool> inspector-visible;
+    in property <bool> sessions-visible;
+    callback toggle-sessions();
+    callback open-settings();
+    property <length> list-h: 7 * 26px + 9px + 8px;
     property <length> menu-h: Math.min(root.list-h, Math.max(3 * 26px + 8px,
         Panes.room-below(root.absolute-position.y + root.height + 4px)));
 
     width: 24px;
     height: 24px;
     border-radius: Theme.r-sm;
-    background: touch.has-hover ? Theme.field : Colors.transparent;
+    background: menu.is-open || touch.has-hover ? Theme.field : Colors.transparent;
 
     animate background { duration: 100ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
 
@@ -457,7 +457,7 @@ export component AddPaneButton inherits Rectangle {
     }
 
     Tip {
-        text: I18n.t("paneSwitcher.addAPanel");
+        text: I18n.t("paneSwitcher.addAPanel") + " · " + I18n.t("sessionRail.title") + " · " + I18n.t("sessionRail.openSettings");
         active: touch.has-hover;
     }
 
@@ -472,12 +472,7 @@ export component AddPaneButton inherits Rectangle {
         close-policy: close-on-click-outside;
 
         Rectangle {
-            // The tone the library's page strip gives its selected tab, which
-            // is also what the button that opened this wears. A picker and the
-            // list it opens are one control in two states, and one tone for
-            // both is what says so; `raised` put the list a step off the thing
-            // it belongs to.
-            background: Theme.field;
+            background: Theme.raised;
             border-width: 1px;
             border-color: Theme.line-strong;
             border-radius: Theme.r;
@@ -498,6 +493,7 @@ export component AddPaneButton inherits Rectangle {
                     }
                     SwitchRow {
                         kind: PaneKind.inspector;
+                        current: root.inspector-visible;
                         chosen => { menu.close(); root.added(PaneKind.inspector); }
                     }
                     SwitchRow {
@@ -507,6 +503,18 @@ export component AddPaneButton inherits Rectangle {
                     SwitchRow {
                         kind: PaneKind.timeline;
                         chosen => { menu.close(); root.added(PaneKind.timeline); }
+                    }
+                    SwitchDivider {}
+                    SwitchRow {
+                        row-icon: Glyph.rows;
+                        row-label: I18n.t("sessionRail.title");
+                        current: root.sessions-visible;
+                        chosen => { menu.close(); root.toggle-sessions(); }
+                    }
+                    SwitchRow {
+                        row-icon: Glyph.settings;
+                        row-label: I18n.t("sessionRail.openSettings");
+                        chosen => { menu.close(); root.open-settings(); }
                     }
                 }
             }

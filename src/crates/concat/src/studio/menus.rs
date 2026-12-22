@@ -265,6 +265,9 @@ impl Studio {
     /// every dialog reached from a right-click menu must.
     /// https://github.com/bobby663698/bobbycat/issues/238
     pub fn save_frame_as(&mut self) {
+        if self.source.as_ref().is_some_and(|s| s.return_to_ai || s.return_to_tracking) {
+            return;
+        }
         if self.playing {
             self.pause();
         }
@@ -279,8 +282,13 @@ impl Studio {
             return;
         };
         let (width, height) = self.output_size();
+        let time = if self.source.is_some() {
+            f64::from(self.preview_time())
+        } else {
+            self.monitor.still_time(self.playhead)
+        };
         let spec = concat_host::preview::FrameSpec {
-            time: self.monitor.still_time(self.playhead),
+            time,
             width,
             height,
             moving: false,
@@ -293,7 +301,7 @@ impl Studio {
         let out_dir = project_dir.join("frames");
         let suggested = format!(
             "frame-{}.png",
-            frames_timecode(self.playhead, self.frame_rate()).replace(':', ".")
+            frames_timecode(time as f32, self.frame_rate()).replace(':', ".")
         );
         let title = t("lib.saveFrame");
         let family = t("lib.pngImage");

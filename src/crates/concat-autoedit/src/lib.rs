@@ -43,10 +43,15 @@ pub mod director;
 pub mod expand;
 pub mod highlights;
 pub mod material;
+pub mod local_skills;
+pub mod music_bed;
 pub mod preview;
 pub mod prompts;
 pub mod recipe;
+pub mod user_recipes;
+pub mod user_skills;
 pub mod session;
+mod semantic;
 
 pub use agent::{ProposeError, messages, propose, propose_streaming, timeline_of};
 pub use candidate::{Candidate, Part, Score};

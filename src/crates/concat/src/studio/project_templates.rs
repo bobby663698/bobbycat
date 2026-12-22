@@ -4,14 +4,19 @@ use std::path::PathBuf;
 #[derive(Default)]
 pub(crate) struct ProjectTemplates {
     pub open: bool,
-    pub name: String,
+    name: String,
     entries: Vec<templates::TemplateInfo>,
     selected: Option<usize>,
     slot: Option<usize>,
     fills: Vec<templates::SlotFill>,
     destination: Option<PathBuf>,
-    status: String,
+    error: Option<TemplateError>,
     busy: bool,
+}
+
+enum TemplateError {
+    Slot(String),
+    Create(String),
 }
 
 fn rows<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
@@ -21,6 +26,20 @@ fn rows<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
 impl ProjectTemplates {
     fn template(&self) -> Option<&templates::TemplateInfo> {
         self.entries.get(self.selected?)
+    }
+
+    fn set_slot(&mut self, slot: Option<usize>) {
+        if self.slot != slot && matches!(self.error, Some(TemplateError::Slot(_))) {
+            self.error = None;
+        }
+        self.slot = slot;
+    }
+
+    pub(crate) fn edit_name(&mut self, name: &str) {
+        if self.name.trim() != name.trim() && matches!(self.error, Some(TemplateError::Create(_))) {
+            self.error = None;
+        }
+        name.clone_into(&mut self.name);
     }
 
     fn ready(&self) -> bool {
@@ -64,14 +83,15 @@ impl Studio {
         panel.slot = (!entry.slots.is_empty()).then_some(0);
         panel.name = entry.name.clone();
         panel.fills.clear();
-        panel.status.clear();
+        panel.error = None;
     }
 
     pub fn pick_project_slot(&mut self, id: &str) {
         let panel = &mut self.project_templates;
-        panel.slot = panel
+        let slot = panel
             .template()
             .and_then(|entry| entry.slots.iter().position(|slot| slot.media_id == id));
+        panel.set_slot(slot);
     }
 
     pub fn choose_project_template_media(&mut self, template_id: &str, slot_id: &str) {
@@ -104,7 +124,7 @@ impl Studio {
                 };
                 if paths.len() != 1 {
                     panel.busy = false;
-                    panel.status = tf("template.oneFile", &[&slot.name]);
+                    panel.error = Some(TemplateError::Slot(tf("template.oneFile", &[&slot.name])));
                     return;
                 }
                 let path = paths.remove(0);
@@ -135,9 +155,9 @@ impl Studio {
                             Ok(fill) => {
                                 panel.fills.retain(|old| old.media_id != fill.media_id);
                                 panel.fills.push(fill);
-                                panel.status.clear();
+                                panel.error = None;
                             }
-                            Err(error) => panel.status = error,
+                            Err(error) => panel.error = Some(TemplateError::Slot(error)),
                         }
                     },
                 );
@@ -158,7 +178,7 @@ impl Studio {
                 panel.busy = false;
                 if let Some(folder) = folder {
                     panel.destination = Some(folder);
-                    panel.status.clear();
+                    panel.error = None;
                 }
             },
         );
@@ -190,7 +210,7 @@ impl Studio {
                         studio.project_templates = ProjectTemplates::default();
                         studio.notify(&tf("template.created", &[&info.path]), false);
                     }
-                    Err(error) => panel.status = error,
+                    Err(error) => panel.error = Some(TemplateError::Create(error)),
                 }
             },
         );
@@ -268,8 +288,11 @@ impl Studio {
                 .unwrap_or_default()
                 .into(),
             can_create: panel.ready(),
-            status: if panel.status.is_empty()
-                && panel.template().is_some_and(|item|
+            status: if let Some(TemplateError::Slot(message) | TemplateError::Create(message)) =
+                &panel.error
+            {
+                message.as_str().into()
+            } else if panel.template().is_some_and(|item|
                     matches!(item.name.as_str(), "动效片头" | "动效字幕条" | "动效信息卡"))
             {
                 if crate::i18n::current() == "zh-Hans" {
@@ -278,9 +301,32 @@ impl Studio {
                     "Choose a picture. Open the new project to edit text, color and duration on its timeline."
                 }.into()
             } else {
-                panel.status.as_str().into()
+                "".into()
             },
-            error: !panel.status.is_empty(),
+            error: panel.error.is_some(),
         });
     }
+}
+
+#[test]
+fn template_errors_follow_the_slot_or_project_name_that_failed() {
+    let mut panel = ProjectTemplates {
+        slot: Some(0),
+        name: "A".into(),
+        error: Some(TemplateError::Slot("wrong media".into())),
+        ..Default::default()
+    };
+    panel.edit_name("B");
+    panel.set_slot(Some(0));
+    assert!(matches!(panel.error, Some(TemplateError::Slot(_))));
+    panel.set_slot(Some(1));
+    assert!(panel.error.is_none());
+
+    panel.error = Some(TemplateError::Create("already exists".into()));
+    panel.set_slot(Some(0));
+    panel.edit_name(" B ");
+    assert!(matches!(panel.error, Some(TemplateError::Create(_))));
+    panel.edit_name("C");
+    assert!(panel.error.is_none());
+    assert_eq!(panel.name, "C");
 }

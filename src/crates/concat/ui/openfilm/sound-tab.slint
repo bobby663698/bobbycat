@@ -2,88 +2,86 @@
 
 import { Theme } from "../theme/theme.slint";
 import { I18n } from "../i18n.slint";
-import { SoundRow, Sounds } from "../workspace/audio-page.slint";
-import { SoundClip, OpenFilm } from "contract.slint";
+import { Glyph } from "../icons.slint";
+import { FocusButton } from "../primitives/modal.slint";
+import { SearchField } from "../inspector/controls.slint";
+import { PaneScroll } from "../workspace/pane.slint";
+import { SoundCardData, SoundRow, Sounds } from "../workspace/audio-page.slint";
 
 export component SoundTab inherits Rectangle {
-    // Only the embedded manifest supplies these rows, never a folder listing.
-    private property <[SoundClip]> clips: OpenFilm.clips;
-    in property <string> previewing-path: OpenFilm.previewing-path;
-    in property <int> state: OpenFilm.sound-state;
-    in property <string> failure-reason: OpenFilm.sound-failure-reason;
-
-    callback sound-preview(path: string);
-    callback sound-add(path: string);
-
-    sound-preview(path) => { OpenFilm.sound-preview(path); }
-    sound-add(path) => { OpenFilm.sound-add(path); }
-
+    private property <[SoundCardData]> clips: Sounds.concat;
+    private property <string> query: search.text.to-lowercase();
+    private property <bool> show-hint: root.height >= 190px && root.width >= 150px;
     background: Theme.panel;
 
-    body-scroll := Flickable {
-        width: parent.width;
-        height: parent.height;
-        content-width: self.width;
-        content-height: body.preferred-height;
-
-        body := VerticalLayout {
-            width: body-scroll.width;
-            padding: 8px;
+    VerticalLayout {
+        padding: 8px;
+        spacing: 6px;
+        search := SearchField {
+            placeholder: I18n.lang == "en" && self.width < 128px ? "Search"
+                : I18n.t1("common.searchKind", I18n.t(I18n.lang == "en" ? "voice.sound" : "openFilm.sound"));
+            edited(value) => { list.to-top(); }
+        }
+        HorizontalLayout {
             spacing: 4px;
-
-            if root.state == 1 && root.clips.length == 0: Text {
-                text: I18n.t("openFilm.soundLoading");
+            if root.show-hint: Text {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                text: I18n.t(Sounds.concat-state == 1 ? "openFilm.soundLoading" : "openFilm.soundActions");
                 color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
                 wrap: word-wrap;
+                vertical-alignment: center;
             }
-            if root.state == 4: Text {
-                text: root.failure-reason;
-                color: Theme.danger;
-                wrap: word-wrap;
+            FocusButton {
+                square: root.show-hint;
+                block: !root.show-hint;
+                glyph: Glyph.reset;
+                label: I18n.t("storage.refresh");
+                enabled: Sounds.concat-state != 1;
+                clicked => { Sounds.load-concat(); }
             }
-            if root.state == 2 && root.clips.length == 0: Text {
-                text: I18n.t("openFilm.soundEmpty");
-                color: Theme.fg-muted;
-                wrap: word-wrap;
-            }
-
-            // One row per sound. Invisible rows would still occupy their layout slots.
-            for clip[i] in root.clips: VerticalLayout {
-                spacing: 4px;
-
-                if i == 0 || root.clips[i - 1].category != clip.category: Text {
-                    text: clip.category;
-                    color: Theme.accent;
-                    font-size: Theme.fs-sm;
-                    font-weight: Theme.weight-title;
+        }
+        list := PaneScroll {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding-right: 6px;
+                if root.clips.length == 0 || rows.preferred-height == 0px: Text {
+                    text: Sounds.concat-state == 1 ? I18n.t("openFilm.soundLoading")
+                        : Sounds.concat-state == 4 ? I18n.t("sounds.offline")
+                        : root.query == "" ? I18n.t("openFilm.soundEmpty") : I18n.t("openFilm.communityNoMatches");
+                    color: Sounds.concat-state == 4 ? Theme.danger : Theme.fg-muted;
+                    wrap: word-wrap;
                 }
-
-                SoundRow {
-                    property <bool> bundled: clip.path.starts-with("assets/audio/community/")
-                        && clip.path.ends-with(".ogg");
-                    property <string> native-id: self.bundled ? "concat-" + clip.path
-                        .replace-all("assets/audio/community/", "").replace-all(".ogg", "") : "";
-                    draggable: self.bundled;
-                    duration-label: I18n.t1("openFilm.soundSeconds", "\{Math.round(clip.seconds * 100) / 100}");
-                    external-playing: !self.bundled && root.previewing-path == clip.path && clip.path != "";
-                    attribution: clip.name + "\n" + clip.author + " · " + clip.license + "\n" + clip.source;
-                    item: {
-                        id: self.bundled ? self.native-id : clip.path,
-                        name: clip.name,
-                        duration: clip.seconds,
-                        wave: "",
-                        detail: clip.license,
-                        removable: false,
-                        ready: true,
-                        progress: -1,
-                    };
-                    preview => {
-                        if (self.bundled) { Sounds.preview(self.native-id); }
-                        else { root.sound-preview(clip.path); }
-                    }
-                    add => {
-                        if (self.bundled) { Sounds.add(self.native-id); }
-                        else { root.sound-add(clip.path); }
+                rows := VerticalLayout {
+                    spacing: 0px;
+                    for clip[i] in root.clips: entry := Rectangle {
+                        property <bool> matches: root.query == "" || clip.keywords.replace-all(root.query, "") != clip.keywords;
+                        property <bool> heading: root.query == "" && (i == 0 || root.clips[i - 1].detail != clip.detail);
+                        property <string> availability: I18n.t(clip.ready ? "openFilm.soundLocal" : "openFilm.communityPending");
+                        visible: self.matches;
+                        height: !self.matches ? 0px : self.heading ? 72px : 48px;
+                        clip: true;
+                        if entry.heading: Text {
+                            y: 0px;
+                            height: 24px;
+                            text: clip.detail;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            color: Theme.accent;
+                            font-size: Theme.fs-sm;
+                            font-weight: Theme.weight-title;
+                        }
+                        SoundRow {
+                            y: entry.heading ? 24px : 0px;
+                            width: parent.width;
+                            duration-label: I18n.t1("openFilm.soundSeconds", "\{Math.round(clip.duration * 100) / 100}");
+                            detail: entry.availability + " · " + clip.detail;
+                            attribution: clip.attribution + "\n" + clip.detail + " · " + entry.availability;
+                            item: clip;
+                            preview => { Sounds.preview(clip.id); }
+                            add => { Sounds.add(clip.id); }
+                        }
                     }
                 }
             }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah and BobbyCat contributors
 
+import { CheckBox } from "std-widgets.slint";
 import { ReferencePicker } from "../openfilm/reference-picker.slint";
 import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
@@ -112,6 +113,10 @@ export struct AiRecipe {
     title: string,
 }
 
+export struct AiVisionFrame {
+    picture: image,
+    label: string,
+}
 export struct AiData {
     open: bool,
     previewing: bool,
@@ -127,6 +132,13 @@ export struct AiData {
     recipe: string,
     /// A round is running: the prompt cannot be edited and nothing pressed.
     busy: bool,
+    local-analysis: bool,
+    vision-preparing: bool,
+    vision-destination: string,
+    vision-capability: bool,
+    vision-approved: bool,
+    vision-status: string,
+    vision-frames: [AiVisionFrame],
     model-checking: bool,
     model-status: string,
     model-setup-open: bool,
@@ -163,6 +175,10 @@ export component AiDialog inherits Modal {
     callback recipe-picked(name: string);
     /// Run one round.
     callback asked();
+    callback vision-prepare();
+    callback vision-consent(on: bool);
+    callback vision-ask();
+    callback vision-capability(on: bool);
     callback diagnose(model: bool);
     callback model-setup(open: bool);
     callback model-save(base: string, model: string, key: string, key-env: string, protocol: int);
@@ -313,7 +329,11 @@ export component AiDialog inherits Modal {
                     enabled: !root.data.busy && root.data.prompt != "";
                     clicked => { root.task-template(true); }
                 }
-                AiButton {
+                if root.data.local-analysis: AiButton {
+                    label: I18n.lang == "zh-Hans" ? "取消并关闭" : "Cancel and close";
+                    clicked => { root.dismiss(); }
+                }
+                if !root.data.local-analysis: AiButton {
                     label: I18n.t("ai.ask");
                     primary: true;
                     enabled: !root.data.busy;
@@ -326,6 +346,78 @@ export component AiDialog inherits Modal {
                 color: Theme.fg-muted;
                 font-size: Theme.fs-sm;
                 wrap: word-wrap;
+            }
+
+            if root.data.vision-destination != "": VerticalLayout {
+                spacing: 6px;
+                Text {
+                    text: I18n.lang == "zh-Hans" ? "选中素材的画面分析（可选）" : "Visual analysis of selected media (optional)";
+                    color: Theme.fg;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.data.vision-destination;
+                    color: Theme.fg-muted;
+                    wrap: char-wrap;
+                }
+                CheckBox {
+                    text: I18n.lang == "zh-Hans" ? "我确认当前模型端点支持图片输入" : "I confirm this model endpoint accepts images";
+                    checked: root.data.vision-capability;
+                    enabled: !root.data.busy && !root.configuring;
+                    toggled => { root.vision-capability(self.checked); }
+                }
+                AiButton {
+                    label: I18n.lang == "zh-Hans" ? "仅在本机预览选中视频的画面" : "Preview selected video frames locally";
+                    enabled: root.data.vision-capability && !root.data.busy && !root.data.vision-preparing && !root.configuring;
+                    clicked => { root.vision-prepare(); }
+                }
+                if root.data.vision-status != "": Text {
+                    text: root.data.vision-status;
+                    color: Theme.fg-muted;
+                    wrap: word-wrap;
+                }
+                if root.data.vision-frames.length > 0: VerticalLayout {
+                    HorizontalLayout {
+                        spacing: 6px;
+                        for sample in root.data.vision-frames: VerticalLayout {
+                            Rectangle {
+                                height: 70px;
+                                Image {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    source: sample.picture;
+                                    image-fit: contain;
+                                }
+                            }
+                            Text {
+                                text: sample.label;
+                                color: Theme.fg-muted;
+                                font-size: Theme.fs-xs;
+                                horizontal-alignment: center;
+                            }
+                        }
+                    }
+                    Text {
+                        text: I18n.lang == "zh-Hans"
+                            ? "发送内容包括当前输入、上方图片、所选素材和片段的类型、编号与时间信息，以及当前时间线和轨道编号。不会自动附带个人风格或技能。"
+                            : "Sends your input, the frames above, selected media and clip types, IDs and timing, and current timeline and track IDs. Personal styles and skills are not attached automatically.";
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-sm;
+                        wrap: word-wrap;
+                    }
+                    CheckBox {
+                        text: I18n.lang == "zh-Hans" ? "仅本次允许向上方端点发送这些内容" : "Allow this one request to the endpoint above";
+                        checked: root.data.vision-approved;
+                        enabled: !root.data.busy && !root.configuring;
+                        toggled => { root.vision-consent(self.checked); }
+                    }
+                    AiButton {
+                        label: I18n.lang == "zh-Hans" ? "发送要求和画面并生成方案" : "Send request and frames";
+                        primary: true;
+                        enabled: root.data.vision-approved && !root.data.busy && root.data.prompt != "" && !root.configuring;
+                        clicked => { root.vision-ask(); }
+                    }
+                }
             }
 
             // The house styles, as chips: three of them, so a row reads faster

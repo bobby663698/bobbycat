@@ -1,0 +1,21 @@
+{
+  "tool": "verify_bk.py",
+  "checks": {
+    "mcp": {
+      "resp": "E:\\bc-0301-workbuddy-20261216\\reviews\\mcp-tools-response.jsonl",
+      "tools_total": 50,
+      "tools_unique": 50,
+      "schema_50_sha256": "ce124dbb5bcbabf169517143af9cc138358bdb5c2a07538b4842690cf8cc2022",
+      "schema_50_match_baseline": true,
+      "old46_count": 46,
+      "schema_46_sha256": "5ceec4fdb1805d89be1156f137a7c84ac4f699e0aecb8cdb2a696d50e710f5c1",
+      "schema_46_match_baseline": true,
+      "new4_present": [
+        "autoedit_apply",
+        "autoedit_plan",
+        "autoedit_preview",
+        "voiceover_translate"
+      ]
+    }
+  }
+}

@@ -9,6 +9,8 @@ description = "The assistant pane's model client: OpenAI-compatible and Anthropi
 # Same shape as the rest of the engine: synchronous HTTP on ureq, no async
 # runtime, because the caller is a UI thread pumping one event per delta.
 [dependencies]
+base64 = "0.22"
+png = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 thiserror.workspace = true

@@ -149,17 +149,18 @@ export global Theme {
     // ── shape ────────────────────────────────────────────────────────────
     //
     // radii
-    out property <length> r-xs: 3px;
+    out property <length> r-xs: 4px;
     out property <length> r-sm: 6px;
     out property <length> r: 8px;
-    out property <length> r-lg: 12px;
-    /// The dialog sheet, and nothing smaller. A modal is the largest rounded
-    /// thing in the window and wants a corner to match.
-    out property <length> r-xl: 16px;
+    out property <length> r-lg: r;
+    out property <length> r-xl: r;
     out property <length> radius-panel: r-xl;
     out property <length> radius-popup: r-lg;
 
     // metrics
+    // Workspace rhythm: compact controls, action rows, and prominent headers.
+    out property <length> action-height: 32px;
+    out property <length> header-height: 36px;
     out property <length> h: 28px;        // standard control height
     out property <length> space-xs: 4px;
     out property <length> gap: 6px;

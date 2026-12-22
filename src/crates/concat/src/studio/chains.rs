@@ -878,13 +878,10 @@ impl Studio {
         }
     }
 
-    /// The star chip. Turning it on clears the query for the same reason
-    /// picking a shelf does: two filters at once is a list nobody can
-    /// predict the contents of.
+    /// Keep the search text when toggling the favourites filter.
     pub fn library_favourites(&mut self, shelf: i32, on: bool) {
         if let Some(view) = self.library_at(shelf) {
             view.favourites = on;
-            view.query.clear();
         }
     }
 

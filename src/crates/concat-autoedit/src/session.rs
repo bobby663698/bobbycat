@@ -75,6 +75,7 @@ pub struct Session {
     brief: Brief,
     timeline: String,
     stage: Stage,
+    review_project: Option<std::path::PathBuf>,
 }
 
 impl Session {
@@ -85,6 +86,7 @@ impl Session {
             brief,
             timeline: timeline.into(),
             stage: Stage::Idle,
+            review_project: None,
         }
     }
 
@@ -108,6 +110,17 @@ impl Session {
         session
     }
 
+    /// Build one local rough-cut offer using the same copy-validation gate.
+    pub fn local_rough_cut(path: &Path, result: Result<Candidate, String>) -> Self {
+        match result {
+            Ok(candidate) => Self::checked_cut(path, candidate),
+            Err(reason) => {
+                let mut session = Self::script(String::new());
+                session.stage = Stage::Blocked(reason);
+                session
+            }
+        }
+    }
     /// A single local candidate, never sent to a model. Parsing and copy
     /// validation run on the same worker as an ordinary round.
     pub fn script(json: String) -> Self {
@@ -119,6 +132,7 @@ impl Session {
             },
             timeline: String::new(),
             stage: Stage::Idle,
+            review_project: None,
         }
     }
 
@@ -146,14 +160,53 @@ impl Session {
             self.stage = script_stage(project, &self.brief.goal);
             return &self.stage;
         };
-        self.stage = match crate::agent::propose(endpoint, &self.brief, &self.timeline) {
+        let result = if crate::semantic::requested(&self.brief.goal) {
+            self.review_project = Some(project.to_owned());
+            crate::agent::propose_semantic(endpoint, &self.brief, &self.timeline, project)
+        } else {
+            self.review_project = None;
+            crate::agent::propose(endpoint, &self.brief, &self.timeline)
+        };
+        self.finish_proposal(project, result, None)
+    }
+
+    /// One approved image request; images remain outside Session history.
+    pub fn ask_with_images(
+        &mut self, project: &Path, images: &[concat_agent::ImageAttachment],
+        consent: concat_agent::ImageConsent,
+    ) -> &Stage {
+        let Some(endpoint) = &self.endpoint else {
+            self.stage = Stage::Failed("image proposals require an endpoint".into());
+            return &self.stage;
+        };
+        let context = serde_json::from_str(&self.timeline).unwrap_or_default();
+        let Some(scope) = ImageScope::from_context(&context) else {
+            self.stage = Stage::Blocked(IMAGE_SCOPE_NOTICE.into());
+            return &self.stage;
+        };
+        // The approval covers the typed request, never a saved style or skill.
+        let brief = Brief { goal: self.brief.goal.clone(), ..Brief::default() };
+        self.review_project = Some(project.to_owned());
+        let result = crate::agent::propose_images(endpoint, &brief, &self.timeline, images, consent);
+        self.finish_proposal(project, result, Some(scope))
+    }
+
+    fn finish_proposal(
+        &mut self, project: &Path, result: Result<Vec<Candidate>, ProposeError>,
+        scope: Option<ImageScope<'_>>,
+    ) -> &Stage {
+        self.stage = match result {
             Ok(candidates) if candidates.is_empty() => {
                 Stage::Failed("the model proposed no candidates".to_owned())
             }
             Ok(candidates) => {
                 let mut offered = Vec::with_capacity(candidates.len());
                 for candidate in candidates {
-                    match commit::check(project, &candidate) {
+                    let checked = match &scope {
+                        Some(scope) => scope.check(project, &candidate),
+                        None => commit::check(project, &candidate),
+                    };
+                    match checked {
                         Ok(verdict) => offered.push(Offered { candidate, verdict }),
                         // A project that cannot be copied is not one
                         // candidate's problem: the whole round fails.
@@ -188,10 +241,26 @@ impl Session {
         let Some(one) = offered.get(index) else {
             return Err(SessionError::NoSuchCandidate(index));
         };
-        if !matches!(one.verdict, Verdict::Clean(_)) {
+        let Verdict::Clean(approved) = &one.verdict else {
             return Ok(None);
-        }
-        let diff = commit::adopt(project, &one.candidate)?;
+        };
+        let diff = if let Some(source) = &self.review_project {
+            // A direct caller may pass a different or changed document on adoption.
+            if project != source.as_path() {
+                return Ok(None);
+            }
+            let copy = crate::ProjectCopy::of(project)?;
+            let retry = copy.try_commands(&one.candidate.commands)?;
+            if retry.applied != approved.applied || retry.diff.changes != approved.diff.changes
+                || retry.diff.document() != approved.diff.document()
+            {
+                return Ok(None);
+            }
+            copy.adopt(&retry.diff)?;
+            Some(retry.diff)
+        } else {
+            commit::adopt(project, &one.candidate)?
+        };
         offered.remove(index);
         Ok(diff)
     }
@@ -234,6 +303,72 @@ impl Session {
     /// Forgets the offer, keeping the endpoint and the brief.
     pub fn clear(&mut self) {
         self.stage = Stage::Idle;
+    }
+}
+
+/// Stable refusal for the image-only editing scope.
+pub const IMAGE_SCOPE_NOTICE: &str = "Visual proposals can only add, trim, split, retime or reframe the selected video on the current timeline without affecting other clips.";
+
+struct ImageScope<'a> {
+    timeline: &'a str,
+    media: &'a str,
+    clips: &'a [serde_json::Value],
+    tracks: &'a [serde_json::Value],
+}
+
+impl<'a> ImageScope<'a> {
+    // Use the local, pre-request context. Never infer permission from the reply.
+    fn from_context(context: &'a serde_json::Value) -> Option<Self> {
+        let [asset] = context["media"].as_array()?.as_slice() else { return None };
+        let [active] = context["timelines"].as_array()?.as_slice() else { return None };
+        let timeline = context["activeTimelineId"].as_str()?;
+        let media = asset["id"].as_str()?;
+        if timeline.is_empty() || media.is_empty() || active["id"] != timeline {
+            return None;
+        }
+        Some(Self {
+            timeline, media,
+            clips: active["clips"].as_array()?,
+            tracks: active["tracks"].as_array()?,
+        })
+    }
+
+    fn check(&self, project: &Path, candidate: &Candidate) -> Result<Verdict, PreviewError> {
+        use concat_project::Command;
+        let reject = || Verdict::Rejected(Rejection { why: IMAGE_SCOPE_NOTICE.into(), command: None });
+        let selected = |id: &str| self.clips.iter().any(|clip| {
+            clip["id"] == id && clip["mediaId"] == self.media
+        });
+        if !candidate.commands.iter().all(|command| match command {
+            Command::AddClip { media_id, track_id, ripple: false, .. } =>
+                media_id == self.media && self.tracks.iter().any(|t| t["id"] == track_id.as_str()),
+            Command::TrimClip { clip_id, ripple: false, .. }
+            | Command::SetClipSpeed { clip_id, ripple: false, .. }
+            | Command::SetClipTransform { clip_id, .. }
+            | Command::SetClipKey { clip_id, .. } => selected(clip_id),
+            Command::SplitClips { clip_ids, .. } =>
+                !clip_ids.is_empty() && clip_ids.iter().all(|id| selected(id)),
+            _ => false,
+        }) {
+            return Ok(reject());
+        }
+        let verdict = commit::check(project, candidate)?;
+        // Even non-ripple retiming can push a neighbour to make room.
+        if let Verdict::Clean(attempt) = &verdict {
+            let changes = &attempt.diff.changes;
+            if attempt.applied.contains(&false) || changes.is_empty() || !changes.iter().all(|change| {
+                change.kind == crate::ChangeKind::Clip
+                    && change.timeline_id.as_deref() == Some(self.timeline)
+                    && change.after.as_ref().is_some_and(|clip| clip["mediaId"] == self.media)
+                    && match &change.before {
+                        None => change.action == crate::ChangeAction::Added,
+                        Some(clip) => selected(&change.id) && clip["mediaId"] == self.media,
+                    }
+            }) {
+                return Ok(reject());
+            }
+        }
+        Ok(verdict)
     }
 }
 

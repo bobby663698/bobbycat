@@ -19,7 +19,7 @@
 use crate::ui::{AgentChoice, App, CommunityFilm, SoundClip};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
-mod reference_compare;
+pub(crate) mod reference_compare;
 mod shots;
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
@@ -89,23 +89,27 @@ impl Film {
     }
 }
 
+// A malformed reply must not replace the last usable list with an empty one.
+fn feed_items(body: &[u8]) -> Result<Vec<serde_json::Value>, String> {
+    let mut page: serde_json::Value =
+        serde_json::from_slice(body).map_err(|_| "invalid community feed")?;
+    match page.get_mut("items").map(serde_json::Value::take) {
+        Some(serde_json::Value::Array(items)) => Ok(items),
+        _ => Err("invalid community feed".into()),
+    }
+}
+
 /// The feed, read anonymously: the endpoints answer without a key.
 pub fn feed(limit: usize) -> Result<Vec<Film>, String> {
     let url = format!("{BASE}/v1/community/feed?kind=films&limit={}", limit.min(50));
-    let body = get(&url)?;
-    let v: serde_json::Value = serde_json::from_slice(&body).map_err(|e| format!("{url}: {e}"))?;
-    let items = v
-        .get("items")
-        .and_then(|i| i.as_array())
-        .cloned()
-        .unwrap_or_default();
+    let items = feed_items(&get(&url)?)?;
     let mut out = Vec::new();
     for f in items {
         let s = |k: &str| f.get(k).and_then(|x| x.as_str()).unwrap_or("").to_owned();
         let play = f.get("playback").cloned().unwrap_or(serde_json::Value::Null);
         let owner = s("owner");
         let name = s("name");
-        if owner.is_empty() || name.is_empty() {
+        if validate_entry(&owner, &name).is_err() {
             continue;
         }
         out.push(Film {
@@ -126,7 +130,7 @@ pub fn feed(limit: usize) -> Result<Vec<Film>, String> {
                 if c.is_empty() { "短片创作".to_owned() } else { c }
             },
             seconds: f.get("duration").and_then(|d| d.as_f64()).unwrap_or(0.0) as f32,
-            license: s("license"),
+            license: s("license").trim().to_owned(),
             bytes: f
                 .get("hosted")
                 .and_then(|h| h.get("bytes"))
@@ -198,7 +202,7 @@ pub struct Fetched {
     pub kept: usize,
     pub wanted: usize,
     pub credit: bool,
-    media: Vec<PathBuf>,
+    media: Vec<(PathBuf, String)>,
 }
 
 fn checked_relative_path(raw: &str) -> Option<PathBuf> {
@@ -363,21 +367,23 @@ fn stage_film(
     // Revisiting a film may find a previous download. Keep it read-only,
     // re-check its credit and every digest against the current manifest.
     if dir.try_exists().map_err(|e| e.to_string())? {
-        let existing = fs::read(dir.join("community.json")).map_err(|e| e.to_string())?;
-        let meta: serde_json::Value = serde_json::from_slice(&existing).map_err(|e| e.to_string())?;
+        let conflict = || format!("existing community download: {}", dir.display());
+        let existing = fs::read(dir.join("community.json")).map_err(|_| conflict())?;
+        let meta: serde_json::Value = serde_json::from_slice(&existing).map_err(|_| conflict())?;
         if meta != attribution || dir.is_symlink() {
-            return Err("existing community credit mismatch".into());
+            return Err(conflict());
         }
-        let canonical = dir.canonicalize().map_err(|e| e.to_string())?;
+        let canonical = dir.canonicalize().map_err(|_| conflict())?;
         let mut media = Vec::new();
         for (index, (path, _, bytes, digest)) in assets.iter().enumerate() {
-            let file = dir.join(path).canonicalize().map_err(|e| e.to_string())?;
+            let file = dir.join(path).canonicalize().map_err(|_| conflict())?;
             if !file.starts_with(&canonical) || !file.is_file() {
-                return Err("invalid community path".into());
+                return Err(conflict());
             }
-            let reader = fs::File::open(&file).map_err(|e| e.to_string())?;
-            verify_stream(reader, std::io::sink(), *bytes, digest, cancel, None)?;
-            if importable(path) { media.push(dir.join(path)); }
+            let reader = fs::File::open(&file).map_err(|_| conflict())?;
+            verify_stream(reader, std::io::sink(), *bytes, digest, cancel, None)
+                .map_err(|why| if why == "cancelled" { why } else { conflict() })?;
+            if importable(path) { media.push((dir.join(path), digest.to_ascii_lowercase())); }
             progress((((index + 1) * 99) / assets.len()) as i32);
         }
         return Ok(Fetched {
@@ -398,7 +404,7 @@ fn stage_film(
     for (path, url, bytes, digest) in assets {
         check_cancelled(cancel)?;
         if importable(&path) {
-            media.push(dir.join(&path));
+            media.push((dir.join(&path), digest.to_ascii_lowercase()));
         }
         let dest = stage.path().join(path);
         if let Some(parent) = dest.parent() {
@@ -447,10 +453,65 @@ fn validate_entry(owner: &str, name: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn film_attribution(
+    owner: &str,
+    name: &str,
+    detail: &str,
+    film: &serde_json::Value,
+    listed_license: &str,
+) -> Result<serde_json::Value, String> {
+    let title = film["title"].as_str().unwrap_or(name);
+    let license = film["license"].as_str().unwrap_or("").trim();
+    if license.is_empty() {
+        return Err("community license missing".into());
+    }
+    if license != listed_license.trim() {
+        return Err("Community license changed. Refresh the list before downloading.".into());
+    }
+    let files = film["files"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let mut meta = serde_json::json!({
+        "owner": owner, "name": name, "title": title, "license": license,
+        "source": detail, "credit": format!("{title} / {owner} / {detail} / {license}"),
+        "files": files.len(),
+    });
+    // A download shares one receipt. Preserve an explicit denial on any
+    // included file, using the flag read by the project archiver.
+    if std::iter::once(film).chain(files).any(|entry| {
+        ["redistributable", "allowRedistribution", "redistributionAllowed"]
+            .iter()
+            .any(|key| entry[*key] == false)
+    }) {
+        meta["redistributable"] = false.into();
+    }
+    Ok(meta)
+}
+
+#[test]
+fn community_receipt_keeps_restrictions_and_checks_the_displayed_license() {
+    use serde_json::json;
+    let receipt = |film: &serde_json::Value| {
+        film_attribution("alice", "rain", "https://openfilm.dev/v1/community/films/alice/rain", film, "CC-BY-4.0")
+    };
+    let mut film = json!({"title": "雨", "license": "CC-BY-4.0", "files": [{}]});
+    let meta = receipt(&film).unwrap();
+    assert_eq!(meta["credit"], "雨 / alice / https://openfilm.dev/v1/community/films/alice/rain / CC-BY-4.0");
+    assert!(meta.get("redistributable").is_none());
+    for key in ["redistributable", "allowRedistribution", "redistributionAllowed"] {
+        let mut denied = film.clone();
+        denied[key] = false.into();
+        assert_eq!(receipt(&denied).unwrap()["redistributable"], false);
+    }
+    film["files"][0]["allowRedistribution"] = false.into();
+    assert_eq!(receipt(&film).unwrap()["redistributable"], false);
+    assert!(receipt(&json!({"license": "  "})).is_err());
+    assert!(receipt(&json!({"license": "CC0-1.0"})).is_err());
+}
+
 /// Download every verified file and publish the directory as a unit.
 pub fn fetch_film(
     owner: &str,
     name: &str,
+    listed_license: &str,
     progress: &dyn Fn(i32),
     cancel: &Arc<AtomicBool>,
 ) -> Result<Fetched, String> {
@@ -464,16 +525,7 @@ pub fn fetch_film(
     let v: serde_json::Value =
         serde_json::from_slice(&body).map_err(|_| "invalid community manifest")?;
     let film = v.get("film").ok_or("the service gave no film")?;
-    let title = film["title"].as_str().unwrap_or(name);
-    let license = film["license"].as_str().unwrap_or("");
-    if license.trim().is_empty() {
-        return Err("community license missing".into());
-    }
-    let meta = serde_json::json!({
-        "owner": owner, "name": name, "title": title, "license": license,
-        "source": detail, "credit": format!("{title} / {owner} / {detail} / {license}"),
-        "files": film["files"].as_array().map_or(0, Vec::len),
-    });
+    let meta = film_attribution(owner, name, &detail, film, listed_license)?;
     stage_film(dir, film, meta, progress, cancel, |url| response(url, true))
 }
 
@@ -499,8 +551,8 @@ fn my_models() -> Vec<String> {
 /// A file found beside the executable is not evidence of a bundled sound.
 const SOUND_MANIFEST: &[u8] = include_bytes!("../../../../assets/audio/community/manifest.json");
 
-const SOUND_GROUPS: [&str; 6] = [
-    "界面点击", "界面反馈", "界面提示", "科幻电子", "背景音乐", "环境氛围",
+const SOUND_GROUPS: [&str; 11] = [
+    "界面点击", "界面反馈", "界面提示", "科幻电子", "上升音", "嗖声", "撞击", "日常拟音", "脚步声", "背景音乐", "音乐提示",
 ];
 
 fn shipped_sounds() -> Vec<SoundClip> {
@@ -512,7 +564,7 @@ fn shipped_sounds() -> Vec<SoundClip> {
         out.push(SoundClip {
             path: format!("assets/audio/community/{file}").into(),
             name: pretty_sound_name(file).into(),
-            category: sound_category(file).into(),
+            category: sound_category(&sound).into(),
             seconds: sound.duration as f32,
             license: sound.license.into(),
             source: sound.source.into(),
@@ -533,17 +585,32 @@ fn independent_sounds_match_the_embedded_catalogue() {
     let mut groups: Vec<_> = clips.iter().map(|clip| clip.category.as_str()).collect();
     groups.dedup();
     assert_eq!(groups, SOUND_GROUPS);
-    assert_eq!(sound_category("kenney-interface-confirmation-001.ogg"), "界面反馈");
-    assert_eq!(sound_category("kenney-interface-error-001.ogg"), "界面提示");
-    assert_eq!(sound_category("kenney-rpg-dooropen-1.ogg"), "环境氛围");
-    assert_eq!(sound_category("kenney-rpg-dropleather.ogg"), "环境氛围");
+    let category = |id: &str| sound_category(catalogue.get(id).unwrap());
+    assert_eq!(category("kenney-interface-confirmation-001"), "界面反馈");
+    assert_eq!(category("kenney-interface-error-001"), "界面提示");
+    assert_eq!(category("kenney-rpg-dooropen-1"), "日常拟音");
+    assert_eq!(category("kenney-rpg-dropleather"), "日常拟音");
+    assert_eq!(category("kenney-impact-footstep-snow-001"), "脚步声");
+    assert_eq!(category("kenney-impact-impactwood-heavy-000"), "撞击");
+    assert_eq!(category("kenney-digital-powerup1"), "上升音");
+    assert_eq!(category("kenney-jingle-nes-00"), "音乐提示");
+    assert_eq!(category("kenney-casino-card-fan-1"), "日常拟音");
+    assert_eq!(category("artisticdude-rpg-door"), "日常拟音");
+    assert_eq!(category("artisticdude-rpg-swing2"), "嗖声");
+    assert_eq!(category("artisticdude-rpg-sword-unsheathe5"), "日常拟音");
+    assert_eq!(pretty_sound_name("artisticdude-rpg-swing2.wav"), "武器挥动风声 2 · artisticdude");
+    assert_eq!(pretty_sound_name("artisticdude-rpg-sword-unsheathe5.wav"), "刀剑出鞘碰击 5 · artisticdude");
+    assert_eq!(pretty_sound_name("artisticdude-rpg-door.wav"), "吱呀开门拟音 · artisticdude");
+    assert_eq!(pretty_sound_name("artisticdude-rpg-metal-small2.wav"), "小金属物拟音 2 · artisticdude");
+    assert_eq!(pretty_sound_name("kenney-casino-card-fan-1.ogg"), "展开纸牌 1 · Kenney");
+    assert_eq!(pretty_sound_name("kenney-jingle-nes-00.ogg"), "8位音乐提示 00 · Kenney");
     let mut ids = std::collections::HashSet::new();
     for clip in &clips {
-        let id = clip.path.as_str().strip_prefix("assets/audio/community/").unwrap()
-            .strip_suffix(".ogg").unwrap();
+        let file = clip.path.as_str().strip_prefix("assets/audio/community/").unwrap();
+        let id = Path::new(file).file_stem().and_then(|name| name.to_str()).unwrap();
         assert!(ids.insert(id), "duplicate sound {id}");
         let sound = catalogue.get(id).expect("preview and add need an existing native id");
-        assert_eq!(sound.file, format!("{id}.ogg"));
+        assert_eq!(sound.file, file);
         assert_eq!(clip.author.as_str(), sound.author.as_str());
         assert_eq!(clip.source.as_str(), sound.source.as_str());
         assert_eq!(clip.license.as_str(), sound.license.as_str());
@@ -555,7 +622,7 @@ fn independent_sounds_match_the_embedded_catalogue() {
 /// `kenney-interface-select-006.ogg` -> `选择 006 · Kenney`: the shipped
 /// library is shown in Chinese, while the file name stays the stable id.
 fn pretty_sound_name(file: &str) -> String {
-    let stem = file.strip_suffix(".ogg").unwrap_or(file);
+    let stem = Path::new(file).file_stem().and_then(|name| name.to_str()).unwrap_or(file);
     let (maker, rest) = if let Some(r) = stem.strip_prefix("kenney-interface-") {
         ("Kenney", r)
     } else if let Some(r) = stem.strip_prefix("kenney-ui-") {
@@ -568,6 +635,8 @@ fn pretty_sound_name(file: &str) -> String {
         ("Kenney", r)
     } else if let Some(r) = stem.strip_prefix("indiedevs-") {
         ("IndieDevs", r)
+    } else if stem.starts_with("artisticdude-rpg-") {
+        ("artisticdude", stem)
     } else {
         ("", stem)
     };
@@ -594,9 +663,71 @@ fn sound_word(word: &str) -> String {
         "open" => "打开", "close" => "关闭", "confirmation" => "确认",
         "error" => "错误", "drop" => "放下", "back" => "返回",
         "rollover" => "悬停", "switch" => "开关", "tick" => "刻度",
+        "bong" => "钟鸣提示", "glass" => "玻璃轻响", "glitch" => "故障杂音",
+        "maximize" => "窗口最大化", "minimize" => "窗口最小化",
+        "pluck" => "拨弦", "question" => "询问提示", "scratch" => "刮擦声",
+        "scroll" => "滚动", "twotone" => "双音提示", "threetone" => "三音提示",
+        "phaserup" => "相位上扫", "powerup" => "能量上升",
         "pepsound" => "电子音", "computernoise" => "计算机噪声",
         "lowfrequency-explosion" => "低频爆炸", "slide" => "滑动",
         "button" => "按钮", "interface" => "界面", "ui" => "界面",
+        "rpg-belthandle" => "摆弄腰带", "rpg-bookclose" => "合上书本",
+        "rpg-bookflip" => "翻书", "rpg-bookopen" => "打开书本",
+        "rpg-bookplace" => "放下书本", "rpg-chop" => "劈砍",
+        "rpg-cloth" => "衣料摩擦", "rpg-clothbelt" => "布带摩擦",
+        "rpg-creak" => "吱呀声", "rpg-doorclose" => "关门", "rpg-dooropen" => "开门",
+        "rpg-drawknife" => "拔刀", "rpg-dropleather" => "皮革落地",
+        "rpg-footstep" => "脚步声", "rpg-handlecoins" => "拨弄硬币",
+        "rpg-handlesmallleather" => "小皮件摩擦", "rpg-knifeslice" => "刀刃划过",
+        "rpg-metalclick" => "金属咔嗒声", "rpg-metallatch" => "金属插销",
+        "rpg-metalpot" => "金属锅碰响",
+        "artisticdude-rpg-armor-light" => "轻甲拟音",
+        "artisticdude-rpg-beads" => "珠串拟音",
+        "artisticdude-rpg-bottle" => "瓶子拟音",
+        "artisticdude-rpg-bubble" => "气泡拟音",
+        "artisticdude-rpg-chainmail" => "锁子甲拟音",
+        "artisticdude-rpg-cloth-heavy" => "厚布拟音",
+        "artisticdude-rpg-cloth" => "布料拟音",
+        "artisticdude-rpg-coin" => "硬币拟音",
+        "artisticdude-rpg-metal-ringing" => "金属回响拟音",
+        "artisticdude-rpg-metal-small" => "小金属物拟音",
+        "artisticdude-rpg-wood-small" => "小木件拟音",
+        "artisticdude-rpg-door" => "吱呀开门拟音",
+        "artisticdude-rpg-swing" => "武器挥动风声",
+        "artisticdude-rpg-sword-unsheathe" => "刀剑出鞘碰击",
+        "impact-footstep-carpet" => "地毯脚步", "impact-footstep-concrete" => "水泥地脚步",
+        "impact-footstep-grass" => "草地脚步", "impact-footstep-snow" => "雪地脚步",
+        "impact-footstep-wood" => "木地板脚步", "impact-impactbell-heavy" => "重敲铃铛",
+        "impact-impactgeneric-light" => "轻微碰撞", "impact-impactmining" => "采矿敲击",
+        "impact-impactglass-light" => "玻璃轻碰", "impact-impactglass-medium" => "玻璃碰撞",
+        "impact-impactglass-heavy" => "玻璃重击", "impact-impactmetal-light" => "金属轻碰",
+        "impact-impactmetal-medium" => "金属碰撞", "impact-impactmetal-heavy" => "金属重击",
+        "impact-impactplank-medium" => "木板敲击", "impact-impactplate-light" => "盘子轻碰",
+        "impact-impactplate-medium" => "盘子碰撞", "impact-impactplate-heavy" => "盘子重击",
+        "impact-impactpunch-medium" => "拳击", "impact-impactpunch-heavy" => "重拳击打",
+        "impact-impactsoft-medium" => "软物撞击", "impact-impactsoft-heavy" => "软物重击",
+        "impact-impacttin-medium" => "铁皮敲击", "impact-impactwood-light" => "木头轻碰",
+        "impact-impactwood-medium" => "木头碰撞", "impact-impactwood-heavy" => "木头重击",
+        "casino-card-fan" => "展开纸牌",
+        "casino-card-place" => "放置纸牌",
+        "casino-card-shove" => "推移纸牌",
+        "casino-card-shuffle" => "洗牌",
+        "casino-card-slide" => "滑动纸牌",
+        "casino-cards-pack-open" => "打开牌盒",
+        "casino-cards-pack-take-out" => "取出纸牌",
+        "casino-chip-lay" => "放置筹码",
+        "casino-chips-collide" => "筹码碰撞",
+        "casino-chips-handle" => "摆弄筹码",
+        "casino-chips-stack" => "堆放筹码",
+        "casino-dice-grab" => "拿起骰子",
+        "casino-dice-shake" => "摇动骰子",
+        "casino-dice-throw" => "掷骰子",
+        "casino-die-throw" => "掷单颗骰子",
+        "jingle-nes" => "8位音乐提示",
+        "jingle-hit" => "重音音乐提示",
+        "jingle-pizzi" => "拨弦音乐提示",
+        "jingle-sax" => "萨克斯音乐提示",
+        "jingle-steel" => "钢鼓音乐提示",
         "dark-forest-waltz-demo" => "幽暗森林圆舞曲",
         "phantom-party-demo" => "幻影派对",
         "pixel-paradise-demo" => "像素乐园",
@@ -612,28 +743,23 @@ fn sound_word(word: &str) -> String {
     if n.is_empty() || n == w { label.to_owned() } else { format!("{label} {n}") }
 }
 
-/// Which shelf a flat-layout sound belongs to, from its name alone.
-fn sound_category(file: &str) -> &'static str {
-    if file.starts_with("indiedevs-") {
-        return "背景音乐";
+/// Use the catalogue category first: the Impact pack also contains footsteps.
+fn sound_category(sound: &concat_host::sounds::Listed) -> &'static str {
+    let id = sound.id.as_str();
+    match sound.category.as_str() {
+        "Music" => "背景音乐",
+        "Jingle" => "音乐提示",
+        "Foley" if id.contains("footstep") => "脚步声",
+        "Foley" => "日常拟音",
+        "Impact" => "撞击",
+        "Riser" => "上升音",
+        "Whoosh" => "嗖声",
+        _ if id.starts_with("kenney-sci-") || id.starts_with("kenney-digital-") => "科幻电子",
+        _ if id.contains("error") || id.contains("question") || id.contains("bong") => "界面提示",
+        _ if id.contains("select") || id.contains("click") || id.contains("toggle")
+            || id.contains("switch") || id.contains("open") || id.contains("close") => "界面点击",
+        _ => "界面反馈",
     }
-    if file.starts_with("kenney-sci-") || file.starts_with("kenney-digital-") {
-        return "科幻电子";
-    }
-    if file.starts_with("kenney-rpg-") {
-        return "环境氛围";
-    }
-    if file.contains("confirmation") || file.contains("drop") {
-        return "界面反馈";
-    }
-    if file.contains("error") {
-        return "界面提示";
-    }
-    if file.contains("select") || file.contains("click") || file.contains("toggle")
-        || file.contains("open") || file.contains("close") || file.contains("rollover") {
-        return "界面点击";
-    }
-    "环境氛围"
 }
 
 // Only paths verified by stage_film can enter the media bin. The downloaded
@@ -651,7 +777,15 @@ fn importable(path: &Path) -> bool {
 }
 
 fn community_error(reason: &str) -> String {
-    if crate::i18n::current() != "zh-Hans" {
+    let zh = crate::i18n::current() == "zh-Hans";
+    if let Some(dir) = reason.strip_prefix("existing community download: ") {
+        return if zh {
+            format!("无法核验旧下载，原文件未覆盖。请检查目录和读取权限。如需重新下载，请先备份并移走旧目录：\n{dir}")
+        } else {
+            format!("Could not verify the existing download. No files were overwritten. Check read access or back up and move this folder before downloading again:\n{dir}")
+        };
+    }
+    if !zh {
         return reason.to_owned();
     }
     community_error_zh(reason).to_owned()
@@ -659,8 +793,12 @@ fn community_error(reason: &str) -> String {
 
 fn community_error_zh(reason: &str) -> &'static str {
     let lower = reason.to_ascii_lowercase();
-    if lower.contains("article has no text") {
+    if lower.contains("invalid community feed") {
+        "社区列表格式异常，请稍后刷新。"
+    } else if lower.contains("article has no text") {
         "这篇帖子暂无正文，仍可阅读摘要。"
+    } else if lower.contains("license changed") {
+        "作品许可已变化，请刷新列表，核对许可后再下载。"
     } else if lower.contains("license") {
         "作品没有标明许可，暂不支持下载。"
     } else if lower.contains("exists") || lower.contains("already") {
@@ -719,19 +857,53 @@ fn community_art_follows_identity_when_feed_order_changes() {
 }
 
 fn community_matches(row: &CommunityFilm, query: &str) -> bool {
-    query.is_empty() || [&row.title, &row.owner, &row.category, &row.description]
-        .iter().any(|field| field.to_lowercase().contains(query))
+    query.split_whitespace().all(|word| {
+        [&row.title, &row.owner, &row.category, &row.description, &row.license]
+            .iter().any(|field| field.to_lowercase().contains(word))
+    })
+}
+
+// Resolve the selection at completion, not the tab or row that started the request.
+fn refreshed_index(rows: &[CommunityFilm], selected: Option<&CommunityFilm>, query: &str) -> i32 {
+    let Some(old) = selected else { return -1 };
+    let query = query.to_lowercase();
+    rows.iter().position(|row| {
+        row.owner == old.owner && row.name == old.name && community_matches(row, &query)
+    }).map_or(-1, |index| index as i32)
+}
+
+#[test]
+fn community_refresh_tracks_identity_and_respects_a_changed_filter() {
+    let film = CommunityFilm {
+        owner: "msqq".into(), name: "film-b".into(), title: "小镇的黎明".into(), ..Default::default()
+    };
+    let other = CommunityFilm { owner: "another".into(), ..film.clone() };
+    let rows = [other, film.clone()];
+    assert_eq!(refreshed_index(&rows, Some(&film), "小镇 MSQQ"), 1);
+    assert_eq!(refreshed_index(&rows[..1], Some(&film), ""), -1);
+    assert_eq!(refreshed_index(&rows, Some(&film), "another"), -1);
+    assert_eq!(refreshed_index(&rows, None, ""), -1);
+}
+
+#[test]
+fn community_refresh_distinguishes_invalid_and_empty_feeds() {
+    assert!(feed_items(br#"{"items":[]}"#).unwrap().is_empty());
+    for invalid in [r#"{"items":null}"#, "{}", "not json"] {
+        assert!(feed_items(invalid.as_bytes()).is_err());
+    }
 }
 
 #[test]
 fn community_search_and_verified_media_selection() {
     let film = CommunityFilm {
         title: "湖畔日落".into(), owner: "FilmMaker".into(),
-        category: "航拍".into(), ..Default::default()
+        category: "航拍".into(), license: "CC-BY-4.0".into(), ..Default::default()
     };
     assert!(community_matches(&film, "湖畔"));
     assert!(community_matches(&film, "filmmaker"));
     assert!(community_matches(&film, "航拍"));
+    assert!(community_matches(&film, "湖畔 filmmaker cc-by"));
+    assert!(!community_matches(&film, "航拍 cc0"));
     assert!(!community_matches(&film, "配乐"));
     assert!(importable(Path::new("media/clip.MOV")));
     assert!(importable(Path::new("recording.OGG")));
@@ -796,9 +968,66 @@ fn revisiting_a_community_download_rechecks_all_files_without_overwriting() {
     let check = |credit| stage_film(dir.clone(), &film, credit, &|_| {}, &cancel, |_| panic!("no download"));
     assert!(check(serde_json::json!({"owner":"bob"})).is_err());
     assert_eq!(check(meta.clone()).unwrap().media, first.media);
-    fs::write(&first.media[0], b"changed").unwrap();
-    assert!(check(meta).is_err());
-    assert_eq!(fs::read(&first.media[0]).unwrap(), b"changed");
+    assert_eq!(film["files"][0]["sha256"], first.media[0].1);
+    fs::write(&first.media[0].0, b"changed").unwrap();
+    let error = check(meta).err().unwrap();
+    assert_eq!(error, format!("existing community download: {}", dir.display()));
+    assert_eq!(fs::read(&first.media[0].0).unwrap(), b"changed");
+}
+
+/// Keep the manifest hash pinned from download to import, even for older
+/// local receipts. The worker returns nothing to import if a check fails.
+fn prepare_community_import(
+    files: &[(PathBuf, String)],
+    license: &str,
+) -> Result<crate::panes::media_bin::MediaMsg, String> {
+    use crate::panes::media_bin::{MediaMsg, verify_download};
+    let mut receipts = std::collections::HashMap::new();
+    let mut results = Vec::with_capacity(files.len());
+    for (path, expected) in files {
+        let mut credit = concat_host::project_archive::community_credit(path)
+            .filter(|entry| entry["license"] == license && verify_download(path, expected))
+            .ok_or_else(|| {
+                if crate::i18n::current() == "zh-Hans" {
+                    "社区文件或署名与下载记录不符，请在社区重新校验后再导入。"
+                } else {
+                    "Community media or credit changed. Verify the download again before importing."
+                }
+            })?;
+        credit["sha256"] = expected.clone().into();
+        let result = concat_host::media::probe(&path.to_string_lossy());
+        if let Ok(summary) = &result {
+            receipts.insert(summary.path.clone(), credit);
+        }
+        results.push(result);
+    }
+    Ok(MediaMsg::Imported { results, receipts, markdown_skipped: false })
+}
+
+#[test]
+fn replacing_a_download_before_import_does_not_transfer_its_credit() {
+    use sha2::{Digest, Sha256};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("bobbycat-community/creator-alice/bobbycat-song");
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("music.wav");
+    let bytes = include_bytes!("../../../../assets/audio/music-pulse-loop.wav");
+    fs::write(&path, bytes).unwrap();
+    let hash = format!("{:x}", Sha256::digest(bytes));
+    let files = vec![(path.clone(), hash.clone())];
+    let receipt = dir.join("community.json");
+    fs::write(&receipt, br#"{"source":"https://openfilm.dev/v1/community/films/alice/song","credit":"Alice","license":"CC-BY-4.0","redistributable":false}"#).unwrap();
+    assert!(prepare_community_import(&files, "CC0").is_err());
+    let crate::panes::media_bin::MediaMsg::Imported { results, receipts, .. } =
+        prepare_community_import(&files, "CC-BY-4.0").unwrap() else { panic!() };
+    let credit = &receipts[&results[0].as_ref().unwrap().path];
+    assert_eq!(credit["sha256"], hash);
+    assert_eq!(credit["redistributable"], false);
+    fs::write(&path, include_bytes!("../../../../assets/audio/click-ui-soft.wav")).unwrap();
+    assert!(prepare_community_import(&files, "CC-BY-4.0").is_err());
+    fs::write(&path, bytes).unwrap();
+    fs::remove_file(receipt).unwrap();
+    assert!(prepare_community_import(&files, "CC-BY-4.0").is_err());
 }
 
 /// Answers every callback the panel has.
@@ -818,61 +1047,97 @@ pub fn bind(app: &App) {
             .collect();
         ModelRc::new(VecModel::from(indices))
     });
-    let verified = Arc::new(std::sync::Mutex::new(Vec::<PathBuf>::new()));
+    let verified = Arc::new(std::sync::Mutex::new(Vec::<(PathBuf, String)>::new()));
     let media = verified.clone();
+    let import_window = weak.clone();
     community.on_community_import(move || {
-        let paths = media.lock().unwrap().clone();
-        if paths.is_empty() { return; }
-        crate::host::Shell::with(|shell, window| {
-            use crate::panes::{Msg, media_bin::MediaMsg};
-            let mut studio = shell.studio.borrow_mut();
-            if studio.on_start { return; }
-            studio.handle(Msg::Media(MediaMsg::Import(paths)));
-            studio.refresh_art();
-            studio.publish(&window, &shell.models);
+        let Some(window) = import_window.upgrade() else { return };
+        let feed = window.global::<crate::ui::OpenFilm>();
+        let Some(selected) = usize::try_from(feed.get_community_selected_index()).ok()
+            .and_then(|index| feed.get_films().row_data(index)) else { return };
+        if feed.get_community_state() == 1 || selected.license.trim().is_empty()
+            || selected.owner != feed.get_downloaded_owner()
+            || selected.name != feed.get_downloaded_name() { return; }
+        let files = media.lock().unwrap().clone();
+        if files.is_empty() { return; }
+        crate::host::Shell::with(|shell, _| {
+            if shell.studio.borrow().on_start { return; }
+            let license = selected.license;
+            crate::host::spawn_long_in_project(
+                move || prepare_community_import(&files, &license),
+                move |studio, app, _, result| match result {
+                    Ok(message) => studio.handle(crate::panes::Msg::Media(message)),
+                    Err(error) => {
+                        let g = app.global::<crate::ui::OpenFilm>();
+                        if g.get_downloaded_owner() == selected.owner && g.get_downloaded_name() == selected.name {
+                            g.set_downloaded_owner("".into());
+                            g.set_downloaded_name("".into());
+                            g.set_downloaded_count(0);
+                        }
+                        studio.notify(&error, true);
+                    }
+                },
+            );
         });
     });
 
     // ── the feed ────────────────────────────────────────────────────────
     {
         let weak = weak.clone();
+        let media = verified.clone();
         app.global::<crate::ui::OpenFilm>()
             .on_community_load(move || {
-                let weak0 = weak.clone();
-                let _ = weak0.upgrade_in_event_loop(|app| {
-                    let g = app.global::<crate::ui::OpenFilm>();
-                    g.set_downloading_name("".into());
-                    g.set_downloading_owner("".into());
-                    g.set_community_state(1);
-                });
+                let Some(window) = weak.upgrade() else { return };
+                let panel = window.global::<crate::ui::OpenFilm>();
+                if matches!(panel.get_community_state(), 1 | 3) { return; }
+                panel.set_downloading_name("".into());
+                panel.set_downloading_owner("".into());
+                panel.set_community_state(1);
+                let media = media.clone();
                 let weak = weak.clone();
                 std::thread::spawn(move || {
                     let answer = feed(50);
                     let lessons = tutorials(50);
                     let _ = weak.upgrade_in_event_loop(move |app| {
                         let g = app.global::<crate::ui::OpenFilm>();
-                        match answer {
-                            Ok(films) => {
-                                let n = films.len();
-                                let rows: Vec<CommunityFilm> =
-                                    films.into_iter().map(Film::into_slint).collect();
-                                g.set_community_selected_index(-1);
-                                g.set_films(ModelRc::new(VecModel::from(rows)));
-                                if let Ok(list) = lessons {
-                                    let lesson_rows: Vec<CommunityFilm> =
-                                        list.into_iter().map(Film::into_slint).collect();
-                                    g.set_tutorials(ModelRc::new(VecModel::from(lesson_rows)));
+                        let active = g.get_community_tab();
+                        let current = if active == 0 { g.get_films() } else { g.get_tutorials() };
+                        let selected = usize::try_from(g.get_community_selected_index()).ok()
+                            .and_then(|index| current.row_data(index));
+                        let mut failed = false;
+                        for (tab, result) in [(0, answer), (1, lessons)] {
+                            let error = match result {
+                                Ok(items) => {
+                                    let rows: Vec<_> = items.into_iter().map(Film::into_slint).collect();
+                                    if tab == active {
+                                        g.set_community_selected_index(refreshed_index(
+                                            &rows, selected.as_ref(), &g.get_community_query(),
+                                        ));
+                                    }
+                                    let model = ModelRc::new(VecModel::from(rows));
+                                    if tab == 0 {
+                                        // A film can keep its identity but change license or revision.
+                                        media.lock().unwrap().clear();
+                                        g.set_downloaded_owner("".into());
+                                        g.set_downloaded_name("".into());
+                                        g.set_downloaded_count(0);
+                                        g.set_films(model);
+                                    } else {
+                                        g.set_tutorials(model);
+                                    }
+                                    String::new()
                                 }
-                                g.set_community_state(2);
-                                g.set_community_failure_reason("".into());
-                                log::info!("openfilm: feed {n} films");
-                            }
-                            Err(why) => {
-                                log::warn!("openfilm: the feed: {why}");
-                                g.set_community_state(4);
-                                g.set_community_failure_reason(community_error(&why).into());
-                            }
+                                Err(why) => {
+                                    failed = true;
+                                    log::warn!("openfilm: feed {tab}: {why}");
+                                    community_error(&why)
+                                }
+                            };
+                            if tab == 0 { g.set_films_failure(error.into()); }
+                            else { g.set_tutorials_failure(error.into()); }
                         }
+                        g.set_community_state(if failed { 4 } else { 2 });
+                        g.set_community_failure_reason("".into());
                     });
                 });
             });
@@ -884,25 +1149,20 @@ pub fn bind(app: &App) {
         let cancel = cancel.clone();
         app.global::<crate::ui::OpenFilm>()
             .on_community_download(move |owner, name| {
-                if downloading.swap(true, Ordering::Relaxed) {
+                let Some(window) = weak.upgrade() else { return };
+                let g = window.global::<crate::ui::OpenFilm>();
+                let Some(listed) = g.get_films().iter()
+                    .find(|row| row.owner == owner && row.name == name)
+                else { return };
+                if g.get_community_state() == 1 || downloading.swap(true, Ordering::Relaxed) {
                     return;
                 }
                 cancel.store(false, Ordering::Relaxed);
-                if let Some(window) = weak.upgrade() {
-                    let g = window.global::<crate::ui::OpenFilm>();
-                    g.set_downloading_name(name.clone());
-                    g.set_downloading_owner(owner.clone());
-                }
-                // A download that starts is not a failure: clear whatever the
-                // last one said, because the panel draws that slot as a red
-                // sentence the moment it is non-empty.
-                let weak0 = weak.clone();
-                let _ = weak0.upgrade_in_event_loop(|app| {
-                    let g = app.global::<crate::ui::OpenFilm>();
-                    g.set_community_state(3);
-                    g.set_community_download_percent(0);
-                    g.set_community_failure_reason("".into());
-                });
+                g.set_downloading_name(name.clone());
+                g.set_downloading_owner(owner.clone());
+                g.set_community_state(3);
+                g.set_community_download_percent(0);
+                g.set_community_failure_reason("".into());
                 let weak = weak.clone();
                 let cancel = cancel.clone();
                 let downloading = downloading.clone();
@@ -921,7 +1181,7 @@ pub fn bind(app: &App) {
                                 .set_community_download_percent(pct);
                         });
                     };
-                    let answer = fetch_film(&owner, &name, &tick, &cancel);
+                    let answer = fetch_film(&owner, &name, &listed.license, &tick, &cancel);
                     let _ = weak.upgrade_in_event_loop(move |app| {
                         downloading.store(false, Ordering::Relaxed);
                         let g = app.global::<crate::ui::OpenFilm>();
@@ -930,7 +1190,7 @@ pub fn bind(app: &App) {
                                 g.set_community_state(2);
                                 g.set_community_download_percent(100);
                                 g.set_community_failure_reason("".into());
-                                debug_assert!(f.media.iter().all(|path| path.starts_with(&f.dir)));
+                                debug_assert!(f.media.iter().all(|(path, _)| path.starts_with(&f.dir)));
                                 let count = f.media.len() as i32;
                                 *verified.lock().unwrap() = f.media;
                                 g.set_downloaded_owner(owner);
@@ -1157,6 +1417,7 @@ pub fn bind(app: &App) {
                         // buttons only at 1, so the person can still press
                         // Analyse after a pick. Setting 1 here left it
                         // disabled for ever, because nothing moved it on.
+                        reference_compare::invalidate_profile();
                         reference_compare::reset(&app);
                     });
                 });
@@ -1199,15 +1460,13 @@ fn a_post_can_be_a_short_note_or_a_complete_lesson() {
 /// They use the same row shape as films so the panel reuses one row component.
 pub fn tutorials(limit: usize) -> Result<Vec<Film>, String> {
     let url = format!("{BASE}/v1/community/feed?kind=posts&limit={}", limit.min(50));
-    let body = get(&url)?;
-    let v: serde_json::Value = serde_json::from_slice(&body).map_err(|e| format!("{url}: {e}"))?;
-    let items = v.get("items").and_then(|i| i.as_array()).cloned().unwrap_or_default();
+    let items = feed_items(&get(&url)?)?;
     let mut out = Vec::new();
     for f in items {
         let s = |k: &str| f.get(k).and_then(|x| x.as_str()).unwrap_or("").to_owned();
         let owner = s("owner");
         let name = s("name");
-        if owner.is_empty() || name.is_empty() { continue; }
+        if validate_entry(&owner, &name).is_err() { continue; }
         let cover = f.get("cover").and_then(|c| c.get("sha256"))
             .and_then(|x| x.as_str()).unwrap_or("");
         let cat = match s("type").as_str() {
@@ -1222,7 +1481,7 @@ pub fn tutorials(limit: usize) -> Result<Vec<Film>, String> {
             description: s("description"),
             category: cat.into(),
             seconds: 0.0,
-            license: s("license"),
+            license: s("license").trim().to_owned(),
             poster: if cover.is_empty() { String::new() }
                 else { format!("{BASE}/library/community/v1/blobs/{cover}") },
             preview: String::new(),

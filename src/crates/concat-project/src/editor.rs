@@ -25,7 +25,7 @@ use std::collections::VecDeque;
 
 use serde_json::Value;
 
-use crate::commands::{Command, CommandError, IdMint, Outcome, apply};
+use crate::commands::{Command, CommandError, IdMint, Outcome, apply, apply_with_derivation_rows};
 use crate::doc::{DocumentSettings, from_document, to_document};
 use crate::model::{Clip, Project};
 
@@ -196,14 +196,20 @@ impl Editor {
             caption_track_id,
             caption_ids,
         };
+        let project = self.preview_command(command.clone())?;
+        Ok((command, project))
+    }
+
+    /// Trial the same edit and ID allocation without changing the live editor.
+    pub fn preview_command(&self, command: Command) -> Result<Project, CommandError> {
         let mut scratch = Self {
             project: self.project.clone(),
             mint: self.mint.clone(),
             undo: VecDeque::new(),
             redo: Vec::new(),
         };
-        scratch.apply(command.clone())?;
-        Ok((command, scratch.project))
+        scratch.apply(command)?;
+        Ok(scratch.project)
     }
 
     /// Applies one command, recording the state before it for undo.
@@ -229,11 +235,32 @@ impl Editor {
         gesture: Option<&str>,
         command: Command,
     ) -> Result<Outcome, CommandError> {
+        self.apply_within_rows(gesture, command, None)
+    }
+
+    /// Use the host's current manual corrections when deriving a timeline.
+    /// The rows are consulted by derivation alone and never replace project
+    /// data or create a separate native undo step.
+    pub fn apply_within_with_derivation_rows(
+        &mut self,
+        gesture: Option<&str>,
+        command: Command,
+        rows: &[Value],
+    ) -> Result<Outcome, CommandError> {
+        self.apply_within_rows(gesture, command, Some(rows))
+    }
+
+    fn apply_within_rows(
+        &mut self,
+        gesture: Option<&str>,
+        command: Command,
+        rows: Option<&[Value]>,
+    ) -> Result<Outcome, CommandError> {
         if command.is_view_state() {
             return apply(&mut self.project, &mut self.mint, command);
         }
         let before = self.project.clone();
-        let outcome = apply(&mut self.project, &mut self.mint, command)?;
+        let outcome = apply_with_derivation_rows(&mut self.project, &mut self.mint, command, rows)?;
         if !outcome.applied {
             return Ok(outcome);
         }

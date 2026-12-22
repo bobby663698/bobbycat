@@ -87,9 +87,19 @@ pub enum SoundsMsg {
     /// A category of the BobbyCat shelf picked: 0 All, then [`CATEGORIES`].
     BobbyCatCategory(i32),
     /// A BobbyCat sound's download, how far.
-    Fetching(String, f32),
+    Fetching(String, u64, f32),
     /// A BobbyCat sound's download is done.
-    Fetched(String, Result<PathBuf, String>),
+    Fetched(String, u64, Result<PathBuf, String>),
+}
+
+struct PendingSound {
+    token: u64,
+    progress: f32,
+    then: Then,
+    epoch: u64,
+    timeline: String,
+    revision: u64,
+    digest: String,
 }
 
 /// The page's state.
@@ -108,7 +118,9 @@ pub struct SoundsPane {
     /// The category shown: 0 All, then a row of [`CATEGORIES`].
     pub category: usize,
     /// Downloads running, by card: how far, and what to do once in.
-    fetching: HashMap<String, (f32, Then)>,
+    fetching: HashMap<String, PendingSound>,
+    /// The labels and search index are stable across playback frames.
+    cards: RefCell<(String, Vec<SoundCardData>)>,
     /// Stops the downloads when the window goes.
     cancel: Arc<AtomicBool>,
     /// Where the downloads go: the app's data folder.
@@ -138,21 +150,24 @@ impl SoundsPane {
         }
     }
 
+    fn begin_refresh(&mut self) -> Option<concat_host::AppDirs> {
+        if self.concat == BobbyCatState::Loading {
+            return None;
+        }
+        let dirs = self.dirs.clone()?;
+        self.concat = BobbyCatState::Loading;
+        Some(dirs)
+    }
+
     /// Applies one message. The studio is the rest of the window; while
     /// this runs the studio's copy of the pane is a blank it must not read.
     pub fn update(&mut self, msg: SoundsMsg, studio: &mut Studio) {
         match msg {
             SoundsMsg::Shown(on) => self.shown = on,
             SoundsMsg::LoadBobbyCat => {
-                let Some(dirs) = self.dirs.clone() else {
+                let Some(dirs) = self.begin_refresh() else {
                     return;
                 };
-                if self.concat == BobbyCatState::Loading {
-                    return;
-                }
-                if self.concat != BobbyCatState::Ready {
-                    self.concat = BobbyCatState::Loading;
-                }
                 crate::host::spawn_long(
                     move || sounds::fetch_catalogue(&dirs),
                     |studio, _, _, result| {
@@ -163,6 +178,7 @@ impl SoundsPane {
             SoundsMsg::BobbyCatLoaded(result) => match result {
                 Ok(Some(catalogue)) => {
                     self.catalogue = catalogue;
+                    self.cards.get_mut().0.clear();
                     self.concat = BobbyCatState::Ready;
                 }
                 Ok(None) => self.concat = BobbyCatState::Soon,
@@ -172,31 +188,45 @@ impl SoundsPane {
                     );
                     // A list already on screen stays: the refresh failed,
                     // not the shelf.
-                    if self.concat != BobbyCatState::Ready {
+                    if self.catalogue.sounds.is_empty() {
                         self.concat = BobbyCatState::Offline;
                     } else {
+                        self.concat = BobbyCatState::Ready;
                         studio.notify(&t("sounds.offline"), true);
                     }
                 }
             },
             SoundsMsg::BobbyCatCategory(index) => {
                 self.category = (index.max(0) as usize).min(CATEGORIES.len());
+                self.cards.get_mut().0.clear();
             }
-            SoundsMsg::Fetching(card, done) => {
-                if let Some((progress, _)) = self.fetching.get_mut(&card) {
-                    *progress = done;
+            SoundsMsg::Fetching(card, token, done) => {
+                if let Some(pending) = self.fetching.get_mut(&card).filter(|pending| pending.token == token) {
+                    pending.progress = done;
                 }
             }
-            SoundsMsg::Fetched(card, result) => {
-                let Some((_, then)) = self.fetching.remove(&card) else {
+            SoundsMsg::Fetched(card, token, result) => {
+                if !self.fetching.get(&card).is_some_and(|pending| pending.token == token) {
+                    return;
+                }
+                let Some(pending) = self.fetching.remove(&card) else {
                     return;
                 };
-                let name = self
-                    .listed(&card)
-                    .map(|sound| sound.name.clone())
-                    .unwrap_or_default();
+                let listed = self.listed(&card);
+                let name = listed.map(|sound| sound.name.clone()).unwrap_or_default();
+                if pending.epoch != crate::host::project_epoch()
+                    || pending.timeline != studio.timeline().id
+                    || !listed.is_some_and(|sound| sound.sha256 == pending.digest)
+                    || matches!(&pending.then, Then::Place(..)) && pending.revision != studio.edit_revision()
+                    || matches!(&pending.then, Then::Place(Some(track), _) if studio.locked(track)
+                        || !studio.timeline().tracks.iter().any(|lane| lane.id == *track))
+                {
+                    log::info!("discarded sound request for changed project, timeline, or catalogue: {card}");
+                    studio.notify(&tf("sounds.downloadFailed", &[&name, &t("codexChat.retry")]), true);
+                    return;
+                }
                 match result {
-                    Ok(path) => match then {
+                    Ok(path) => match pending.then {
                         Then::Preview => studio.preview_file(&card, &name, &path),
                         Then::Place(track_id, start) => {
                             studio.place_sound(&name, &path, track_id, start);
@@ -255,7 +285,7 @@ impl SoundsPane {
                 if let Some((name, path)) = self.file_of(&card) {
                     studio.preview_file(&card, &name, &path);
                 } else {
-                    self.fetch(&card, Then::Preview);
+                    self.fetch(&card, Then::Preview, studio.timeline().id.clone(), studio.edit_revision());
                 }
             }
             SoundsMsg::Add(card) => {
@@ -263,7 +293,7 @@ impl SoundsPane {
                 if let Some((name, path)) = self.file_of(&card) {
                     studio.place_sound(&name, &path, None, start);
                 } else {
-                    self.fetch(&card, Then::Place(None, start));
+                    self.fetch(&card, Then::Place(None, start), studio.timeline().id.clone(), studio.edit_revision());
                 }
             }
             SoundsMsg::Remove(card) => {
@@ -294,13 +324,9 @@ impl SoundsPane {
         }
     }
 
-    /// The name and the file a card stands for, when it is on disk: a
-    /// sound of the user's own, or one of BobbyCat's already downloaded.
+    /// User-imported audio is ready immediately. Catalogue sounds always
+    /// go through the worker to verify their cached or downloaded bytes.
     pub fn file_of(&self, card: &str) -> Option<(String, PathBuf)> {
-        if let Some(sound) = self.listed(card) {
-            let path = sounds::cached_file(self.dirs.as_ref()?, sound);
-            return path.is_file().then(|| (sound.name.clone(), path));
-        }
         let id = card.strip_prefix(MINE)?;
         let sound = self.library.get(id)?;
         Some((sound.name.clone(), self.library.path_of(sound)))
@@ -323,15 +349,25 @@ impl SoundsPane {
 
     /// Downloads a BobbyCat sound on a worker, then does `then` with it. A
     /// second ask while it comes only changes what is done with it.
-    pub fn fetch(&mut self, card: &str, then: Then) {
+    pub fn fetch(&mut self, card: &str, then: Then, timeline: String, revision: u64) {
         let (Some(sound), Some(dirs)) = (self.listed(card).cloned(), self.dirs.clone()) else {
             return;
         };
-        if let Some((_, held)) = self.fetching.get_mut(card) {
-            *held = then;
+        let epoch = crate::host::project_epoch();
+        if let Some(held) = self.fetching.get_mut(card) {
+            if held.digest == sound.sha256 {
+                held.then = then;
+                held.epoch = epoch;
+                held.timeline = timeline;
+                held.revision = revision;
+            }
             return;
         }
-        self.fetching.insert(card.to_owned(), (0.0, then));
+        static TOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let token = TOKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.fetching.insert(card.to_owned(), PendingSound {
+            token, progress: 0.0, then, epoch, timeline, revision, digest: sound.sha256.clone(),
+        });
         let cancel = Arc::clone(&self.cancel);
         let (key, done) = (card.to_owned(), card.to_owned());
         crate::host::spawn_long(
@@ -341,47 +377,98 @@ impl SoundsPane {
                         let fraction = (received as f32 / total as f32).clamp(0.0, 1.0);
                         let key = key.clone();
                         crate::host::on_ui(move |studio, _, _| {
-                            studio.handle(Msg::Sounds(SoundsMsg::Fetching(key, fraction)));
+                            studio.handle(Msg::Sounds(SoundsMsg::Fetching(key, token, fraction)));
                         });
                     }
                 })
             },
             move |studio, _, _, result| {
-                studio.handle(Msg::Sounds(SoundsMsg::Fetched(done, result)));
+                studio.handle(Msg::Sounds(SoundsMsg::Fetched(done, token, result)));
             },
         );
     }
 
-    /// The BobbyCat shelf's rows, narrowed to the category picked.
+    /// Join display metadata to the native catalogue. Only native IDs reach
+    /// the preview, drag and insert handlers, including before the first play.
+    fn sound_cards(&self, language: &str) -> Vec<SoundCardData> {
+        let original = Catalogue::parse(include_bytes!("../../../../../assets/audio/manifest.json"))
+            .expect("built-in sound catalogue");
+        let mut bundled: HashMap<_, _> = original.sounds.into_iter()
+            .map(|sound| {
+                let (name, group) = match sound.id.as_str() {
+                    "whoosh-air-short" => ("短促风声", "嗖声"),
+                    "whoosh-deep-slow" => ("低沉掠过", "嗖声"),
+                    "impact-low-thud" => ("低沉闷响", "撞击"),
+                    "impact-metal-tick" => ("金属轻敲", "撞击"),
+                    "riser-short-tension" => ("短促上升音", "上升音"),
+                    "sub-drop-down" => ("低频下坠", "下降音"),
+                    "click-ui-soft" => ("轻柔点击", "界面点击"),
+                    "pop-bubble" => ("气泡破裂", "界面反馈"),
+                    "ambience-room-tone" => ("室内底噪", "环境音"),
+                    "music-pulse-loop" => ("脉冲循环", "背景音乐"),
+                    _ => (sound.name.as_str(), sound.category.as_str()),
+                };
+                (sound.id, (name.to_owned(), group.to_owned()))
+            })
+            .collect();
+        for clip in crate::openfilm::initial_sounds() {
+            if let Some(id) = Path::new(clip.path.as_str()).file_stem().and_then(|s| s.to_str()) {
+                bundled.insert(id.to_owned(), (clip.name.to_string(), clip.category.to_string()));
+            }
+        }
+
+        let category = self.category.checked_sub(1).and_then(|row| CATEGORIES.get(row));
+        let mut cards: Vec<_> = self.catalogue.sounds.iter()
+            .filter(|sound| category.is_none_or(|wanted| sound.category.eq_ignore_ascii_case(wanted)))
+            .map(|sound| {
+                let local = bundled.get(&sound.id);
+                let (name, group) = match local {
+                    Some(labels) if language == "zh-Hans" => labels.clone(),
+                    _ => (sound.name.clone(), category_label(&sound.category)),
+                };
+                let detail = format!("{group} · {}", sound.license);
+                let attribution = format!("{name}\n{} · {}\n{}", sound.author, sound.license, sound.source);
+                let keywords = format!(
+                    "{name} {detail} {} {} {} {} {} {}",
+                    sound.name, sound.category, sound.id, sound.file, sound.author, sound.source,
+                );
+                SoundCardData {
+                    ready: local.is_some(),
+                    id: format!("{CONCAT}{}", sound.id).into(),
+                    name: name.into(),
+                    duration: sound.duration as f32,
+                    detail: detail.into(),
+                    attribution: attribution.into(),
+                    keywords: keywords.to_lowercase().into(),
+                    progress: -1.0,
+                    ..Default::default()
+                }
+            })
+            .collect();
+        cards.sort_by(|a, b| a.detail.as_str().cmp(b.detail.as_str()));
+        cards
+    }
+
+    /// Publish live fetch progress without rebuilding the search index or
+    /// probing the cache for sounds that can already play offline.
     pub fn concat_rows(&self) -> Vec<SoundCardData> {
-        let category = self
-            .category
-            .checked_sub(1)
-            .and_then(|row| CATEGORIES.get(row));
         let Some(dirs) = self.dirs.as_ref() else {
             return Vec::new();
         };
-        self.catalogue
-            .sounds
-            .iter()
-            .filter(|sound| {
-                category.is_none_or(|wanted| sound.category.eq_ignore_ascii_case(wanted))
-            })
-            .map(|sound| {
-                let card = format!("{CONCAT}{}", sound.id);
-                let progress = self.fetching.get(&card).map_or(-1.0, |(done, _)| *done);
-                SoundCardData {
-                    ready: sounds::cached_file(dirs, sound).is_file(),
-                    id: card.into(),
-                    name: sound.name.as_str().into(),
-                    duration: sound.duration as f32,
-                    wave: SharedString::new(),
-                    detail: category_label(&sound.category).into(),
-                    removable: false,
-                    progress,
-                }
-            })
-            .collect()
+        let language = crate::i18n::current();
+        let mut cards = self.cards.borrow_mut();
+        if cards.0 != language {
+            *cards = (language.clone(), self.sound_cards(&language));
+        }
+        let mut rows = cards.1.clone();
+        for row in &mut rows {
+            let id = row.id.as_str();
+            row.progress = self.fetching.get(id).map_or(-1.0, |pending| pending.progress);
+            if !row.ready && let Some(sound) = self.listed(id) {
+                row.ready = sounds::cached_file(dirs, sound).is_file();
+            }
+        }
+        rows
     }
 
     /// The Mine shelf's cards.
@@ -400,6 +487,7 @@ impl SoundsPane {
                     removable: true,
                     ready: true,
                     progress: -1.0,
+                    ..Default::default()
                 }
             })
             .collect()
@@ -418,6 +506,66 @@ impl SoundsPane {
     }
 }
 
+#[test]
+fn refreshing_a_ready_shelf_keeps_its_rows_and_starts_only_once() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut pane = SoundsPane::open(&concat_host::AppDirs::under(temp.path()));
+    let before = pane.catalogue.clone();
+    assert_eq!(pane.concat, BobbyCatState::Ready);
+    assert!(pane.begin_refresh().is_some());
+    assert_eq!(pane.concat, BobbyCatState::Loading);
+    assert!(pane.begin_refresh().is_none());
+    assert_eq!(pane.catalogue, before);
+}
+
+#[test]
+fn bundled_sounds_have_one_searchable_native_card_each() {
+    let temp = tempfile::tempdir().unwrap();
+    let dirs = concat_host::AppDirs::under(temp.path());
+    let pane = SoundsPane::open(&dirs);
+    let rows = pane.sound_cards("zh-Hans");
+    assert_eq!(rows.len(), 392);
+    let mut ids = std::collections::HashSet::new();
+    for row in &rows {
+        assert!(ids.insert(row.id.as_str()));
+        let sound = pane.listed(row.id.as_str()).expect("preview and add need a native ID");
+        assert!(row.ready);
+        assert!(row.keywords.as_str().contains(sound.file.to_lowercase().as_str()));
+        assert!(row.attribution.as_str().contains(sound.author.as_str()));
+        assert!(row.attribution.as_str().contains(sound.license.as_str()));
+        assert!(row.attribution.as_str().contains(sound.source.as_str()));
+    }
+    for (term, count) in [
+        ("kenney", 345), ("indiedevs", 10), ("artisticdude", 27), ("cc0-1.0", 392),
+        ("whoosh-air-short", 1), ("kenney-interface-back-001", 1), ("不存在的音效", 0),
+    ] {
+        assert_eq!(rows.iter().filter(|row| row.keywords.as_str().contains(term)).count(), count);
+    }
+    assert!(rows.iter().any(|row| row.keywords.as_str().contains("界面点击")));
+}
+
+#[test]
+fn chinese_sound_cards_keep_distinct_variants_and_original_names_searchable() {
+    let temp = tempfile::tempdir().unwrap();
+    let pane = SoundsPane::open(&concat_host::AppDirs::under(temp.path()));
+    let rows = pane.sound_cards("zh-Hans");
+    assert_eq!(rows.len(), 392);
+    let mut titles = std::collections::HashSet::new();
+    for row in &rows {
+        let sound = pane.listed(row.id.as_str()).unwrap();
+        let title = row.name.as_str().split(" · ").next().unwrap();
+        assert!(title.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)), "{title}");
+        assert!(!title.chars().any(|c| c.is_ascii_alphabetic()), "{title}");
+        assert!(titles.insert(title), "ambiguous title: {title}");
+        let stem = sound.id.trim_end_matches(|c: char| c.is_ascii_digit());
+        assert!(title.ends_with(&sound.id[stem.len()..]), "{}", sound.id);
+        assert!(row.keywords.as_str().contains(sound.name.to_lowercase().as_str()));
+    }
+    for row in pane.sound_cards("en") {
+        assert_eq!(row.name.as_str(), pane.listed(row.id.as_str()).unwrap().name.as_str());
+    }
+}
+
 /// A category as the interface says it: one of the five in its language,
 /// or the manifest's own word.
 pub fn category_label(category: &str) -> String {
@@ -427,6 +575,7 @@ pub fn category_label(category: &str) -> String {
         "riser" => t("sounds.catRiser"),
         "ambience" => t("sounds.catAmbience"),
         "music" => t("sounds.catMusic"),
+        "jingle" if crate::i18n::current() == "zh-Hans" => "音乐提示".into(),
         _ => category.to_owned(),
     }
 }
@@ -552,7 +701,9 @@ impl Studio {
         } else {
             // One of BobbyCat's not downloaded yet: it lands where it was
             // dropped once it is in.
-            self.sounds.fetch(card, Then::Place(track_id, start));
+            let timeline = self.timeline().id.clone();
+            let revision = self.edit_revision();
+            self.sounds.fetch(card, Then::Place(track_id, start), timeline, revision);
         }
     }
 
@@ -586,8 +737,7 @@ impl Studio {
 
     /// The bin's id for a library sound in this project: its copy in the
     /// project's `audio` folder, made and imported when it is not there
-    /// yet. A file of that name that is not this sound - another size -
-    /// leaves it alone and the copy takes a numbered name.
+    /// yet. Only reuse a copy whose contents match this sound.
     fn adopt_sound(&mut self, name: &str, path: &Path) -> Result<String, String> {
         let project = self
             .session
@@ -595,25 +745,13 @@ impl Studio {
             .map(|session| PathBuf::from(session.path()))
             .ok_or_else(|| t("sounds.openProjectFirst"))?;
         let folder = project.join("audio");
-        let size = std::fs::metadata(path)
-            .map_err(|error| format!("{}: {error}", path.display()))?
-            .len();
-        let stem = path
-            .file_stem()
-            .map(|stem| stem.to_string_lossy().into_owned())
-            .unwrap_or_else(|| name.to_owned());
-        let extension = path
-            .extension()
-            .map(|extension| format!(".{}", extension.to_string_lossy()))
-            .unwrap_or_default();
-        let mut target = folder.join(format!("{stem}{extension}"));
-        let mut n = 2;
-        while target.exists()
-            && std::fs::metadata(&target).map(|meta| meta.len()).ok() != Some(size)
-        {
-            target = folder.join(format!("{stem} {n}{extension}"));
-            n += 1;
-        }
+        let target = project_sound_copy(&folder, path, name, |candidate| {
+            self.project()
+                .media
+                .iter()
+                .any(|item| Path::new(&item.path) == candidate)
+        })
+        .map_err(|error| tf("sounds.couldNotCopy", &[&name, &error]))?;
         let target_text = target.to_string_lossy().into_owned();
         if let Some(item) = self
             .project()
@@ -623,14 +761,9 @@ impl Studio {
         {
             return Ok(item.id.clone());
         }
-        if !target.exists() {
-            std::fs::create_dir_all(&folder)
-                .and_then(|()| std::fs::copy(path, &target).map(drop))
-                .map_err(|error| tf("sounds.couldNotCopy", &[&name, &error]))?;
-        }
         let summary = concat_host::media::probe(&target_text)?;
         let mut item = summary.to_new_media();
-        item.name = format!("{name}{extension}");
+        item.name = format!("{name}{}", sound_extension(path));
         let created = self.apply(Command::AddMedia { item });
         created
             .or_else(|| {
@@ -642,4 +775,99 @@ impl Studio {
             })
             .ok_or_else(|| tf("sounds.couldNotCopy", &[&name, &"?"]))
     }
+}
+
+fn sound_extension(path: &Path) -> String {
+    path.extension()
+        .map(|extension| format!(".{}", extension.to_string_lossy()))
+        .unwrap_or_default()
+}
+
+/// A missing media file still owns its path: filling it with a different
+/// sound would also change every old clip that refers to it.
+fn project_sound_copy(
+    folder: &Path,
+    path: &Path,
+    name: &str,
+    referenced: impl Fn(&Path) -> bool,
+) -> std::io::Result<PathBuf> {
+    let stem = path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_else(|| name.to_owned());
+    let extension = sound_extension(path);
+    let mut target = folder.join(format!("{stem}{extension}"));
+    let mut n = 2;
+    loop {
+        if target.is_file() && same_sound(path, &target)? {
+            return Ok(target);
+        }
+        if !target.exists() && !referenced(&target) {
+            std::fs::create_dir_all(folder)?;
+            let mut copy = tempfile::NamedTempFile::new_in(folder)?;
+            std::io::copy(&mut std::fs::File::open(path)?, &mut copy)?;
+            copy.persist_noclobber(&target).map_err(|error| error.error)?;
+            return Ok(target);
+        }
+        target = folder.join(format!("{stem} {n}{extension}"));
+        n += 1;
+    }
+}
+
+fn same_sound(source: &Path, target: &Path) -> std::io::Result<bool> {
+    use std::io::Read;
+    let mut a = std::fs::File::open(source)?;
+    let mut b = std::fs::File::open(target)?;
+    if a.metadata()?.len() != b.metadata()?.len() {
+        return Ok(false);
+    }
+    let (mut left, mut right) = ([0; 16_384], [0; 16_384]);
+    loop {
+        let n = a.read(&mut left)?;
+        if n == 0 {
+            return Ok(b.read(&mut right)? == 0);
+        }
+        b.read_exact(&mut right[..n])?;
+        if left[..n] != right[..n] {
+            return Ok(false);
+        }
+    }
+}
+
+#[test]
+fn same_size_sound_collision_preserves_old_audio_and_reuses_the_right_copy() {
+    use std::fs;
+    let temp = tempfile::tempdir().unwrap();
+    let folder = temp.path().join("audio");
+    fs::create_dir(&folder).unwrap();
+    let source = temp.path().join("tone.wav");
+    let original = folder.join("tone.wav");
+    let old = vec![0_u8; 96_044];
+    let mut new = old.clone();
+    *new.last_mut().unwrap() = 1;
+    fs::write(&original, &old).unwrap();
+    fs::write(&source, &new).unwrap();
+
+    let copy = project_sound_copy(&folder, &source, "tone", |p| p == original.as_path()).unwrap();
+    assert_eq!(copy, folder.join("tone 2.wav"));
+    assert_eq!(fs::read(&original).unwrap(), old);
+    assert_eq!(fs::read(&copy).unwrap(), new);
+    let again = project_sound_copy(&folder, &source, "tone", |p| {
+        p == original.as_path() || p == copy.as_path()
+    })
+    .unwrap();
+    assert_eq!(again, copy);
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 2);
+}
+
+#[test]
+fn sound_copy_skips_a_missing_file_still_referenced_by_the_project() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("tone.wav");
+    let folder = temp.path().join("audio");
+    let missing = folder.join("tone.wav");
+    std::fs::write(&source, b"new").unwrap();
+    let copy = project_sound_copy(&folder, &source, "tone", |p| p == missing.as_path()).unwrap();
+    assert_eq!(copy, folder.join("tone 2.wav"));
+    assert!(!missing.exists());
 }

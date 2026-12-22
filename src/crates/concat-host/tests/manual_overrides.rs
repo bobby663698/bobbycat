@@ -355,3 +355,66 @@ fn deleted_highest_id_is_reserved_on_reopen_even_above_the_track_counter() {
     assert_eq!(session.document()["overrides"], json!([{"at":"c5","s":2.}]));
     assert!(session.restore().unwrap_err().contains("元素找不到"));
 }
+
+#[test]
+fn derived_timelines_snapshot_visible_manual_edits_and_undo_as_one_native_step() {
+    let (_dir, info, mut session) = project();
+    let source_id = session.project().active().id.clone();
+    let mut clip = session.project().active().clip("c1").unwrap().clone();
+    clip.text.as_mut().unwrap().set_content("定稿".into(), None);
+    clip.offset_y = 0.2;
+    session.record_manual(&clip, false).unwrap();
+    clip.text.as_mut().unwrap().color = "#aabbcc".into();
+    session.record_manual(&clip, false).unwrap();
+    let before = session.document();
+    let source_before = session.base_project().active().clone();
+    let rows = before["overrides"].clone();
+    assert_eq!(source_before.clip("c1").unwrap().text.as_ref().unwrap().content, "原稿");
+    assert_eq!(session.project().active().clip("c1").unwrap().text.as_ref().unwrap().content, "定稿");
+    let derive = |width,height,name:&str|Command::DeriveTimeline{
+        timeline_id:source_id.clone(),width,height,name:name.into()
+    };
+
+    // Independently check a saved-document editor with persisted overrides.
+    let mut direct_document = before.clone();
+    direct_document["overrides"].as_array_mut().unwrap().extend([
+        json!({"at":"c999","text":"过期修正"}),
+        json!({"at":"c1","s":"bad","t":[0.1,"bad"]}),
+    ]);
+    let mut direct = concat_project::Editor::from_document(&direct_document).unwrap();
+    direct.apply(derive(1080,1920,"Direct portrait")).unwrap();
+    let duplicate = &direct.project().active().clips[0];
+    assert_eq!(duplicate.text,clip.text);
+    assert_eq!(duplicate.offset_y,clip.offset_y);
+    assert_eq!(direct.project().timelines[0].as_ref(),&source_before);
+    assert_eq!(direct.project().extra["overrides"],direct_document["overrides"]);
+    assert!(direct.undo());
+
+    // Desktop Session owns its latest overrides separately, and its native
+    // derived-copy command must use these unsaved rows, not stale base data.
+    session.apply(Command::Batch{commands:vec![
+        derive(1920,1080,"Wide"),derive(1080,1920,"Portrait")
+    ]}).unwrap();
+    assert_eq!(session.project().timelines.len(),3);
+    assert_eq!(session.base_project().timelines[0].as_ref(),&source_before);
+    assert_eq!(session.document()["overrides"],rows);
+    let mut ids = Vec::new();
+    for timeline in &session.base_project().timelines[1..] {
+        let new_clip = &timeline.clips[0];
+        assert_ne!(new_clip.id,"c1");
+        ids.push(new_clip.id.clone());
+        assert_eq!(new_clip.text,clip.text);
+        assert_eq!(new_clip.offset_y,clip.offset_y);
+        assert_eq!((new_clip.start,new_clip.duration),(clip.start,clip.duration));
+    }
+    assert_ne!(ids[0],ids[1]);
+    let after = session.document();
+    session.undo();
+    assert_eq!(session.document(),before);
+    session.redo();
+    assert_eq!(session.document(),after);
+    session.save(None).unwrap();
+    let reopened = Session::open_info(&info).unwrap();
+    assert_eq!(reopened.document(),after);
+    assert_eq!(reopened.document()["overrides"],rows);
+}

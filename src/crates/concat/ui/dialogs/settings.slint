@@ -15,6 +15,7 @@ import { Select } from "../primitives/select.slint";
 import { PaneScroll } from "../workspace/pane.slint";
 import { HairlineSplitter } from "../workspace/splitter.slint";
 import { Editor } from "../editor.slint";
+import { SearchField } from "../inspector/controls.slint";
 
 // Settings: a fixed-height sheet with a column of pages down the side. The
 // model rows keep two things apart — a downloaded model is a *choice* and so
@@ -757,6 +758,29 @@ export component SettingsDialog inherits Sheet {
     /// and a model's row puts its controls under its name.
     property <bool> compact: root.width < 600px;
 
+    private property <string> page-filter;
+    // Indexed by page ID, independent of the desktop tab order.
+    private property <[string]> search-terms: [
+        I18n.t("settings.language") + " " + I18n.t("settings.logLevel") + " " + I18n.t("settings.downloads")
+            + " " + I18n.t("common.magneticTimeline") + " " + I18n.t("settings.playhead") + " " + I18n.t("settings.proxies")
+            + " " + I18n.t("settings.rememberLayout") + " " + I18n.t("settings.gpu")
+            + " 语言 下载 日志 代理文件 磁性时间线 播放头 记住布局 显卡 language downloads log proxy proxies magnetic playhead layout gpu",
+        I18n.t("settings.scale") + " " + I18n.t("settings.theme") + " " + I18n.t("settings.accent")
+            + " " + I18n.t("settings.playhead") + " " + I18n.t("settings.dark") + " " + I18n.t("settings.light")
+            + " 缩放 主题 颜色 外观 深色 浅色 播放头 scale theme color colour dark light accent playhead",
+        I18n.t("settings.models") + " 模型 语音识别 转写 转录 字幕 whisper transcription captions model",
+        I18n.t("settings.voices") + " 配音 朗读 音色 语音合成 voice speech tts",
+        I18n.t("settings.scriptsAndApps") + " " + I18n.t("settings.address") + " " + I18n.t("settings.token")
+            + " 脚本 应用 地址 端口 令牌 开发者 api mcp scripts server host port token",
+        I18n.t("settings.systemInformation") + " " + I18n.t("settings.showTheLog") + " " + I18n.t("settings.copySystemInformation")
+            + " 系统信息 许可证 诊断 system license diagnostics",
+        I18n.t("settings.switchVersion") + " " + I18n.t("settings.checkForUpdates") + " " + I18n.t("settings.install")
+            + " 更新 升级 安装 下载 update upgrade install download",
+        I18n.t("shortcuts.resetAll") + " 键盘 热键 按键 keyboard hotkey keymap",
+        I18n.t("settings.moreAgents") + " 智能体 助手 对话 ai codex chat agent",
+        "服务与连接器 安装连接器 管理插件 测试连接 服务商 模型 密钥 services and connectors install connector api provider model key plugins test"
+    ];
+
     /// Every page, in order; the column and the row of tabs are drawn from
     /// the same list. A phone's list leaves out the pages a phone does not
     /// show, rather than hiding their tabs: a tab that is not `visible`
@@ -807,13 +831,18 @@ export component SettingsDialog inherits Sheet {
     /// and a half, so the press is seen to have worked.
     property <bool> token-copied;
     changed open => {
-        if (!root.open) {
+        if (root.open) {
+            root.page-filter = "";
+            page-content.to-top();
+            body.focus();
+        } else {
             root.token-shown = false;
         }
     }
 
     open: root.data.open;
     title: I18n.t("common.settings");
+    back-label: root.phone ? "" : I18n.t(root.on-start ? "phone.back" : "app.goBack");
     glyph: Glyph.settings;
 
     // The whole window, as Export is. The pages and the page are held to
@@ -859,8 +888,19 @@ export component SettingsDialog inherits Sheet {
         // headers and for the same reason: the column is a width someone
         // dragged and the page is the remainder, and saying so outright is
         // shorter than a layout and the stretch factors that would express it.
-        body := Rectangle {
+        body := FocusScope {
             horizontal-stretch: 1;
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            // Let fields and popups consume Escape first. Shortcut capture has its own scope.
+            key-pressed(event) => {
+                if ((event.text == Key.Escape || event.text == Key.Back) && root.open && root.dismissable && root.data.capturing == "") {
+                    root.focus-keys();
+                    root.closed();
+                    return accept;
+                }
+                return reject;
+            }
 
             /// The column as it is drawn: never past two fifths of the
             /// sheet, whatever it was dragged to on a wider one, so a phone
@@ -910,14 +950,38 @@ export component SettingsDialog inherits Sheet {
 
                 VerticalLayout {
                     padding: 8px;
-                    spacing: 2px;
-                    alignment: start;
-
-                    for entry in root.page-list: PageTab {
-                        label: entry.label;
-                        glyph: entry.glyph;
-                        current: root.data.tab == entry.page;
-                        clicked => { root.page-changed(entry.page); }
+                    spacing: 6px;
+                    search := SearchField {
+                        placeholder: I18n.t("app.searchSettings");
+                        text <=> root.page-filter;
+                        esc-passes: true;
+                        property <string> query: self.text.to-lowercase();
+                        changed text => { page-scroll.to-top(); }
+                    }
+                    page-scroll := PaneScroll {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            if search.query != "" && results.preferred-height == 0px: Text {
+                                text: I18n.t("app.searchEmpty");
+                                color: Theme.fg-muted;
+                                font-size: Theme.fs-sm;
+                                wrap: word-wrap;
+                            }
+                            results := VerticalLayout {
+                                spacing: 0px;
+                                for entry in root.page-list: PageTab {
+                                    property <string> terms: (self.label + " " + root.search-terms[entry.page]).to-lowercase();
+                                    property <bool> matches: search.query == "" || self.terms.replace-all(search.query, "") != self.terms;
+                                    visible: self.matches;
+                                    height: self.matches ? 32px : 0px;
+                                    clip: true;
+                                    label: entry.label;
+                                    glyph: entry.glyph;
+                                    current: root.data.tab == entry.page;
+                                    clicked => { root.page-changed(entry.page); }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -939,7 +1003,9 @@ export component SettingsDialog inherits Sheet {
             }
 
         // ── the page ─────────────────────────────────────────────────────
-        PaneScroll {
+        page-content := PaneScroll {
+            property <int> page: root.data.tab;
+            changed page => { self.to-top(); }
             x: root.compact ? 0px : body.pages + 1px;
             y: body.strip;
             width: root.compact ? body.width : Math.max(0px, body.width - body.pages - 1px);
@@ -1608,11 +1674,11 @@ export component SettingsDialog inherits Sheet {
                         spacing: 6px;
                         Button {
                             label: I18n.t("common.transcriber");
-                            clicked => { root.page-changed(2); }
+                            clicked => { root.page-filter = ""; root.page-changed(2); }
                         }
                         Button {
                             label: I18n.t("common.speech");
-                            clicked => { root.page-changed(3); }
+                            clicked => { root.page-filter = ""; root.page-changed(3); }
                         }
                         Button {
                             label: I18n.lang == "zh-Hans" ? "管理插件" : "Plugins";

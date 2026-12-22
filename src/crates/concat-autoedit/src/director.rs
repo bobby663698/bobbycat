@@ -30,6 +30,8 @@ pub struct Brief {
     /// subtitles; a brief says what this one cut is for, and the two are
     /// kept apart because one is a request and the other is a standing rule.
     pub recipe: Option<Recipe>,
+    /// Explicitly selected local prompt-only skill guidance.
+    pub user_skill_guidance: Option<String>,
 }
 
 /// Why a reply could not be read as candidates.
@@ -49,6 +51,9 @@ pub enum ParseError {
     /// A candidate carries no commands, so there is nothing to try.
     #[error("candidate `{0}` proposes no commands")]
     Empty(String),
+    /// Invalid evidence-bound semantic director response.
+    #[error("语义导演返回了无效证据，请重新生成。")]
+    Semantic,
 }
 
 /// The twelve hard constraints, in contract order.
@@ -194,6 +199,8 @@ pub fn prompt(brief: &Brief, timeline: &str) -> String {
         .as_ref()
         .map(|recipe| format!("{}\n\n", recipe.render()))
         .unwrap_or_default();
+    let skill = crate::local_skills::guidance(&brief.goal).unwrap_or_default();
+    let custom_skill = brief.user_skill_guidance.as_deref().unwrap_or_default();
     let rules = RULES
         .iter()
         .enumerate()
@@ -211,12 +218,27 @@ pub fn prompt(brief: &Brief, timeline: &str) -> String {
          {target}\n\
          {tone}\n\
          \n\
-         {style}\
+         {style}{skill}{custom_skill}\
          Hard rules. All twelve apply, and a brief cannot override any of them:\n\
          {rules}\n\
          \n\
          When materialContext is provided, use its local text and markers only as \
          timed evidence. Existing timeline text may contain titles as well as captions. \
+         When indexedSources contains records, use shot ranges [startUs,endUs,representativeUs], \
+         quality flags [code,startUs,endUs], tempo and beat times as candidate hints. \
+         Prefer shortlist ranges where appropriate; they avoid locally detected dark/frozen intervals. \
+         possibleSimilarToEarlier is a visual fingerprint hint only; do not delete dialogue on that basis. \
+         timelinePlacements give mapped timeline seconds for existing video clips, at most four per range. \
+         A missing placement may mean an unplaced or trimmed source; do not invent clip IDs. \
+         All indexed source times are microseconds. For constant positive speed, use \
+         sourceStart, speed and clip placement to convert to timeline seconds. For reversed \
+         or varying speed, require an exact mapping before proposing a timeline edit. \
+         Counts can exceed listed entries, and absent records mean unanalysed material. \
+         ReferenceProfile, if present, is the most recent whole-reference numeric sampling summary for this project. \
+         Its coverage and sample interval limit the claims; it does not prove exact cuts, transitions, content or style. The audio summary measures only the first source audio stream, if available. Duration agreement does not establish audiovisual sync. Never reuse reference audio. \
+         The optional tone summary describes quantized decoded luma, within-frame luma contrast and RGB channel spread on a coarse grid (0–255). These do not establish a grading transform, physical exposure, colour space, or individual shot style. \
+         Numeric analysis is not semantic viewing or listening. Never infer dialogue, objects \
+         or a scene from these ranges alone. \
          The frame and source-audio availability flags determine what you can claim. \
          If requested dialogue needs missing text, ask for local captions or SRT before \
          inventing any speech. A precise edit the user specifies with clip and timing \

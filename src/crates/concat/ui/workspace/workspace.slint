@@ -5,6 +5,175 @@ import { Theme } from "../theme/theme.slint";
 import { Editor } from "../editor.slint";
 import { ColSplitter, RowSplitter } from "splitter.slint";
 import { Seat } from "seat.slint";
+import { I18n } from "../i18n.slint";
+import { PaneKind } from "pane-switcher.slint";
+import { PaneScroll } from "pane.slint";
+import { FocusButton } from "../primitives/modal.slint";
+import { Tip } from "../primitives/tooltip.slint";
+import { Glyph, Icon } from "../icons.slint";
+
+export component AnalysisDrawer inherits Rectangle {
+    in property <bool> overlay;
+    in property <bool> can-cite;
+    callback cite(string, string, string);
+    callback closed();
+    property <bool> zh: I18n.lang == "zh-Hans";
+    property <[string]> filters: root.zh ? ["全部", "镜头", "画质", "相似", "音频", "文稿"] : ["All", "Shots", "Flags", "Similar", "Audio", "Speech"];
+    background: Theme.panel;
+    border-radius: Theme.r;
+    border-color: Theme.line;
+    border-width: 1px;
+    clip: true;
+    TouchArea {}
+    VerticalLayout {
+        padding: root.width < 320px ? 8px : 12px;
+        spacing: 8px;
+        HorizontalLayout {
+            height: Theme.header-height;
+            spacing: 8px;
+            Text {
+                text: root.zh ? "素材分析" : root.width < 320px ? "Analysis" : "Media analysis";
+                min-width: 0px;
+                overflow: elide;
+                font-size: Theme.fs-lg;
+                font-weight: Theme.weight-title;
+                color: Theme.fg;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            FocusButton {
+                label: Editor.analysis-busy ? (root.zh ? "取消" : "Cancel")
+                    : Editor.media-selected-count > 1 ? (root.zh ? "分析所选" : root.width < 320px ? "Batch" : "Analyze selected")
+                    : (root.zh ? "开始分析" : "Analyze");
+                primary: !Editor.analysis-busy;
+                enabled: Editor.analysis-busy || Editor.media-selected-count > 0;
+                clicked => { if Editor.analysis-busy { Editor.analysis-cancel(); } else { Editor.analysis-start(); } }
+            }
+            FocusButton {
+                label: root.zh ? "收起分析" : "Close analysis";
+                glyph: Glyph.close;
+                square: true;
+                ghost: true;
+                clicked => { root.closed(); }
+            }
+        }
+        if Editor.analysis-status != "": Rectangle {
+            height: 18px;
+            Text {
+                width: parent.width;
+                horizontal-alignment: left;
+                text: Editor.analysis-status;
+                color: Theme.fg-muted;
+                font-size: Theme.fs;
+                overflow: elide;
+            }
+            Tip { text: Editor.analysis-status; active: status-hover.has-hover; }
+            status-hover := TouchArea {}
+        }
+        HorizontalLayout {
+            spacing: 2px;
+            height: Theme.action-height;
+            for filter[i] in root.filters: Rectangle {
+                border-radius: Theme.r-sm;
+                background: i == Editor.analysis-filter ? Theme.field : hit.has-hover ? Theme.field-hover : transparent;
+                horizontal-stretch: 1;
+                Text {
+                    text: root.width < 310px && !root.zh ? ["All", "Cuts", "Flags", "Alike", "Audio", "Text"][i] : filter;
+                    min-width: 0px;
+                    overflow: elide;
+                    color: i == Editor.analysis-filter ? Theme.accent : Theme.fg-muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    font-size: Theme.fs;
+                }
+                hit := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Editor.analysis-filter-changed(i); }
+                }
+            }
+        }
+        if Editor.analysis-rows.length == 0: Text {
+            text: Editor.analysis-busy ? (root.zh ? "正在分析素材…" : "Analyzing media…")
+                : Editor.media-selected-count > 1 ? (root.zh
+                    ? "按项目顺序分析所选音视频。完成后单选素材，点击「开始分析」查看详情。"
+                    : "Index selected video and audio in project order. Then select one item and choose Analyze to view details.")
+                : Editor.analysis-status != "" ? (root.zh ? "此分类暂无结果，切换分类或重新分析" : "No results here. Try another filter or analyze again.")
+                : Editor.media-selected-count == 1 ? (root.zh ? "点击「开始分析」查看镜头、画质和声音。" : "Choose Analyze to review shots, quality and sound.")
+                : (root.zh ? "在素材库单选音视频查看分析详情，或多选后点击「分析所选」。" : "Select one video or audio item for details, or select several to analyze together.");
+            color: Theme.fg-muted;
+            font-size: Theme.fs;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            vertical-stretch: 1;
+            wrap: word-wrap;
+        }
+        if Editor.analysis-rows.length > 0: PaneScroll {
+            vertical-stretch: 1;
+            for row in Editor.analysis-rows: Rectangle {
+                height: 54px;
+                border-radius: Theme.r-sm;
+                background: row.range != "" && pick.has-hover ? Theme.field : transparent;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: root.can-cite && row.range != "" ? 40px : 12px;
+                    spacing: 6px;
+                    VerticalLayout {
+                        alignment: center;
+                        if row.thumbnail.width > 0: Rectangle {
+                            width: 36px;
+                            height: 32px;
+                            Image {
+                                source: row.thumbnail;
+                                width: min(36px, 32px * row.aspect);
+                                height: min(32px, 36px / row.aspect);
+                                image-fit: fill;
+                            }
+                        }
+                        if row.thumbnail.width == 0: Icon {
+                            glyph: row.kind == 1 ? Glyph.film : row.kind == 2 ? Glyph.alert : row.kind == 3 ? Glyph.copy : row.kind == 4 ? Glyph.waveform : Glyph.text-mark;
+                            tint: row.kind == 2 ? Theme.warn : Theme.accent;
+                            size: 16px;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 4px;
+                        horizontal-stretch: 1;
+                        Text { text: row.label; font-size: Theme.fs; color: Theme.fg; min-width: 0px; overflow: elide; }
+                        Text { text: root.filters[row.kind] + (row.range == "" ? "" : "  ·  " + row.range); min-width: 0px; overflow: elide; font-size: Theme.fs; color: Theme.fg-muted; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        if row.range != "": Icon { glyph: Glyph.chevron-right; tint: Theme.fg-muted; size: 14px; }
+                    }
+                }
+                pick := TouchArea {
+                    width: root.can-cite ? parent.width - 38px : parent.width;
+                    mouse-cursor: row.range != "" ? pointer : default;
+                    clicked => {
+                        if (row.range != "") {
+                            Editor.analysis-seek(row.asset-id, row.seconds);
+                            if (root.overlay) { root.closed(); }
+                        }
+                    }
+                }
+                if root.can-cite && row.range != "" && row.label != "": FocusButton {
+                    x: parent.width - 36px;
+                    y: (parent.height - self.height) / 2;
+                    glyph: Glyph.link;
+                    square: true;
+                    ghost: true;
+                    label: root.zh ? "引用到对话" : "Cite in chat";
+                    clicked => {
+                        root.cite(row.kind == 5 ? "transcript" : "analysis",
+                            root.filters[row.kind] + " · " + row.asset-id + " · " + row.range, row.label);
+                    }
+                }
+                Tip { active: pick.has-hover; text: row.label + (row.range == "" ? "" : " · " + row.range); }
+            }
+        }
+    }
+}
 
 // The editor shell: whatever arrangement of views the layout tree currently
 // describes, drawn out of the two lists Rust publishes.
@@ -36,10 +205,24 @@ export component Workspace inherits Rectangle {
     changed width => { Editor.workspace-resized(root.width, root.height); }
     changed height => { Editor.workspace-resized(root.width, root.height); }
 
+    in property <length> chat-space;
+    in property <length> analysis-space;
+    property <bool> sharing: root.chat-space > 0px || root.analysis-space > 0px;
+    property <bool> hide-properties: root.chat-space > 0px && root.width < 1100px;
+    property <length> preview-left: root.chat-space > 0px ? root.chat-space + 16px
+        : root.sharing ? min(Editor.seats[1].x, root.width * 0.35) : 0px;
+    property <length> preview-right: root.analysis-space > 0px ? root.width - root.analysis-space - 16px
+        : root.hide-properties ? root.width - 8px : root.sharing ? max(Editor.seats[2].x - 8px, root.width * 0.68) : 0px;
+
     for seat in Editor.seats: Seat {
-        x: seat.x;
+        visible: !(seat.kind == PaneKind.media && root.chat-space > 0px)
+            && !(seat.kind == PaneKind.inspector && (root.analysis-space > 0px || root.hide-properties));
+        x: !root.sharing ? seat.x : seat.kind == PaneKind.preview ? root.preview-left
+            : seat.kind == PaneKind.inspector ? root.preview-right + 8px : seat.x;
         y: seat.y;
-        width: seat.width;
+        width: !root.sharing ? seat.width : seat.kind == PaneKind.preview ? root.preview-right - root.preview-left
+            : seat.kind == PaneKind.media ? root.preview-left - 16px
+            : seat.kind == PaneKind.inspector ? max(0px, root.width - root.preview-right - 16px) : seat.width;
         height: seat.height;
         kind: seat.kind;
         index: seat.index;
@@ -54,6 +237,7 @@ export component Workspace inherits Rectangle {
     // used; which one a gutter gets is a fact about its split, so it comes
     // down with the box rather than being decided here.
     for divider in Editor.dividers: Rectangle {
+        visible: !root.sharing || !divider.columns;
         x: divider.x;
         y: divider.y;
         width: divider.width;

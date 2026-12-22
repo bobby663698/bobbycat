@@ -859,9 +859,10 @@ pub fn mix_to_file_with(
     let mut encoder = audio
         .open()
         .map_err(|error| ffi::fail_said("open encoder", destination, error))?;
-    // PCM accepts variable-size frames. Use blocks rather than one sample
-    // per packet; run_mix keeps the final block's exact sample count.
-    let frame_size = if wav {
+    // PCM and Media Foundation AAC accept variable input (frame_size = 0).
+    // Feed full blocks, including one AAC-LC frame for the preroll below.
+    // run_mix keeps the final block's exact sample count.
+    let frame_size = if wav || codec_name == "aac_mf" {
         1024
     } else {
         encoder.frame_size().max(1)
@@ -915,6 +916,25 @@ pub fn mix_to_file_with(
             }
         }
     };
+
+    // Media Foundation emits no AAC preroll for the decoder's overlap.
+    // Give it one silent frame before zero on the encoder's 1/MIX_RATE
+    // clock. The real mix still starts at zero and ends at `samples`.
+    #[cfg(target_os = "windows")]
+    if codec_name == "aac_mf" && samples > 0 {
+        let mut preroll = Audio::new(
+            mix_format,
+            frame_size as usize,
+            ffmpeg::util::channel_layout::ChannelLayoutMask::STEREO,
+        );
+        preroll.set_rate(MIX_RATE);
+        preroll.data_mut(0).fill(0); // Packed stereo i16.
+        preroll.set_pts(Some(-i64::from(frame_size)));
+        encoder
+            .send_frame(&preroll)
+            .map_err(|error| ffi::fail("encode", destination, error))?;
+        drain(&mut encoder, &mut output)?;
+    }
 
     run_mix(
         clips,
@@ -999,6 +1019,8 @@ pub struct ClippingSpan {
 pub struct AudioMeasurement {
     /// Absolute sample peak. A value of 1 is 0 dBFS.
     pub sample_peak: f64,
+    /// Estimated intersample peak from the native EBU R128 meter, in linear units.
+    pub true_peak: Option<f64>,
     /// Integrated EBU R128 loudness. None for silence or windows under 400 ms.
     pub integrated_lufs: Option<f64>,
     /// Channel samples at or near digital full scale.
@@ -1091,6 +1113,7 @@ fn measure_mix_observing(
     let mut report = AudioMeasurement::default();
     let mut samples = 0_u64;
     let mut last = None;
+    let mut true_peak_complete = true;
     run_mix(
         clips,
         buses,
@@ -1107,6 +1130,14 @@ fn measure_mix_observing(
                 observe(at, report.record(at, pair, &mut last))?;
                 samples += 1;
             }
+            if let Some(value) = frame.metadata().get("lavfi.r128.true_peak")
+                && let Ok(peak) = value.parse::<f64>()
+                && peak.is_finite() && peak >= 0.0
+            {
+                report.true_peak = Some(report.true_peak.map_or(peak, |previous| previous.max(peak)));
+            } else {
+                true_peak_complete = false;
+            }
             if let Some(value) = frame.metadata().get("lavfi.r128.I")
                 && let Ok(lufs) = value.parse::<f64>()
                 && lufs.is_finite() && lufs > -70.0
@@ -1116,6 +1147,9 @@ fn measure_mix_observing(
             Ok(())
         },
     )?;
+    if !true_peak_complete || samples == 0 {
+        report.true_peak = None;
+    }
     if samples < u64::from(MIX_RATE) * 2 / 5 {
         report.integrated_lufs = None;
     }
@@ -1250,7 +1284,7 @@ fn run_mix(
 
     // The plan's `[out]` lands on the reader's own format before the sink.
     let graph_spec = mix_graph_from(&members, &heard, from, buses)?;
-    let meter = if meter { ",ebur128=metadata=1" } else { "" };
+    let meter = if meter { ",ebur128=metadata=1:peak=true" } else { "" };
     let spec = format!(
         "{graph_spec};[out]aformat=sample_fmts={format}:sample_rates={MIX_RATE}:channel_layouts=stereo{meter}[sink]"
     );
@@ -2432,6 +2466,52 @@ mod tests {
             assert!(audible, "{}: the tone is heard", codec.label());
         }
         std::fs::remove_dir_all(dir).expect("removes test files");
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_aac_keeps_the_first_pulse_and_sample_clock() {
+        use crate::{AudioDecoder, AudioOptions};
+
+        let dir = std::env::temp_dir().join(format!("concat-aac-start-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("creates a folder");
+        let source = dir.join("pulse.wav");
+        tone_wav(&source, 0.005);
+        // The entire opening pulse fits inside the first 1024 samples.
+        // A second pulse at sample 6000 catches a shifted or silent mix.
+        let pulses = [0.0, 0.125].map(|start| AudioClip {
+            path: source.clone(),
+            start,
+            duration: 0.005,
+            ..clip("")
+        });
+        let output = dir.join("pulses.m4a");
+        mix_to_file(&pulses, 0.25, &output).expect("saves AAC");
+        {
+            let input = ffmpeg::format::input(&output).expect("opens the mix");
+            let stream = input.stream(0).expect("has audio");
+            assert_eq!(stream.parameters().id(), ffmpeg::codec::Id::AAC);
+            assert_eq!(stream.time_base(), ffmpeg::Rational::new(1, MIX_RATE as i32));
+            assert_eq!(stream.start_time(), 0);
+            assert_eq!(stream.duration(), 12_000);
+        }
+        let options = AudioOptions {
+            channels: 1,
+            ..AudioOptions::default()
+        };
+        let mut pcm = Vec::new();
+        {
+            let mut decoder = AudioDecoder::open(&output, &options).expect("opens AAC");
+            while let Some(samples) = decoder.next_i16().expect("decodes AAC") {
+                pcm.extend(samples);
+            }
+        }
+        std::fs::remove_dir_all(dir).expect("removes test files");
+        assert!(pcm.len() >= 6240, "truncated AAC mix");
+        let audible = |slice: &[i16]| slice.iter().any(|s| s.unsigned_abs() > 2_000);
+        assert!(audible(&pcm[..240]), "opening pulse missing");
+        assert!(!audible(&pcm[1024..5700]), "unexpected audio between pulses");
+        assert!(audible(&pcm[6000..6240]), "second pulse shifted");
     }
 
     #[test]

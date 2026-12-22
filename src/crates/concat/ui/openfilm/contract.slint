@@ -29,6 +29,9 @@ export global OpenFilm {
     // 0 = films, 1 = tutorials. One strip, two lists, no third level.
     in-out property <int> community-tab: 0;
     in-out property <int> community-selected-index: -1;
+    in-out property <string> community-query;
+    in-out property <string> films-failure;
+    in-out property <string> tutorials-failure;
     in-out property <int> community-state: 2;
     in-out property <int> community-download-percent;
     in-out property <string> community-failure-reason;
@@ -90,6 +93,7 @@ export global OpenFilm {
 
     in-out property <string> reference-path;
     in-out property <[ReferencePair]> reference-pairs;
+    in-out property <string> reference-range;
     in-out property <int> reference-state;
     in-out property <string> reference-failure-reason;
     callback reference-pick();

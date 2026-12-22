@@ -402,6 +402,43 @@ fn picked_segment_accepts_only_current_indices_and_leaves_the_file_intact() {
     assert_eq!(std::fs::read_to_string(file).unwrap(), doc.to_string());
 }
 
+#[cfg(test)]
+#[test]
+fn tracking_preview_keeps_the_monitor_and_late_plans_stay_available() {
+    let (_root, mut studio, id) = crate::studio::seeded_studio();
+    let media = studio.clip(&id).unwrap().media_id.clone();
+    let revision = studio.edit_revision();
+    let one = |key: &str, opacity: f64| json!({"id":key,"title":key,"commands":[
+        {"op":"updateClip","clipId":id,"patch":{"opacity":opacity}}
+    ]});
+    for (script, count) in [(one("a", 0.3), 1), (json!([one("a", 0.3), one("b", 0.6)]), 2)] {
+        studio.preview_media(&media, 0);
+        let source = studio.source.as_mut().unwrap();
+        source.return_to_tracking = true;
+        let clips = source.clips.clone();
+        let pending = Pending {
+            thread: "local".into(), turn: "1".into(), goal: "review".into(),
+            script: script.to_string(), digest: digest(&studio).unwrap(),
+        };
+        let path = Path::new(studio.session.as_ref().unwrap().path());
+        let session = delivery::trial(path, pending.script.clone()).unwrap();
+        let mut pane = crate::panes::ai::AiPane::default();
+        let label = pane.deliver(&mut studio, pending, session).unwrap();
+        assert!(label.contains(crate::i18n::t("studio.askForCut").as_str()));
+        let source = studio.source.as_ref().unwrap();
+        assert!(source.return_to_tracking && std::sync::Arc::ptr_eq(&source.clips, &clips));
+        let hidden = pane.data(revision, studio.project());
+        assert!(!hidden.open && !hidden.previewing);
+        studio.close_source();
+        pane.update(crate::panes::ai::AiMsg::Open, &mut studio);
+        let plans = pane.data(studio.edit_revision(), studio.project());
+        assert!(plans.open);
+        assert_eq!(plans.offers.row_count(), count);
+        assert!(plans.offers.row_data(0).unwrap().adoptable);
+        assert_eq!(studio.edit_revision(), revision);
+    }
+}
+
 // History is display-only. A recoverable script comes from this project's
 // private journal and is rechecked against the saved revision on each use.
 pub(super) fn resume(ui: &CodexChat) {
@@ -460,11 +497,13 @@ fn start(ui: &CodexChat, studio: &Studio, pending: Pending, restoring: bool) {
             let mut pane = std::mem::take(&mut studio.ai);
             let outcome = pane.deliver(studio, pending.clone(), round);
             studio.ai = pane;
-            if let Err(why) = outcome {
-                failed(why);
-                return;
-            }
-            let label = pending.label();
+            let label = match outcome {
+                Ok(label) => label,
+                Err(why) => {
+                    failed(why);
+                    return;
+                }
+            };
             ui.set_script_status(label.as_str().into());
             if !restoring {
                 activity::script(&pending, "script/received", label, None);

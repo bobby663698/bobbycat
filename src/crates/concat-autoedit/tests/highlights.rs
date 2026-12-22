@@ -466,3 +466,295 @@ fn rough_cut_does_not_reuse_occupied_lanes() {
     assert_eq!(active.tracks.len(), 7);
     assert!(active.tracks[5..].iter().all(|t| t.role.is_none()));
 }
+
+#[test]
+fn indexed_rough_cut_uses_new_silent_timeline_and_undoes_once() {
+    use concat_autoedit::highlights::indexed_rough_cut;
+    let mut project = source();
+    project.media[0].name = "A".into();
+    let mut other = project.media[0].clone();
+    other.id = "m2".into();
+    other.path = "second.mp4".into();
+    other.name = "B".into();
+    other.duration = Some(6.0);
+    project.media.push(other);
+    let evidence = json!({"materialContext":{"indexedSources":{"records":[
+        {"mediaId":"m1","visual":{"shortlist":{"ranges":[
+            {"startUs":1_000_000_u64,"endUs":6_000_000_u64},
+            {"startUs":8_000_000_u64,"endUs":12_000_000_u64,"possibleSimilarToEarlier":true},
+            {"startUs":20_000_000_u64,"endUs":24_000_000_u64} ]}}},
+        {"mediaId":"m2","visual":{"shortlist":{"ranges":[
+            {"startUs":4_000_000_u64,"endUs":10_000_000_u64}]}}},
+        {"mediaId":"missing","visual":{"shortlist":{"ranges":[{"startUs":0,"endUs":6_000_000_u64}]}}}
+    ]}}});
+    let mut editor = Editor::from_document(&json!(project)).unwrap();
+    let before = editor.project().clone();
+    let candidate = indexed_rough_cut(&before, &evidence, 7.0).unwrap();
+    assert!(candidate.audio_assets.is_empty());
+    assert_eq!(editor.project(), &before);
+    editor.apply(candidate.as_batch()).unwrap();
+    let current = editor.project();
+    assert_eq!(current.timelines.len(), before.timelines.len()+1);
+    assert_eq!(current.timelines[0], before.timelines[0]);
+    assert_eq!(current.media.len(), before.media.len());
+    let clips = &current.active().clips;
+    assert_eq!(clips.len(), 3);
+    assert_eq!((clips[0].source_start,clips[0].duration,clips[0].start),(1.0,4.0,0.0));
+    assert_eq!((clips[1].source_start,clips[1].duration,clips[1].start),(4.0,2.0,4.0));
+    assert_eq!((clips[2].source_start,clips[2].duration,clips[2].start),(20.0,1.0,6.0));
+    assert!(clips.iter().all(|c| c.muted == Some(true)));
+    assert!(editor.undo());
+    assert_eq!(editor.project(), &before);
+}
+
+#[test]
+fn indexed_rough_cut_handles_missing_data_and_never_pads_its_target() {
+    use concat_autoedit::highlights::indexed_rough_cut;
+    let project = source();
+    assert!(indexed_rough_cut(&project, &json!({}), 30.0).is_err());
+    assert!(indexed_rough_cut(&project, &json!({}), f64::NAN).is_err());
+    let data = json!({"materialContext":{"indexedSources":{"records":[
+        {"mediaId":"m1","visual":{"shortlist":{"ranges":[{"startUs":0,"endUs":1_000_000_u64}]}}}
+    ]}}});
+    let candidate = indexed_rough_cut(&project, &data, 30.0).unwrap();
+    let Command::InsertDesignClips { clips, .. } = &candidate.commands[1] else { panic!("expected clips") };
+    assert_eq!(clips.len(),1);
+    assert_eq!(clips[0].clip.duration,1.0);
+}
+
+#[test]
+fn reference_paced_visual_rough_cut_bounds_caps_and_never_pads() {
+    use concat_autoedit::highlights::indexed_rough_cut_with_cap;
+    let project = source();
+    let data = json!({"materialContext":{"indexedSources":{"records":[
+        {"mediaId":"m1","visual":{"shortlist":{"ranges":[
+            {"startUs":0,"endUs":4_000_000_u64},
+            {"startUs":5_000_000_u64,"endUs":10_000_000_u64}
+        ]}}}
+    ]}}});
+    for invalid in [f64::NAN, f64::INFINITY, 0.49, 4.01] {
+        assert!(indexed_rough_cut_with_cap(&project, &data, 30.0, invalid).is_err());
+    }
+    let mut editor = Editor::from_document(&json!(project)).unwrap();
+    let before = editor.project().clone();
+    let candidate = indexed_rough_cut_with_cap(&before, &data, 30.0, 1.0).unwrap();
+    editor.apply(candidate.as_batch()).unwrap();
+    let current = editor.project();
+    assert_eq!(current.timelines[0], before.timelines[0]);
+    assert_eq!(current.media.len(), before.media.len());
+    assert_eq!(current.active().clips.len(), 2);
+    assert!(current.active().clips.iter().all(|clip| clip.duration == 1.0 && clip.muted == Some(true)));
+    assert!(editor.undo());
+    assert_eq!(editor.project(), &before);
+}
+
+#[test]
+fn reference_pattern_cut_exact_duration_and_no_overlapping_or_repeated_ranges() {
+    use concat_autoedit::highlights::indexed_rough_cut_with_pattern;
+    let project = source();
+    let evidence = json!({"materialContext":{"indexedSources":{"records":[
+        {"mediaId":"m1","visual":{"shortlist":{"ranges":[
+            {"startUs":0,"endUs":2_000_000_u64},
+            {"startUs":1_000_000_u64,"endUs":4_000_000_u64},
+            {"startUs":4_000_000_u64,"endUs":8_000_000_u64}
+        ]}}}
+    ]}}});
+    let mut editor = Editor::from_document(&json!(project)).unwrap();
+    let before = editor.project().clone();
+    let candidate = indexed_rough_cut_with_pattern(&before, &evidence, 4.0, &[1.0,3.0]).unwrap();
+    editor.apply(candidate.as_batch()).unwrap();
+    let clips = &editor.project().active().clips;
+    assert_eq!(clips.len(),2);
+    assert_eq!((clips[0].source_start, clips[0].duration),(0.0,1.0));
+    assert_eq!((clips[1].source_start, clips[1].duration, clips[1].start),(4.0,3.0,1.0));
+    assert!(clips.iter().all(|clip| clip.muted == Some(true)));
+    assert_eq!(editor.project().timelines[0],before.timelines[0]);
+    assert!(editor.undo());
+    assert_eq!(editor.project(),&before);
+    assert!(indexed_rough_cut_with_pattern(&before,&evidence,6.0,&[1.0,2.0,3.0]).is_err());
+    assert!(indexed_rough_cut_with_pattern(&before,&evidence,4.0,&[1.0,2.0]).is_err());
+}
+
+#[test]
+fn dialogue_rough_cut_keeps_complete_cues_audio_and_subtitles_with_one_undo() {
+    use concat_autoedit::highlights::{DialogueCue,indexed_dialogue_cut};
+    let project = source();
+    let cues = vec![
+        DialogueCue { media_id:"m1".into(),audio_stream:1,start:1.0,end:3.0,text:"第一句。".into(),words:Vec::new() },
+        DialogueCue { media_id:"m1".into(),audio_stream:1,start:5.0,end:8.0,text:"第二句，不删字。".into(),words:Vec::new() },
+        DialogueCue { media_id:"m1".into(),audio_stream:1,start:9.0,end:11.0,text:"第三句。".into(),words:Vec::new() }
+    ];
+    let mut editor = Editor::from_document(&json!(project)).unwrap();
+    let before = editor.project().clone();
+    let candidate = indexed_dialogue_cut(&before,&cues,6.0).unwrap();
+    assert_eq!(candidate.audio_assets,vec!["m1"]);
+    editor.apply(candidate.as_batch()).unwrap();
+    let current=editor.project();
+    assert_eq!(current.timelines[0],before.timelines[0]);
+    let cut=current.active();
+    let video: Vec<_> = cut.clips.iter().filter(|c|c.kind==ClipKind::Video).collect();
+    let captions: Vec<_> = cut.clips.iter().filter(|c|c.kind==ClipKind::Text).collect();
+    assert_eq!(video.len(),2);
+    assert_eq!(captions.len(),2);
+    assert_eq!(cut.duration(),5.0);
+    assert_eq!((video[1].start,video[1].source_start,video[1].duration),(2.0,5.0,3.0));
+    assert!(video.iter().all(|c|c.audio_stream==Some(1) && c.muted!=Some(true)));
+    assert_eq!(captions[1].text.as_ref().unwrap().content,"第二句，不删字。");
+    assert_eq!(captions[1].offset_y,0.35);
+    assert_eq!(captions[1].start,2.0);
+    assert!(editor.undo());
+    assert_eq!(editor.project(),&before);
+    assert!(indexed_dialogue_cut(&before,&cues,1.0).is_err());
+}
+
+#[test]
+fn dialogue_rough_cut_rejects_pending_timing_and_stale_or_overlapping_cues() {
+    use concat_autoedit::highlights::{DialogueCue,indexed_dialogue_cut};
+    let mut project=source();
+    let cues = vec![
+        DialogueCue { media_id:"m1".into(),audio_stream:1,start:0.0,end:2.0,text:"一".into(),words:Vec::new() },
+        DialogueCue { media_id:"m1".into(),audio_stream:1,start:1.5,end:4.0,text:"重叠".into(),words:Vec::new() },
+        DialogueCue { media_id:"missing".into(),audio_stream:1,start:5.0,end:6.0,text:"缺失".into(),words:Vec::new() },
+        DialogueCue { media_id:"m1".into(),audio_stream:1,start:59.0,end:62.0,text:"越界".into(),words:Vec::new() }
+    ];
+    let candidate=indexed_dialogue_cut(&project,&cues,10.0).unwrap();
+    let Command::InsertDesignClips {clips,..}=&candidate.commands[1] else {panic!("expected clips")};
+    assert_eq!(clips.len(),2);
+    project.extra.insert("timing_review_required".into(),json!(["m1"]));
+    assert!(indexed_dialogue_cut(&project,&cues,10.0).is_err());
+}
+
+#[test]
+fn dialogue_captions_use_timed_boundaries_without_changing_sound() {
+    use concat_autoedit::highlights::{DialogueCue,DialogueWord,indexed_dialogue_cut};
+    let project=source();
+    let text="第一句。 第二句。 第三句。";
+    let words=vec![
+        DialogueWord{first:0,end_char:4,start_seconds:0.0,end_seconds:1.8},
+        DialogueWord{first:5,end_char:9,start_seconds:2.5,end_seconds:4.5},
+        DialogueWord{first:10,end_char:14,start_seconds:5.0,end_seconds:6.8},
+    ];
+    let cue=DialogueCue{media_id:"m1".into(),audio_stream:1,start:0.0,end:7.0,text:text.into(),words};
+    let candidate=indexed_dialogue_cut(&project,&[cue],10.0).unwrap();
+    let Command::InsertDesignClips{clips,..}=&candidate.commands[1] else {panic!("expected design")};
+    let video:Vec<_>=clips.iter().filter(|entry| entry.clip.kind==ClipKind::Video).collect();
+    let captions:Vec<_>=clips.iter().filter(|entry| entry.clip.kind==ClipKind::Text).collect();
+    assert_eq!(video.len(),1);
+    assert_eq!(video[0].clip.duration,7.0);
+    assert_eq!(captions.len(),3);
+    let joined=captions.iter().map(|entry| entry.clip.text.as_ref().unwrap().content.as_str()).collect::<String>();
+    assert_eq!(joined,text);
+    assert_eq!(captions[1].clip.start,2.5);
+    assert_eq!(captions[2].clip.start,5.0);
+}
+
+#[test]
+fn dialogue_b_roll_retains_voice_captions_layers_and_undo() {
+    use concat_autoedit::highlights::{DialogueCue, add_dialogue_b_roll, indexed_dialogue_cut};
+    let mut project = source();
+    let mut b = project.media[0].clone();
+    b.id = "m2".into();
+    b.path = "cutaway.mp4".into();
+    b.duration = Some(8.0);
+    project.media.push(b);
+    let mut editor = Editor::from_document(&json!(project)).unwrap();
+    let before = editor.project().clone();
+    let speech = indexed_dialogue_cut(&before, &[
+        DialogueCue { media_id: "m1".into(), audio_stream: 1, start: 1.0, end: 6.0,
+            text: "原声一".into(), words: Vec::new() },
+        DialogueCue { media_id: "m1".into(), audio_stream: 1, start: 8.0, end: 13.0,
+            text: "原声二".into(), words: Vec::new() },
+    ], 10.0).unwrap();
+    let evidence = json!({"materialContext":{"indexedSources":{"records":[
+        {"mediaId":"m2","visual":{"shortlist":{"ranges":[
+            {"startUs":1_000_000_u64,"endUs":3_000_000_u64},
+            {"startUs":2_000_000_u64,"endUs":4_000_000_u64},
+            {"startUs":4_000_000_u64,"endUs":6_000_000_u64,"possibleSimilarToEarlier":true}
+        ]}}}
+    ]}}});
+    assert!(add_dialogue_b_roll(&before, &json!({}), speech.clone(), "m2").is_err());
+    assert!(add_dialogue_b_roll(&before, &evidence, speech.clone(), "m1").is_err());
+    let candidate = add_dialogue_b_roll(&before, &evidence, speech.clone(), "m2").unwrap();
+    let Command::InsertDesignClips { clips: original, .. } = &speech.commands[1] else { panic!() };
+    let Command::InsertDesignClips { clips, .. } = &candidate.commands[1] else { panic!() };
+    assert_eq!(candidate.audio_assets, speech.audio_assets);
+    assert_eq!(clips.len(), original.len() + 1);
+    for (actual, expected) in clips.iter().zip(original) {
+        assert_eq!(actual.clip, expected.clip);
+    }
+    editor.apply(candidate.as_batch()).unwrap();
+    let current = editor.project();
+    assert_eq!(current.timelines[0], before.timelines[0]);
+    assert_eq!(current.active().duration(), 10.0);
+    let timeline = current.active();
+    let voice = timeline.clips.iter().find(|c| c.media_id == "m1").unwrap();
+    let b = timeline.clips.iter().find(|c| c.media_id == "m2").unwrap();
+    let caption = timeline.clips.iter().find(|c| c.kind == ClipKind::Text).unwrap();
+    let lane = |id: &str| timeline.tracks.iter().position(|t| t.id == id).unwrap();
+    assert!(lane(&voice.track_id) < lane(&b.track_id));
+    assert!(lane(&b.track_id) < lane(&caption.track_id));
+    assert_eq!((b.start, b.source_start, b.duration), (1.5, 1.0, 2.0));
+    assert_eq!(b.muted, Some(true));
+    assert!(voice.muted != Some(true));
+    assert!(editor.undo());
+    assert_eq!(editor.project(), &before);
+}
+
+#[test]
+fn dialogue_pause_cut_requires_actual_quiet_and_preserves_all_text_and_source_words() {
+    use concat_autoedit::highlights::{DialogueCue,DialogueWord,indexed_dialogue_pause_cut};
+    let project=source();
+    let cue=DialogueCue{media_id:"m1".into(),audio_stream:1,start:0.0,end:8.0,
+        text:"first second third".into(),words:vec![
+            DialogueWord{first:0,end_char:5,start_seconds:0.2,end_seconds:0.8},
+            DialogueWord{first:6,end_char:12,start_seconds:3.0,end_seconds:3.8},
+            DialogueWord{first:13,end_char:18,start_seconds:6.0,end_seconds:6.7},
+        ]};
+    assert!(indexed_dialogue_pause_cut(&project,&[cue.clone()],7.0,|_|Ok(vec![])).is_err());
+    // A detected quiet run outside both word margins cannot nominate a cut.
+    assert!(indexed_dialogue_pause_cut(&project,&[cue.clone()],7.0,|_|Ok(vec![(0.0,0.5)])).is_err());
+    // With a six-second budget we must not take only the first part of the cue.
+    assert!(indexed_dialogue_pause_cut(&project,&[cue.clone()],6.0,|_|Ok(vec![(1.0,2.7)])).is_err());
+    let mut bad=cue.clone();
+    bad.words.remove(1);
+    assert!(indexed_dialogue_pause_cut(&project,&[bad],7.0,|_|panic!("unverified timing")).is_err());
+    let mut editor=Editor::from_document(&json!(project)).unwrap();
+    let before=editor.project().clone();
+    let candidate=indexed_dialogue_pause_cut(&before,&[cue.clone()],7.0,|_|Ok(vec![(1.0,2.7)])).unwrap();
+    assert_eq!(candidate.audio_assets,vec!["m1"]);
+    editor.apply(candidate.as_batch()).unwrap();
+    let current=editor.project();
+    assert_eq!(current.timelines[0],before.timelines[0]);
+    let cut=current.active();
+    let videos:Vec<_>=cut.clips.iter().filter(|clip|clip.kind==ClipKind::Video).collect();
+    assert_eq!(videos.len(),2);
+    assert_eq!((videos[0].start,videos[0].source_start,videos[0].duration),(0.0,0.0,1.0));
+    assert_eq!((videos[1].start,videos[1].source_start),(1.0,2.7));
+    assert!((videos[1].duration-5.3).abs()<1e-8);
+    assert!((cut.duration()-6.3).abs()<1e-8);
+    assert!(videos.iter().all(|v|v.audio_stream==Some(1)&&v.muted!=Some(true)));
+    let captions:Vec<_>=cut.clips.iter().filter(|clip|clip.kind==ClipKind::Text).collect();
+    let text=captions.iter().map(|clip|clip.text.as_ref().unwrap().content.as_str()).collect::<String>();
+    assert_eq!(text,cue.text);
+    assert_eq!((captions[0].start,captions[0].duration),(0.0,1.0));
+    assert_eq!(captions[1].start,1.0);
+    let mut words=Vec::new();
+    for caption in &captions {
+        let text=caption.text.as_ref().unwrap();
+        let chars:Vec<_>=text.content.chars().collect();
+        let highlight=text.highlight.as_ref().unwrap();
+        assert!(!highlight.enabled);
+        for token in &highlight.tokens {
+            assert_eq!(token.origin,concat_project::caption_timing::TimingOrigin::Recognizer);
+            words.push((chars[token.first..token.end].iter().collect::<String>(),
+                caption.start+token.start,caption.start+token.stop));
+        }
+    }
+    assert_eq!(words.iter().map(|word|word.0.as_str()).collect::<Vec<_>>(),vec!["first","second","third"]);
+    for (word,(start,stop)) in words.iter().zip([(0.2,0.8),(1.3,2.1),(4.3,5.0)]) {
+        assert!((word.1-start).abs()<1e-8 && (word.2-stop).abs()<1e-8);
+    }
+    assert!(captions.iter().all(|clip|clip.start+clip.duration<=cut.duration()+1e-8));
+    assert!(editor.undo());
+    assert_eq!(editor.project(),&before);
+}

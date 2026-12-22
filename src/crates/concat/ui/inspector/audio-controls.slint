@@ -96,48 +96,61 @@ export component GainFader inherits VerticalLayout {
     padding-right: Theme.pad;
     spacing: 2px;
 
-    HorizontalLayout {
-        spacing: 8px;
+    header := Rectangle {
+        property <bool> stacked: self.width < mute.width + caption.preferred-width
+            + actions.preferred-width + 16px;
+        min-width: 44px;
+        height: self.stacked ? mute.height + 2px + Theme.h : Theme.h;
 
-        VerticalLayout {
-            alignment: center;
-            MuteButton {
-                muted: root.muted;
-                clicked => {
-                    if (root.muted) {
-                        root.settle(root.unmuted <= -60 ? 0 : root.unmuted);
-                    } else {
-                        root.unmuted = root.value;
-                        root.settle(-60);
-                    }
+        mute := MuteButton {
+            x: 0;
+            y: header.stacked ? 0px : (parent.height - self.height) / 2;
+            muted: root.muted;
+            clicked => {
+                if (root.muted) {
+                    root.settle(root.unmuted <= -60 ? 0 : root.unmuted);
+                } else {
+                    root.unmuted = root.value;
+                    root.settle(-60);
                 }
             }
         }
 
-        Text {
+        caption := Text {
+            x: mute.width + 8px;
+            y: 0;
+            width: (header.stacked ? parent.width : actions.x - 8px) - self.x;
+            height: header.stacked ? mute.height : parent.height;
             text: root.label;
             color: Theme.fg;
             font-size: Theme.fs;
             font-weight: Theme.weight-title;
             vertical-alignment: center;
+            overflow: elide;
         }
 
-        Rectangle { horizontal-stretch: 1; }
+        actions := HorizontalLayout {
+            x: parent.width - self.width;
+            y: parent.height - self.height;
+            width: Math.min(parent.width, self.preferred-width);
+            height: Theme.h;
+            spacing: 8px;
 
-        NumberField {
-            width: 84px;
-            value <=> root.value;
-            minimum: -60;
-            maximum: 24;
-            step: 0.5;
-            precision: 1;
-            unit: "dB";
-            changed(v) => { root.changed(v); }
-        }
+            NumberField {
+                preferred-width: 84px;
+                value <=> root.value;
+                minimum: -60;
+                maximum: 24;
+                step: 0.5;
+                precision: 1;
+                unit: "dB";
+                changed(v) => { root.changed(v); }
+            }
 
-        if root.keyable: VerticalLayout {
-            alignment: center;
-            KeyCluster { field: root.field; }
+            if root.keyable: VerticalLayout {
+                alignment: center;
+                KeyCluster { field: root.field; }
+            }
         }
     }
 
@@ -247,6 +260,11 @@ export component GainFader inherits VerticalLayout {
             { at: -6, text: "-6" }, { at: 0, text: "0" }, { at: 6, text: "+6" },
             { at: 12, text: "+12" }, { at: 24, text: "+24" },
         ]: Text {
+            // The boost marks share just the last quarter of the travel.
+            visible: mark.at == 6 ? fader.usable >= 272px
+                : mark.at == 12 ? fader.usable >= 184px
+                : mark.at == -6 ? fader.usable >= 136px
+                : mark.at != -12 || fader.usable >= 100px;
             x: Fmt.clamp(fader.inset / 1px + fader.usable / 1px * root.place(mark.at)
                 - self.preferred-width / 1px / 2, 0, (parent.width - self.preferred-width) / 1px) * 1px;
             y: 0;
@@ -441,16 +459,21 @@ component FadePane inherits Rectangle {
 }
 
 /// A fade's name and its seconds, under its pane.
-component FadeFigure inherits HorizontalLayout {
+component FadeFigure inherits Rectangle {
     in property <string> label;
     in-out property <float> seconds;
     in property <float> maximum;
     callback changed(seconds: float);
 
-    spacing: 6px;
+    property <bool> stacked: root.width < 128px;
+    min-width: 44px;
+    height: root.stacked ? Theme.h + 18px : Theme.h;
 
     Text {
-        horizontal-stretch: 1;
+        x: 0;
+        y: 0;
+        width: root.stacked ? root.width : root.width - 82px;
+        height: root.stacked ? 18px : root.height;
         text: root.label;
         color: Theme.fg-muted;
         font-size: Theme.fs;
@@ -459,7 +482,9 @@ component FadeFigure inherits HorizontalLayout {
     }
 
     NumberField {
-        width: 76px;
+        x: root.width - self.width;
+        y: root.height - self.height;
+        width: root.stacked ? root.width : 76px;
         value <=> root.seconds;
         minimum: 0;
         maximum: root.maximum;

@@ -185,6 +185,7 @@ impl Studio {
         let Some(asset) = self.media.other(id).cloned() else {
             return false;
         };
+        let card = asset.id.clone();
         let timeline = self.timeline().id.clone();
         crate::host::spawn_long_in_project(
             move || prepare(asset),
@@ -203,40 +204,57 @@ impl Studio {
                         return;
                     }
                 };
-                let existing = studio
-                    .project()
-                    .media
-                    .iter()
-                    .find(|m| m.path == item.path)
-                    .map(|m| m.id.clone());
-                let media_id = if let Some(existing) = existing {
-                    existing
-                } else {
-                    let first = studio.project().media.len();
-                    let path = item.path.clone();
-                    let Some(id) = studio.apply(Command::AddMedia { item }) else {
-                        return;
-                    };
-                    if let (Some(session), Some(receipt)) = (&mut studio.session, credit) {
-                        session.finish_community_import(first, &HashMap::from([(path, receipt)]));
-                    }
-                    id
-                };
-                let command = match track_id {
-                    Some(track_id) => Command::AddClip {
-                        media_id,
-                        track_id,
-                        start,
-                        ripple: true,
-                    },
-                    None => Command::AddClipAtFirstFree { media_id, start },
-                };
-                if let Some(created) = studio.apply(command) {
-                    studio.selection = vec![created];
-                }
+                studio.insert_library_item(&card, track_id, start, item, credit);
             },
         );
         true
+    }
+
+    fn insert_library_item(
+        &mut self,
+        card: &str,
+        track_id: Option<String>,
+        start: f64,
+        item: concat_project::commands::NewMedia,
+        credit: Option<Value>,
+    ) {
+        self.flush_commit();
+        let Some(session) = self.session.as_ref() else { return };
+        let first_new = session.project().media.len();
+        let path = item.path.clone();
+        let existing = session.project().media.iter().find(|m| {
+            m.path == path || cfg!(windows)
+                && m.path.replace('\\', "/").eq_ignore_ascii_case(&path.replace('\\', "/"))
+        });
+        let previous = track_id.is_none()
+            .then(|| (self.selection.clone(), self.timeline().clips.is_empty()));
+        let place = |media_id| match track_id {
+            Some(track_id) => Command::AddClip { media_id, track_id, start, ripple: true },
+            None => Command::AddClipAtFirstFree { media_id, start },
+        };
+        let command = if let Some(media) = existing {
+            place(media.id.clone())
+        } else {
+            // Use the live editor's ID allocation, even after undo. Only the batch commits.
+            let add = Command::AddMedia { item };
+            let scratch = match session.preview_manual_batch(&[], vec![add.clone()]) {
+                Ok(project) => project,
+                Err(error) => {
+                    self.notify(&error, true);
+                    return;
+                }
+            };
+            let Some(media) = scratch.media.get(first_new) else { return };
+            Command::Batch { commands: vec![add, place(media.id.clone())] }
+        };
+        let Some(created) = self.apply(command) else { return };
+        if let (Some(session), Some(receipt)) = (&mut self.session, credit) {
+            session.finish_community_import(first_new, &HashMap::from([(path, receipt)]));
+        }
+        self.selection = vec![created];
+        if let Some((selection, first_clip)) = previous {
+            self.finish_media_insert(selection, first_clip, Some(card));
+        }
     }
 }
 
@@ -286,6 +304,53 @@ mod tests {
         bin.filter = MediaFilter::All;
         assert!(bin.by_row(&project, 22).is_none());
         assert!(bin.visible(&project).is_empty());
+    }
+
+    #[test]
+    fn library_insert_and_undo_restore_selection_view_and_credited_media_in_one_step() {
+        let (root, mut studio, selected) = crate::studio::seeded_studio();
+        let path = root.path().join("library.png");
+        image::RgbaImage::new(16, 16).save(&path).unwrap();
+        let item = media::probe(path.to_str().unwrap()).unwrap().to_new_media();
+        let credit = json!({"credit":"Alice","license":"CC-BY-4.0","sha256":digest(&path).unwrap()});
+        let card = "bobbycat-project-1";
+        studio.lanes.width = 650.0;
+        studio.lanes.scroll_left = 0.25;
+        let view = |s: &Studio| (s.playhead, s.lanes.scroll_left, s.lanes.seconds_per_pixel);
+        let before = studio.project().clone();
+        let initial_view = view(&studio);
+        studio.insert_library_item(card, Some("gone".into()), 0.0, item.clone(), None);
+        assert_eq!(studio.project(), &before);
+        assert!(!studio.session.as_ref().unwrap().can_undo());
+
+        studio.preview_file(card, "library.png", &path);
+        assert_eq!(studio.source.as_ref().unwrap().card, card);
+        studio.insert_library_item(card, None, 0.0, item.clone(), Some(credit.clone()));
+        assert!(studio.source.is_none());
+        assert_eq!(view(&studio), initial_view);
+        let inserted = studio.selection[0].clone();
+        let media_id = studio.clip(&inserted).unwrap().media_id.clone();
+        assert_eq!(studio.project().media.len(), before.media.len() + 1);
+        assert_eq!(studio.project().media_by_id(&media_id).unwrap().extra["community"], credit);
+        studio.undo();
+        assert_eq!(studio.project(), &before);
+        assert_eq!(studio.selection, vec![selected]);
+        assert_eq!(view(&studio), initial_view);
+        assert!(!studio.session.as_ref().unwrap().can_undo());
+        studio.redo();
+        assert_eq!(studio.clip(&inserted).unwrap().media_id, media_id);
+        assert_eq!(studio.project().media_by_id(&media_id).unwrap().extra["community"], credit);
+
+        // A later use owns only its clip, and must leave a newer preview alone.
+        let after = studio.project().clone();
+        studio.preview_file("newer", "library.png", &path);
+        studio.insert_library_item(card, None, 0.0, item, None);
+        assert_eq!(studio.source.as_ref().unwrap().card, "newer");
+        assert_eq!(studio.project().media.len(), after.media.len());
+        assert_eq!(studio.timeline().clips.len(), after.active().clips.len() + 1);
+        studio.undo();
+        assert_eq!(studio.project(), &after);
+        studio.close_source();
     }
 
     #[test]

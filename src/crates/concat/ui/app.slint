@@ -64,13 +64,13 @@ import { ClipAttributeData, ClipAttributeValues, ClipAttributesDialog } from "di
 import { ClipAudioReviewData, ClipAudioReviewDialog } from "dialogs/clip-audio-review.slint";
 import { TrackingData, TrackingDialog } from "dialogs/tracking.slint";
 import { SeriesDesignTemplates, SeriesDesignTemplatesData, SeriesDesignTemplateRow } from "dialogs/series-design-templates.slint";
-import { SeriesProjectTemplates, SeriesProjectTemplatesData, SeriesProjectTemplateRow, SeriesProjectSlotRow } from "dialogs/series-project-templates.slint";
+import { SeriesProjectTemplates, SeriesProjectTemplatesData, SeriesProjectTemplateRow, SeriesProjectSlotRow, TemplateSearch, TemplateMatches } from "dialogs/series-project-templates.slint";
 import { ProjectHistoryData, ProjectHistoryDialog } from "dialogs/project-history.slint";
 import { StorageData, StorageDialog } from "dialogs/storage.slint";
 import { MediaTagsDialog } from "dialogs/media-tags.slint";
 import { ClapAudioData, ClapAudioDialog } from "dialogs/clap-audio.slint";
 import { SeriesBrandKit, SeriesBrandKitData } from "dialogs/series-brand-kit.slint";
-import { AgentPill } from "openfilm/agent-pill.slint";
+import { Tip, Tips } from "primitives/tooltip.slint";
 import { CodexAttachment, CodexChat, CodexChatMessage, CodexChatPanel, CodexProgress } from "openfilm/codex-chat.slint";
 import { CommunityPanel } from "openfilm/community-panel.slint";
 import { SessionRail } from "openfilm/session-rail.slint";
@@ -110,7 +110,8 @@ import { CaptionAssist, CaptionAssistToken } from "dialogs/caption-assist.slint"
 import { Editorial, EditorialData, EditorialDialog, EditorialMulticamAction, EditorialMulticamData, EditorialReviewAction, EditorialReviewRow, EditorialRow, EditorialRuleAction, EditorialRuleData, EditorialSuggestion, EditorialSuggestionAction, EditorialTab } from "dialogs/editorial.slint";
 import { Meters } from "timeline/vu-meter.slint";
 import { MotionPose, MotionTile, MotionTiles } from "inspector/motion-picker.slint";
-import { Workspace } from "workspace/workspace.slint";
+import { Seat } from "workspace/seat.slint";
+import { Workspace, AnalysisDrawer } from "workspace/workspace.slint";
 import {
     Backdrop,
     BackdropData,
@@ -256,7 +257,7 @@ export {
     PluginData,
     PluginsSheetData,
     TrackingData,
-    SeriesProjectTemplatesData, SeriesProjectTemplateRow, SeriesProjectSlotRow,
+    SeriesProjectTemplatesData, SeriesProjectTemplateRow, SeriesProjectSlotRow, TemplateSearch, TemplateMatches,
     SeriesDesignTemplatesData, SeriesDesignTemplateRow, SeriesBrandKitData, DuckingAction, DuckingData, DuckingRange,
     AiData,
 }
@@ -305,10 +306,30 @@ export component App inherits Window {
     // is dropped. Nothing walks up to `keys`, so every shortcut is dead
     // until a press lands on a pane's floor. Each of those teardowns hands
     // the focus back here on the way out.
-    property <bool> codex-chat-open: true;
+    property <bool> codex-chat-requested: true;
+    property <bool> codex-chat-explicit: false;
+    property <length> editor-width: max(0px, root.width - root.safe-area-insets.left - root.safe-area-insets.right);
+    property <length> chat-width: CodexChat.panel-width > 0px
+        ? min(640px, max(304px, CodexChat.panel-width))
+        : min(344px, max(304px, root.editor-width * 0.24));
+    property <length> editor-rail-width: root.rail-can-dock
+        ? ((root.rail-can-expand && root.rail-visible) || root.rail-overlay-open
+            ? min(root.rail-width, max(180px, root.editor-width - 900px - Theme.gap)) : 56px)
+        : min(root.rail-width, 280px);
+    property <length> editor-left-offset: root.rail-can-dock && root.active-rail-visible
+        ? (root.rail-overlay-open ? 56px : root.editor-rail-width) + Theme.gap : 0px;
+    property <bool> chat-can-dock: root.editor-width >= 900px + root.chat-width + root.editor-left-offset + Theme.gap;
+    property <bool> codex-chat-open: false;
+    property <bool> auto-chat: root.chat-can-dock && CodexChat.connection == 2;
+    changed auto-chat => {
+        if (!root.on-start && root.codex-chat-requested && !root.codex-chat-explicit) {
+            root.codex-chat-open = root.auto-chat;
+            if (!root.codex-chat-open) { keys.focus(); }
+        }
+    }
     property <bool> rail-visible: false;
     in-out property <length> rail-width: 216px;
-    property <bool> rail-can-dock: root.width >= 900px + 48px + Theme.gap;
+    property <bool> rail-can-dock: root.width >= 900px + 56px + Theme.gap;
     property <bool> rail-can-expand: root.width >= 900px + 180px + Theme.gap;
     property <bool> rail-overlay-open;
     property <bool> active-rail-visible: root.rail-can-dock || root.rail-overlay-open;
@@ -319,6 +340,38 @@ export component App inherits Window {
     }
 
     property <bool> community-visible;
+    property <bool> chat-visible: !root.community-visible && CodexChat.available && root.codex-chat-open;
+    property <length> work-width: root.editor-width - root.editor-left-offset;
+    // The chat composer needs more height than the analysis results.
+    property <bool> standard-layout: Editor.seats.length == 4
+        && Editor.seats[0].kind == PaneKind.media && Editor.seats[1].kind == PaneKind.preview
+        && Editor.seats[2].kind == PaneKind.inspector && Editor.seats[3].kind == PaneKind.timeline
+        && Editor.seats[0].y == Editor.seats[1].y && Editor.seats[1].y == Editor.seats[2].y
+        && Editor.seats[3].x == Editor.seats[0].x && Editor.seats[3].y > Editor.seats[0].y
+        && (!root.chat-visible || Editor.seats[0].height >= 290px) && root.work-width >= 870px;
+    property <bool> chat-overlay: root.chat-visible && !root.standard-layout && !root.chat-can-dock;
+    property <bool> analysis-requested: Panes.analysis-open;
+    property <bool> can-share-panels: root.standard-layout && root.work-width >= 1100px;
+    changed analysis-requested => {
+        if (!root.analysis-requested) { Tips.close(); }
+        if (root.analysis-requested && root.chat-visible && !root.can-share-panels) { root.close-codex-chat(); }
+    }
+    property <bool> analysis-overlay: root.analysis-requested && !root.community-visible && !root.chat-visible
+        && !root.standard-layout && root.work-width < 1290px;
+    changed analysis-overlay => { if (root.analysis-overlay) { keys.focus(); } }
+
+    // A temporary drawer can cover an inspector without removing its seat.
+    in property <bool> inspector-in-layout;
+    property <bool> chat-covers-inspector: root.chat-overlay
+        || (root.standard-layout && root.chat-visible && !root.can-share-panels);
+    property <bool> analysis-covers-inspector: root.analysis-overlay
+        || (root.standard-layout && root.analysis-requested);
+
+    function close-analysis() {
+        Panes.analysis-open = false;
+        keys.focus();
+    }
+
     function leave-community() {
         root.community-visible = false;
         keys.focus();
@@ -327,10 +380,14 @@ export component App inherits Window {
     function show-codex-chat() {
         root.community-visible = false;
         root.rail-overlay-open = false;
+        root.codex-chat-requested = true;
+        root.codex-chat-explicit = true;
         root.codex-chat-open = true;
     }
 
     function close-codex-chat() {
+        root.codex-chat-requested = false;
+        root.codex-chat-explicit = false;
         root.codex-chat-open = false;
         // Escape (or the X button) closes the sidebar. Hand the key focus
         // back to the window's shortcut scope, not to the title-bar button:
@@ -346,16 +403,19 @@ export component App inherits Window {
     }
 
     changed on-start => {
+        Panes.analysis-open = false;
         root.community-visible = false;
         if (root.on-start) {
+            root.codex-chat-requested = false;
+            root.codex-chat-explicit = false;
             root.codex-chat-open = false;
             root.rail-overlay-open = false;
         } else {
             keys.focus();
-            // Open the Codex panel docked at the left as soon as a project
-            // loads. The panel itself renders the Connect button while the
-            // app-server is down, so no user action is needed to get here.
-            root.codex-chat-open = true;
+            // Connect in the background; only a ready session may auto-dock.
+            root.codex-chat-requested = true;
+            root.codex-chat-explicit = false;
+            root.codex-chat-open = root.auto-chat;
             CodexChat.connect();
         }
     }
@@ -363,11 +423,20 @@ export component App inherits Window {
         || root.project-sheet.open || root.project-history.open || root.storage.open || root.clap-audio.open || root.captions.open || root.speech.open || Editor.media-tags-id != ""
         || root.start.composing || root.new-voice.open || root.clip-attributes.open
         || root.clip-audio-review.open || Editorial.data.open;
-    out property <bool> keyboard-modal-open: root.community-visible || root.clip-attributes.open || root.project-history.open
+    out property <bool> keyboard-modal-open: root.community-visible || root.analysis-overlay
+        || root.clip-attributes.open || root.project-history.open
         || Editor.media-tags-id != "" || Editorial.data.open || root.ai.open;
     property <bool> tracking-preview-open:
         !root.tracking.open && root.tracking.proposal && SourcePreview.open;
-    property <bool> tracking-workflow-open: root.tracking.open || root.tracking-preview-open;
+    property <bool> menu-shortcuts-enabled: !root.keyboard-modal-open && !root.tracking.open && !root.review-preview-open;
+    property <bool> review-preview-open: root.tracking-preview-open || (root.ai.previewing && SourcePreview.open);
+    changed review-preview-open => {
+        if (root.review-preview-open && !root.phone) {
+            if (root.chat-overlay) { root.close-codex-chat(); }
+            if (root.analysis-overlay) { root.close-analysis(); }
+            keys.focus();
+        }
+    }
     changed sheet-open => {
         if (!root.sheet-open && !root.tracking.open) {
             keys.focus();
@@ -761,32 +830,32 @@ export component App inherits Window {
         // the key, the menu row's label and the dispatch all follow it.
         KeyBinding {
             keys: @keys(F10);
-            enabled: !root.keyboard-modal-open && !root.tracking-workflow-open && !root.on-start && !root.macos && !root.phone;
+            enabled: root.menu-shortcuts-enabled && !root.on-start && !root.macos && !root.phone;
             activated => { root.open-menu-from-keys(0); }
         }
 
         KeyBinding {
             keys: @keys(Alt + F);
-            enabled: !root.keyboard-modal-open && !root.tracking-workflow-open && !root.on-start && !root.macos && !root.phone;
+            enabled: root.menu-shortcuts-enabled && !root.on-start && !root.macos && !root.phone;
             activated => { root.open-menu-from-keys(0); }
         }
 
         KeyBinding {
             keys: @keys(Alt + E);
-            enabled: !root.keyboard-modal-open && !root.tracking-workflow-open && !root.on-start && !root.macos && !root.phone;
+            enabled: root.menu-shortcuts-enabled && !root.on-start && !root.macos && !root.phone;
             activated => { root.open-menu-from-keys(1); }
         }
 
         KeyBinding {
             keys: @keys(Alt + V);
-            enabled: !root.keyboard-modal-open && !root.tracking-workflow-open && !root.on-start && !root.macos && !root.phone;
+            enabled: root.menu-shortcuts-enabled && !root.on-start && !root.macos && !root.phone;
             activated => { root.open-menu-from-keys(2); }
         }
         // Open and leaving work from the launch screen too: it opens
         // projects, and it is a window.
         KeyBinding {
             keys: @keys(Control + O);
-            enabled: !root.keyboard-modal-open && !root.tracking-workflow-open;
+            enabled: root.menu-shortcuts-enabled;
             activated => { root.app-menu-selected("open"); }
         }
         // ⌘W closes the window on a Mac. Elsewhere Ctrl+W closes the
@@ -794,7 +863,7 @@ export component App inherits Window {
         // the system's, and arrives as the window's close request.
         KeyBinding {
             keys: @keys(Control + W);
-            enabled: !root.keyboard-modal-open && !root.tracking-workflow-open && (root.macos || !root.on-start);
+            enabled: root.menu-shortcuts-enabled && (root.macos || !root.on-start);
             activated => {
                 root.app-menu-selected(root.macos ? "close-window" : "close-project");
             }
@@ -802,7 +871,7 @@ export component App inherits Window {
 
         KeyBinding {
             keys: @keys(Control + Q);
-            enabled: !root.keyboard-modal-open && !root.tracking-workflow-open && !root.macos;
+            enabled: root.menu-shortcuts-enabled && !root.macos;
             activated => { root.app-menu-selected("close-window"); }
         }
         // Everything the keymap owns lands here only when nothing else
@@ -858,6 +927,7 @@ export component App inherits Window {
                     if (!root.start.busy) { root.start-dismiss(); }
                     return accept;
                 }
+                if (root.review-preview-open) { SourcePreview.closed(); return accept; }
                 if (root.rail-overlay-open) { root.close-rail-overlay(); return accept; }
                 if (root.community-visible) {
                     if (OpenFilm.community-selected-index >= 0 && OpenFilm.community-state != 3) {
@@ -865,7 +935,6 @@ export component App inherits Window {
                     } else { root.leave-community(); }
                     return accept;
                 }
-                if (root.tracking-preview-open) { SourcePreview.closed(); return accept; }
                 // The tool cards, under the sheets: the one in front first.
                 // A floating card closes with its job running, which goes
                 // on and is there again when it is opened; a phone's sheet
@@ -878,9 +947,26 @@ export component App inherits Window {
                     if (!root.sheets-fill || !root.captions.running) { root.captions-closed(); }
                     return accept;
                 }
+                if (SourcePreview.open && !SourcePreview.original
+                    && (SourcePreview.name == I18n.t("captions.wordCutPreview")
+                        || SourcePreview.name == I18n.t("captions.cutPreview"))) {
+                    SourcePreview.closed();
+                    return accept;
+                }
+                if (root.rail-can-expand && root.rail-visible) {
+                    root.rail-visible = false;
+                    keys.focus();
+                    return accept;
+                }
+                if (root.codex-chat-open) { root.close-codex-chat(); return accept; }
+                if (Panes.analysis-open) { root.close-analysis(); return accept; }
                 // A look being shown over the picture, and nothing above it.
                 if (Editor.library-audition != "") {
                     Editor.library-audition-filter(Editor.library-audition);
+                    return accept;
+                }
+                if (SourcePreview.open && SourcePreview.original && !root.phone) {
+                    SourcePreview.closed();
                     return accept;
                 }
             }
@@ -901,7 +987,7 @@ export component App inherits Window {
                 }
                 return reject;
             }
-            if (root.keyboard-modal-open) {
+            if (root.keyboard-modal-open || root.chat-overlay) {
                 if (event.text == Key.Tab || event.text == Key.Backtab) { return reject; }
                 return accept;
             }
@@ -948,7 +1034,7 @@ export component App inherits Window {
                 }
 
                 own-buttons: root.own-window-buttons;
-                covered: root.sheets-top > 0 && root.sheet-up;
+                covered: root.review-preview-open || (root.sheets-top > 0 && root.sheet-up);
                 // A close goes the way every close does: the project is
                 // saved and a running export is cancelled. One click on the
                 // corner is not a way to lose a long export, so Close
@@ -960,7 +1046,19 @@ export component App inherits Window {
                 minimize => { root.titlebar-minimize(); }
                 close => { root.titlebar-close(); }
                 open-settings => { root.open-settings(); }
-                add-pane(kind) => { Editor.dock-add(kind); }
+                inspector-visible: root.inspector-in-layout && !root.rail-overlay-open && !root.community-visible
+                    && !root.chat-covers-inspector && !root.analysis-covers-inspector;
+                add-pane(kind) => {
+                    if (kind == PaneKind.inspector) {
+                        if (root.rail-overlay-open) { root.close-rail-overlay(); }
+                        if (root.community-visible) { root.leave-community(); }
+                        if (root.chat-covers-inspector) { root.close-codex-chat(); }
+                        if (root.analysis-covers-inspector) { root.close-analysis(); }
+                        if (!root.inspector-in-layout) { Editor.dock-add(kind); }
+                    } else {
+                        Editor.dock-add(kind);
+                    }
+                }
                 codex-chat-available: CodexChat.available;
                 session-rail-visible: root.rail-overlay-open || (root.rail-can-expand && root.rail-visible);
                 session-rail-toggled => {
@@ -1015,28 +1113,52 @@ export component App inherits Window {
             // editor.slint.
             if !root.on-start && !root.phone: editor-shell := Rectangle {
                 vertical-stretch: 1;
-                property <bool> show-chat: !root.community-visible && CodexChat.available && root.codex-chat-open;
+                property <bool> show-chat: root.chat-visible;
                 property <length> drag-chat-width;
-                property <length> chat-width: CodexChat.panel-width > 0px
-                    ? min(640px, max(304px, CodexChat.panel-width))
-                    : min(344px, max(304px, self.width * 0.24));
-                property <length> visible-rail-width: root.rail-can-dock
-                    ? ((root.rail-can-expand && root.rail-visible) || root.rail-overlay-open ? min(root.rail-width, max(180px, self.width - 900px - Theme.gap)) : 48px)
-                    : min(root.rail-width, 280px);
-                property <length> left-offset: root.rail-can-dock && self.show-rail ? (root.rail-overlay-open ? 48px : self.visible-rail-width) + Theme.gap : 0px;
+                property <length> chat-width: root.chat-width;
+                property <length> visible-rail-width: root.editor-rail-width;
+                property <length> left-offset: root.editor-left-offset;
                 property <bool> show-rail: root.active-rail-visible;
-                // Reserve the editor's full 900px minimum before docking.
-                property <bool> dock-chat: self.width >= 900px + self.chat-width + self.left-offset + Theme.gap;
-
+                // The default layout lends its two side panes to chat and analysis.
+                // Never rewrite saved dock ratios when a temporary panel opens.
+                property <bool> standard: root.standard-layout;
+                property <bool> dock-chat: editor-shell.standard || root.chat-can-dock;
+                property <length> work-width: root.work-width;
+                property <length> top-height: editor-shell.standard ? Editor.seats[0].height : editor-shell.height - 16px;
+                property <length> chat-space: min(editor-shell.chat-width, max(304px, editor-shell.work-width * 0.36));
+                property <bool> analysis-visible: root.analysis-requested && !root.community-visible
+                    && (!editor-shell.show-chat || root.can-share-panels);
+                property <length> right-space: min(400px, max(260px, editor-shell.work-width * 0.27));
+                property <bool> side-chat: !editor-shell.standard && editor-shell.show-chat && editor-shell.dock-chat;
+                property <bool> side-analysis: !editor-shell.standard && editor-shell.analysis-visible && editor-shell.work-width >= 1290px;
                 Workspace {
-                    visible: !root.community-visible;
-                    x: editor-shell.left-offset
-                        + (editor-shell.show-chat && editor-shell.dock-chat ? editor-shell.chat-width + Theme.gap : 0px);
-                    width: max(0px, editor-shell.width - self.x);
+                    // Opaque overlays alone still leave the covered controls in the Tab order.
+                    visible: !root.review-preview-open && !root.community-visible && !root.chat-overlay && !root.analysis-overlay;
+                    x: editor-shell.left-offset + (editor-shell.side-chat ? editor-shell.chat-space + 8px : 0px);
+                    width: editor-shell.work-width - (editor-shell.side-chat ? editor-shell.chat-space + 8px
+                        : editor-shell.side-analysis ? editor-shell.right-space + 8px : 0px);
                     height: editor-shell.height;
+                    chat-space: editor-shell.standard && editor-shell.show-chat ? editor-shell.chat-space : 0px;
+                    analysis-space: editor-shell.standard && editor-shell.analysis-visible ? editor-shell.right-space : 0px;
+                }
+                if editor-shell.analysis-visible: AnalysisDrawer {
+                    visible: !root.review-preview-open;
+                    overlay: root.analysis-overlay;
+                    can-cite: CodexChat.available && CodexChat.agent-id != "custom" && !CodexChat.switching;
+                    cite(kind, label, detail) => {
+                        CodexChat.reference-add(kind, label, detail);
+                        if (!root.chat-can-dock || root.analysis-overlay) { root.close-analysis(); }
+                        root.show-codex-chat();
+                    }
+                    closed => { root.close-analysis(); }
+                    width: editor-shell.standard || editor-shell.side-analysis ? editor-shell.right-space : editor-shell.work-width - 16px;
+                    x: parent.width - self.width - 8px;
+                    y: 8px;
+                    height: editor-shell.top-height;
                 }
 
                 if root.community-visible: CommunityPanel {
+                    visible: !root.review-preview-open;
                     x: editor-shell.left-offset;
                     width: editor-shell.width - self.x;
                     height: editor-shell.height;
@@ -1055,7 +1177,7 @@ export component App inherits Window {
                     y: 0px;
                     width: editor-shell.visible-rail-width;
                     height: editor-shell.height;
-                    visible: editor-shell.show-rail;
+                    visible: editor-shell.show-rail && !root.review-preview-open;
                     overlay: root.rail-overlay-open || !root.rail-can-dock;
                     compact: root.rail-can-dock && !(root.rail-can-expand && root.rail-visible) && !root.rail-overlay-open;
                     expand => {
@@ -1064,6 +1186,10 @@ export component App inherits Window {
                             if (root.codex-chat-open) { root.close-codex-chat(); }
                             root.rail-overlay-open = true;
                         }
+                    }
+                    toggle => {
+                        if (root.rail-overlay-open) { root.close-rail-overlay(); }
+                        else { root.rail-visible = false; keys.focus(); }
                     }
                     project-name: root.project-name;
                     open-project => {
@@ -1075,15 +1201,23 @@ export component App inherits Window {
                         if (root.rail-overlay-open) { root.close-rail-overlay(); }
                         root.open-settings();
                     }
+                    chat-active: editor-shell.show-chat;
+                    community-active: root.community-visible;
+                    chat-docked: editor-shell.dock-chat;
+                    toggle-chat => {
+                        if (editor-shell.show-chat) { root.close-codex-chat(); }
+                        else { root.show-codex-chat(); }
+                    }
                     show-chat => { root.show-codex-chat(); }
                     show-library(destination) => {
                         if (root.rail-overlay-open) { root.close-rail-overlay(); }
                         if (destination == LibraryDestination.community) {
-                            root.community-visible = true;
+                            root.community-visible = !root.community-visible;
                             keys.focus();
                         } else {
                             root.community-visible = false;
                             if (root.codex-chat-open) { root.close-codex-chat(); }
+                            if (root.analysis-overlay) { root.close-analysis(); }
                             if (root.media-seat() < 0) {
                                 if (editor-shell.width - editor-shell.left-offset < 860px && Editor.seats.length > 1) {
                                     let keep-timeline = Editor.seats.length > 1 && Editor.seats[0].kind == PaneKind.timeline;
@@ -1102,69 +1236,90 @@ export component App inherits Window {
                     }
                 }
 
-                if editor-shell.show-chat && !editor-shell.dock-chat: Rectangle {
-                    x: editor-shell.left-offset;
-                    width: max(0px, editor-shell.width - self.x);
-                    background: Theme.scrim;
-                    TouchArea { clicked => { root.close-codex-chat(); } }
-                }
-
                 if CodexChat.available: CodexChatPanel {
                     // Dock beside the session rail, never on top of it.
                     x: editor-shell.left-offset + Theme.space-sm;
                     y: Theme.space-sm;
-                    width: editor-shell.chat-width - Theme.space-sm;
-                    height: max(0px, editor-shell.height - 2 * Theme.space-sm);
+                    width: editor-shell.dock-chat ? editor-shell.chat-space : max(0px, editor-shell.work-width - 2 * Theme.space-sm);
+                    height: editor-shell.top-height;
+                    external-mcp-status: root.ai.mcp-checking ? I18n.t("ai.diagnosticChecking") : root.ai.mcp-status;
+                    proposal-opened => { root.ai-opened(); }
                     active: editor-shell.show-chat;
+                    visible: editor-shell.show-chat && !root.review-preview-open;
                     overlay: !editor-shell.dock-chat;
                     rail-visible: editor-shell.show-rail;
                     agent-settings => { root.open-settings(); }
                     closed => { root.close-codex-chat(); }
                 }
 
-                if editor-shell.show-chat: ColSplitter {
-                    x: editor-shell.left-offset + editor-shell.chat-width - 3px;
+                if editor-shell.show-chat && editor-shell.dock-chat: ColSplitter {
+                    x: editor-shell.left-offset + editor-shell.chat-space + 9px;
+                    y: 8px;
+                    height: editor-shell.top-height;
                     width: 6px;
-                    pressed => { editor-shell.drag-chat-width = editor-shell.chat-width; }
+                    pressed => { editor-shell.drag-chat-width = editor-shell.chat-space; }
                     moved(delta) => {
-                        CodexChat.panel-width = max(304px, min(640px, editor-shell.drag-chat-width + delta));
+                        CodexChat.panel-width = max(304px, min(min(640px, editor-shell.work-width * 0.36), editor-shell.drag-chat-width + delta));
                         CodexChat.panel-resized(CodexChat.panel-width);
+                    }
+                }
+
+                // Keep the original dock layout mounted. A review has its own
+                // transport, never a clickable copy of the timeline underneath.
+                if root.review-preview-open: Rectangle {
+                    background: Theme.page;
+                    TouchArea {}
+                    Seat {
+                        x: 8px;
+                        y: 8px;
+                        width: parent.width - 16px;
+                        height: parent.height - 16px;
+                        kind: PaneKind.preview;
+                        review-only: true;
                     }
                 }
             }
 
             if !root.on-start && !root.phone: HorizontalLayout {
-                // The workspace above takes every pixel of stretch, so this
-                // row needs a height of its own: with only padding it was
-                // laid out at nothing and the pill vanished on a maximised
-                // window, where the taskbar eats the last few pixels anyway.
-                height: 40px;
+                height: 24px;
                 padding-left: 12px;
-                padding-bottom: 4px;
-                spacing: Theme.space;
                 alignment: LayoutAlignment.start;
-                AgentPill { selected-agent-id: CodexChat.agent-id; }
-
-                // Keep Codex status separate from the editing model selector.
-                if CodexChat.available && !root.codex-chat-open: Text {
-                    horizontal-stretch: 1;
-                    text: "Codex · " + (OpenFilm.chat-running ? I18n.t("openFilm.chatRunning")
-                        : OpenFilm.chat-connection == 2 ? (CodexChat.editing-tool-state == 1
+                if CodexChat.available && !root.review-preview-open: Rectangle {
+                    width: status.preferred-width + 28px;
+                    height: 24px;
+                    background: status-hit.has-hover ? Theme.field : transparent;
+                    Rectangle {
+                        x: 4px; y: 8px; width: 8px; height: 8px; border-radius: 4px;
+                        background: CodexChat.agent-id == "custom" ? Theme.fg-muted
+                            : CodexChat.connection == 2 && CodexChat.editing-tool-state == 1 ? Theme.accent
+                            : CodexChat.connection == 1 || CodexChat.running || CodexChat.connection == 2 ? Theme.warn : Theme.fg-muted;
+                    }
+                    status := Text {
+                        x: 20px; y: 0px; height: 24px;
+                        text: CodexChat.agent-id == "custom" ? "BobbyCat AI"
+                            : "Codex · " + (CodexChat.running ? I18n.t("openFilm.chatRunning")
+                        : CodexChat.connection == 2 ? (CodexChat.editing-tool-state == 1
                             ? I18n.t("codexChat.editingToolsReady")
+                            : CodexChat.editing-tool-state == 5 ? I18n.t("codexChat.restartEditor")
+                            : CodexChat.editing-tool-state == 4 ? I18n.t("ai.diagnosticChecking")
                             : CodexChat.editing-tool-state == 2 ? I18n.t("codexChat.editingToolsUnavailable")
                             : CodexChat.editing-tool-state == 3 ? (I18n.lang == "zh-Hans" ? "仅确认可读时间线"
                                 : I18n.lang == "zh-TW" ? "僅確認可讀時間軸" : "Only timeline reading confirmed")
                             : I18n.t("codexChat.editingToolsUnverified"))
-                        : OpenFilm.chat-connection == 1 ? I18n.t("openFilm.chatConnecting")
-                        : OpenFilm.chat-connection == 3 ? I18n.t("openFilm.chatError")
-                        : I18n.t("openFilm.chatDisconnected"));
-                    color: OpenFilm.chat-connection == 3 ? Theme.danger
-                        : OpenFilm.chat-connection == 2 ? (CodexChat.editing-tool-state == 1
-                            ? Theme.accent : Theme.warn) : Theme.fg-muted;
-                    min-width: 0px;
-                    overflow: elide;
-                    font-size: Theme.fs-sm;
-                    vertical-alignment: center;
+                        : CodexChat.connection == 1 ? I18n.t("openFilm.chatConnecting")
+                        : (I18n.lang == "zh-Hans" ? "连接助手" : "Connect"));
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs;
+                        vertical-alignment: center;
+                    }
+                    status-hit := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            if (root.codex-chat-open && !root.community-visible) { root.close-codex-chat(); }
+                            else { root.show-codex-chat(); }
+                        }
+                    }
+                    Tip { active: status-hit.has-hover; text: I18n.t("codexChat.title"); }
                 }
             }
 
@@ -1187,6 +1342,7 @@ export component App inherits Window {
     // it has no scrim, so the work beside it carries on, and a sheet put up
     // while it is open - Export, Settings - covers it like the rest.
     if !root.on-start: VoiceoverPanel {
+        visible: root.voiceover.open && !root.review-preview-open;
         x: 0;
         y: 0;
         width: root.width;
@@ -1227,6 +1383,7 @@ export component App inherits Window {
         width: root.width;
         height: root.height;
         z: root.sheets-fill ? 1 : 0;
+        visible: !root.review-preview-open;
 
         CaptionsDialog {
             fill: root.sheets-fill;
@@ -1356,6 +1513,7 @@ export component App inherits Window {
     }
 
     ExportDialog {
+        macos: root.macos;
         inset-top: root.safe-area-insets.top;
         inset-bottom: root.safe-area-insets.bottom;
         inset-left: root.safe-area-insets.left;
@@ -1389,6 +1547,7 @@ export component App inherits Window {
     }
 
     SettingsDialog {
+        macos: root.macos;
         inset-top: root.safe-area-insets.top;
         inset-bottom: root.safe-area-insets.bottom;
         inset-left: root.safe-area-insets.left;
@@ -1462,6 +1621,7 @@ export component App inherits Window {
     in property <ClipAudioReviewData> clip-audio-review;
     callback clip-audio-review-dismiss();
     callback clip-audio-review-rescan();
+    callback clip-audio-review-normalize();
     callback clip-audio-review-locate(int);
     in property <SeriesDesignTemplatesData> series-design;
     in property <[SeriesDesignTemplateRow]> series-entries;
@@ -1524,6 +1684,10 @@ export component App inherits Window {
     callback ai-opened();
     property <int> ai-entry-focus-request: 0;
     callback ai-asked();
+    callback ai-vision-prepare();
+    callback ai-vision-consent(bool);
+    callback ai-vision-ask();
+    callback ai-vision-capability(bool);
     callback ai-diagnose(bool);
     callback ai-model-setup(bool);
     callback ai-model-save(string, string, string, string, int);
@@ -1671,6 +1835,10 @@ export component App inherits Window {
         data: root.ai;
         prompt-edited(text) => { root.ai-prompt-edited(text); }
         asked => { root.ai-asked(); }
+        vision-prepare => { root.ai-vision-prepare(); }
+        vision-consent(on) => { root.ai-vision-consent(on); }
+        vision-ask => { root.ai-vision-ask(); }
+        vision-capability(on) => { root.ai-vision-capability(on); }
         diagnose(model) => { root.ai-diagnose(model); }
         model-setup(open) => { root.ai-model-setup(open); }
         model-save(base, model, key, key-env, protocol) => { root.ai-model-save(base, model, key, key-env, protocol); }
@@ -1805,6 +1973,7 @@ export component App inherits Window {
         data: root.clip-audio-review;
         dismissed => { root.clip-audio-review-dismiss(); }
         rescanned => { root.clip-audio-review-rescan(); }
+        normalized => { root.clip-audio-review-normalize(); }
         located(index) => { root.clip-audio-review-locate(index); }
     }
 

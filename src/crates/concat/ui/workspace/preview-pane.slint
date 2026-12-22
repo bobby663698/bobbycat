@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah
 
+import { SourcePreview } from "source-preview.slint";
 import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
-import { Fmt } from "../util.slint";
+import { Fmt, Focus } from "../util.slint";
 import { Glyph, Icon } from "../icons.slint";
+import { FocusButton } from "../primitives/modal.slint";
 import { IconButton } from "../primitives/panel.slint";
 import { Tip } from "../primitives/tooltip.slint";
 import { NumberField } from "../primitives/number-field.slint";
@@ -76,6 +78,8 @@ component RatioGlyph inherits Rectangle {
 // width of the tray on something the shape already says, and the size is
 // stated in the panel's header besides.
 component RatioPicker inherits Rectangle {
+    in property <int> output-width;
+    in property <int> output-height;
     in property <[int]> widths;
     in property <[int]> heights;
     in property <[string]> names;
@@ -112,8 +116,8 @@ component RatioPicker inherits Rectangle {
         VerticalLayout {
             alignment: center;
             RatioGlyph {
-                ratio-w: root.widths[root.current];
-                ratio-h: root.heights[root.current];
+                ratio-w: Math.max(1, root.output-width);
+                ratio-h: Math.max(1, root.output-height);
                 tint: Theme.fg;
             }
         }
@@ -746,9 +750,16 @@ export component PreviewPane inherits Rectangle {
     in property <int> quality-index;
     in property <string> preview-dimensions;
     in property <string> proxy-status;
+    property <string> preview-status: I18n.t("common.preview") + " · " + root.preview-dimensions;
+    property <string> quality-tip: I18n.t("app.quality") + " · "
+        + (root.quality-index == 0 ? I18n.t("common.full")
+            : root.quality-index == 1 ? I18n.t("previewPane.half") : I18n.t("previewPane.quarter"))
+        + "\n" + root.preview-status
+        + (root.source-name == "" && root.proxy-status != "" ? "\n" + root.proxy-status : "");
 
     /// A library look is shown over the picture without being laid down.
     in property <bool> previewing;
+    in property <bool> review-only;
     /// Its cross was pressed.
     callback preview-ended();
 
@@ -838,6 +849,15 @@ export component PreviewPane inherits Rectangle {
     property <bool> at-start: root.frames <= 0;
     property <bool> at-end: !root.playhead-free && root.frames >= root.total-frames;
 
+    // Position and duration already count frames. A round trip through
+    // f32 seconds puts frame 10 at 24 fps just below 10.
+    pure function frame-timecode(v: float) -> string {
+        let index = Math.floor(Math.max(0, v));
+        let nominal = Math.max(1, Math.round(root.frame-rate));
+        return Fmt.timecode(Math.floor(index / nominal))
+            + ":" + Fmt.pad2(Math.mod(index, nominal));
+    }
+
     // The NumberField writes to its own `value`, and an assignment in Slint
     // replaces whatever binding the parent declared — so this is seeded, not
     // bound. Same shape as the inspector panels.
@@ -848,21 +868,27 @@ export component PreviewPane inherits Rectangle {
 
     Pane {
         if !root.bare: PaneHeader {
-            title: I18n.t("common.preview");
-
-            // The output, stated rather than implied. Tabular-ish and dim: it
-            // is a fact about the project, not a control.
-            VerticalLayout {
+            title: root.source-name == "" ? I18n.t("app.canvas")
+                : SourcePreview.original ? I18n.t("app.original") : I18n.t("common.preview");
+            if root.width >= 330px: VerticalLayout {
                 alignment: center;
                 Text {
-                    text: (root.source-name == "" && root.preview-dimensions != ""
-                        ? root.preview-dimensions : "\{root.output-width} × \{root.output-height}")
-                        + " · \{Math.round(root.frame-rate)} fps"
-                        + (root.source-name == "" && root.proxy-status != "" ? " · " + root.proxy-status : "");
-                    color: Theme.fg-dim;
+                    text: root.source-name != "" ? SourcePreview.dimensions
+                        : "\{root.output-width} × \{root.output-height} · \{Math.round(root.frame-rate)} fps";
+                    color: Theme.fg-muted;
                     font-family: Theme.font-technical;
                     font-size: Theme.fs;
+                    min-width: 0px;
+                    overflow: elide;
                     vertical-alignment: center;
+                }
+                if root.source-name == "" && root.preview-dimensions != "": Text {
+                    text: root.proxy-status == "" ? root.preview-status
+                        : root.width < 520px ? root.proxy-status : root.preview-status + " · " + root.proxy-status;
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs-sm;
+                    min-width: 0px;
+                    overflow: elide;
                 }
             }
 
@@ -872,7 +898,12 @@ export component PreviewPane inherits Rectangle {
             }
             VerticalLayout {
                 alignment: center;
-                PaneSwitcher {
+                if root.review-only: FocusButton {
+                    glyph: Glyph.chevron-left;
+                    label: I18n.t("phone.back") + "  ·  Esc";
+                    clicked => { root.source-closed(); }
+                }
+                if !root.review-only: PaneSwitcher {
                     kind: PaneKind.preview;
                     seat: root.pane-seat;
                     removable: root.pane-removable;
@@ -1117,7 +1148,7 @@ export component PreviewPane inherits Rectangle {
                 stroke-erase: root.stroke-erase;
                 painting: root.painting;
                 picking: root.picking;
-                pressed(x, y, additive) => { root.stage-pressed(x, y, additive); }
+                pressed(x, y, additive) => { if (!root.review-only) { root.stage-pressed(x, y, additive); } }
                 grip-pressed(id, grip, x, y) => { root.stage-grip-pressed(id, grip, x, y); }
                 dragged(x, y, snap) => { root.stage-dragged(x, y, snap); }
                 released => { root.stage-released(); }
@@ -1126,6 +1157,7 @@ export component PreviewPane inherits Rectangle {
                 pan-released => { }
                 // In the pane's coordinates: the menu's surface is the pane.
                 context-requested(x, y) => {
+                    if (root.review-only) { return; }
                     frame-menu.request-x = self.absolute-position.x - root.absolute-position.x + x;
                     frame-menu.request-y = self.absolute-position.y - root.absolute-position.y + y;
                     root.frame-token += 1;
@@ -1205,7 +1237,8 @@ export component PreviewPane inherits Rectangle {
                     spacing: 6px;
 
                     Text {
-                        text: I18n.t("previewPane.source") + " · " + root.source-name;
+                        text: (SourcePreview.original ? I18n.t("previewPane.source") : I18n.t("common.preview"))
+                            + " · " + root.source-name;
                         color: Theme.on-scrim;
                         font-size: Theme.fs-sm;
                         vertical-alignment: center;
@@ -1244,8 +1277,8 @@ export component PreviewPane inherits Rectangle {
 
         // ── the transport ────────────────────────────────────────────────
         if !root.bare: transport := Rectangle {
-            property <length> inset: 10px;
-            property <length> gap: 12px;
+            property <length> inset: 6px;
+            property <length> gap: 4px;
             property <length> compact-row: 36px;
             property <bool> stacked: self.width
                 < 2 * (Math.max(timecode.preferred-width, preview-options.preferred-width)
@@ -1276,7 +1309,7 @@ export component PreviewPane inherits Rectangle {
                 VerticalLayout {
                     alignment: center;
                     NumberField {
-                        width: 116px;
+                        width: 104px;
                         value <=> root.shown-frames;
                         minimum: 0;
                         maximum: root.playhead-free ? 1000000000 : root.total-frames;
@@ -1284,19 +1317,19 @@ export component PreviewPane inherits Rectangle {
                         // Scrubbing a timecode should walk frames at the
                         // speed a hand expects, not fly a hundred at once.
                         px-per-step: 3px;
-                        format(v) => {
-                            return Fmt.frames-timecode(v / root.frame-rate,
-                                root.frame-rate);
-                        }
+                        format(v) => { return root.frame-timecode(v); }
                         parse(text) => {
                             return Fmt.parse-frames(text, root.frame-rate);
                         }
-                        changed(v) => { root.seek(v / root.frame-rate); }
+                        changed(v) => {
+                            // Blur also commits untouched text, including after Escape.
+                            if (v != root.frames) { root.seek(v / root.frame-rate); }
+                        }
                     }
                 }
 
-                Text {
-                    text: "/ " + Fmt.frames-timecode(root.duration, root.frame-rate);
+                if transport.width >= 565px: Text {
+                    text: "/ " + root.frame-timecode(root.total-frames);
                     color: Theme.fg-dim;
                     font-family: Theme.font-technical;
                     font-size: Theme.fs;
@@ -1360,12 +1393,14 @@ export component PreviewPane inherits Rectangle {
                     : transport.compact-row * (transport.split-actions ? 2 : 1);
                 width: self.preferred-width;
                 height: transport.stacked ? transport.compact-row : parent.height;
-                spacing: 6px;
+                spacing: 3px;
                 alignment: end;
 
-                VerticalLayout {
+                if !root.review-only: VerticalLayout {
                     alignment: center;
                     RatioPicker {
+                        output-width: root.output-width;
+                        output-height: root.output-height;
                         widths: root.ratios-w;
                         heights: root.ratios-h;
                         names: root.ratio-names;
@@ -1379,13 +1414,27 @@ export component PreviewPane inherits Rectangle {
                 // on a laptop.
                 VerticalLayout {
                     alignment: center;
-                    Select {
-                        snug: true;
-                        width: self.natural-width;
-                        current: root.quality-index;
-                        options: [I18n.t("common.full"), I18n.t("previewPane.half"), I18n.t("previewPane.quarter")];
-                        details: ["1:1", "1:2", "1:4"];
-                        changed(index) => { root.quality-changed(index); }
+                    quality-hover := TouchArea {
+                        width: quality.natural-width;
+                        height: Theme.h;
+                        Tip { active: quality-hover.has-hover; text: root.quality-tip; }
+                        quality := Select {
+                            controlled: true;
+                            snug: true;
+                            width: parent.width;
+                            current: root.quality-index;
+                            options: root.width >= 540px
+                                ? [I18n.t("app.quality") + " 100%", I18n.t("app.quality") + " 50%", I18n.t("app.quality") + " 25%"]
+                                : ["100%", "50%", "25%"];
+                            // Select restores its trigger's focus after changed().
+                            // Return Space to the transport once that commit finishes.
+                            property <int> release-request;
+                            changed release-request => { Focus.release(); }
+                            changed(index) => {
+                                root.quality-changed(index);
+                                self.release-request += 1;
+                            }
+                        }
                     }
                 }
 
