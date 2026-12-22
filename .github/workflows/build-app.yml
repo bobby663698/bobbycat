@@ -151,7 +151,7 @@ jobs:
             {"platform":"macos","arch":"x86_64","os":"macos-15-intel","target":"x86_64-apple-darwin"},
             {"platform":"linux","arch":"x86_64","os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","ffmpeg":"linux64","ort":"x64","nfpm":"amd64","appimage":"x86_64","ggml":"variants"},
             {"platform":"linux","arch":"aarch64","os":"ubuntu-22.04-arm","target":"aarch64-unknown-linux-gnu","ffmpeg":"linuxarm64","ort":"aarch64","nfpm":"arm64","appimage":"aarch64"},
-            {"platform":"windows","arch":"x86_64","os":"windows-2022","target":"x86_64-pc-windows-msvc","ffmpeg":"win64","ort":"win-x64","llvm":"win64","vc":"x64","inno":"x64compatible","wix":"x64","ggml":"variants"}
+            {"platform":"windows","arch":"x86_64","os":"windows-2022","target":"x86_64-pc-windows-msvc","ffmpeg":"win64","ort":"win-x64","llvm":"win64","vc":"x64","inno":"x64compatible","wix":"x64","ggml":"none"}
           ]}'
           if [ "$TARGETS" = "all" ]; then
             printf 'matrix=%s\n' "$all" >> "$GITHUB_OUTPUT"
