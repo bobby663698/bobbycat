@@ -507,6 +507,12 @@ jobs:
           CMAKE_BUILD_PARALLEL_LEVEL: "1"
         run: |
           $ErrorActionPreference = 'Stop'
+          # GitHub Windows runners expose TEMP as C:/Users/RUNNER~1/... (8.3 short name).
+          # read_directory() rejects '~', so tempdir()-based permission tests panic there.
+          # Point tempdir() at a pure-ASCII path so the gate tests the product, not the runner path.
+          $env:TEMP = 'C:/bobbytest'
+          $env:TMP = 'C:/bobbytest'
+          New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
           $env:Path = "$env:FFMPEG_DIR\bin;$env:ORT_DIR\lib;$env:Path"
           $memory = Get-CimInstance Win32_OperatingSystem
           $page = Get-CimInstance Win32_PageFileUsage
