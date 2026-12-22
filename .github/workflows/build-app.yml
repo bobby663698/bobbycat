@@ -49,6 +49,8 @@ name: Build app
 # the export run included, without a tag or a release. Its bundles stay
 # artifacts of the run; nothing is published.
 on:
+  push:
+    branches: [codex/cloud-p0-038-1222]
   workflow_dispatch:
     inputs:
       ref:
@@ -168,7 +170,7 @@ jobs:
     # in v0.2.7-rc.1. The steps that can hang have timeouts of their own,
     # at most 155 minutes between them on any one target, so a stuck step
     # is named by its own timeout; this is for a job stuck anywhere else.
-    timeout-minutes: 190
+    timeout-minutes: 345
     env:
       # What whisper's CPU kernels are built for on x86_64, by the matrix's
       # `ggml` row. ggml's own switches default to AVX2 with FMA, F16C and
@@ -490,7 +492,71 @@ jobs:
       # Bash on every platform, teed to a log: raw job logs need a login to
       # read, but the step summary is public - so on failure the tail of the
       # build goes there, and a red run explains itself to anyone.
+      - name: Build and test P0 (Windows)
+        if: matrix.platform == 'windows'
+        timeout-minutes: 240
+        shell: pwsh
+        working-directory: src
+        env:
+          CARGO_BUILD_JOBS: "1"
+          CARGO_INCREMENTAL: "0"
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_TEST_DEBUG: "0"
+          RUSTC_BOOTSTRAP: "1"
+          RUSTFLAGS: '-Zno-parallel-backend -Zfewer-names -Zthreads=1 -Zmir-strip-debuginfo=all-locals'
+          CMAKE_BUILD_PARALLEL_LEVEL: "1"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:Path = "$env:FFMPEG_DIR\bin;$env:ORT_DIR\lib;$env:Path"
+          $memory = Get-CimInstance Win32_OperatingSystem
+          $page = Get-CimInstance Win32_PageFileUsage
+          $memory | Select-Object TotalVisibleMemorySize,FreePhysicalMemory,TotalVirtualMemorySize,FreeVirtualMemory | Format-List
+          $page | Select-Object Name,AllocatedBaseSize,CurrentUsage,PeakUsage | Format-List
+          Get-PSDrive -PSProvider FileSystem | Select-Object Name,Used,Free | Format-Table
+          $memoryLog = Join-Path $PWD 'memory.csv'
+          $job = Start-Job -ArgumentList $memoryLog -ScriptBlock {
+            param($file)
+            'timestamp,free_physical_kib,free_virtual_kib,largest_rustc_private_bytes' | Set-Content $file
+            while ($true) {
+              $m = Get-CimInstance Win32_OperatingSystem
+              $r = Get-Process rustc -ErrorAction SilentlyContinue | Measure-Object PrivateMemorySize64 -Maximum
+              "$(Get-Date -Format o),$($m.FreePhysicalMemory),$($m.FreeVirtualMemory),$($r.Maximum)" | Add-Content $file
+              Start-Sleep -Seconds 10
+            }
+          }
+          $flags = @('--locked','-j','1','--target','x86_64-pc-windows-msvc','--config','profile.dev.package.concat.opt-level=0','--config','profile.dev.package.concat.codegen-units=256','--config','profile.dev.package.concat-render.codegen-units=128')
+          function Run-Cargo($arguments, $log) {
+            & cargo @arguments 2>&1 | Tee-Object -FilePath $log
+            if ($LASTEXITCODE -ne 0) { throw "Cargo failed, see $log" }
+          }
+          try {
+            Run-Cargo (@('build','-p','concat','--bin','bobbycat') + $flags) 'build.log'
+            Run-Cargo (@('test','-p','concat','--lib','--no-run') + $flags) 'test-compile.log'
+            Get-ChildItem 'target/x86_64-pc-windows-msvc/debug/build/whisper-rs-sys-*/out/bin' -Directory -ErrorAction SilentlyContinue | ForEach-Object { $env:Path = "$($_.FullName);$env:Path" }
+            Run-Cargo (@('test','-p','concat','--lib') + $flags + @('--','--test-threads=1')) 'test.log'
+            $result = Get-Content test.log | Select-String 'test result: ok\. (\d+) passed; 0 failed'
+            if (-not $result -or [int]$result[-1].Matches[0].Groups[1].Value -lt 541) { throw 'Application test gate not met' }
+            Run-Cargo (@('build','-p','concat-autoedit','--example','real_call') + $flags) 'runner.log'
+          } finally {
+            Stop-Job $job -ErrorAction SilentlyContinue
+            Remove-Job $job -ErrorAction SilentlyContinue
+          }
+
+      - name: Upload Windows build evidence
+        if: always() && matrix.platform == 'windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: P0-build-evidence
+          path: |
+            src/build.log
+            src/test-compile.log
+            src/test.log
+            src/runner.log
+            src/memory.csv
+          if-no-files-found: warn
+
       - name: Build
+        if: matrix.platform != 'windows'
         # The Mac runners are the slow ones, with three cores and 7 GB for
         # a window whose generated UI takes more than that to compile: the
         # Intel build ran past sixty minutes in v0.2.7-rc.1, and the Apple
@@ -935,10 +1001,12 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           $ErrorActionPreference = "Stop"
+          python scripts/check_no_webview.py
+          if ($LASTEXITCODE -ne 0) { throw "Browser dependency check failed" }
           $name = "BobbyCat-$env:VERSION-windows-${{ matrix.arch }}"
           $dir = "stage\$name"
           New-Item -ItemType Directory -Force $dir | Out-Null
-          Copy-Item "src\target\${{ matrix.target }}\app\bobbycat.exe" $dir
+          Copy-Item "src\target\${{ matrix.target }}\debug\bobbycat.exe" $dir
           Copy-Item "$env:FFMPEG_DIR\bin\*.dll" $dir
           Copy-Item "$env:ORT_DIR\lib\*.dll" $dir
           # whisper's DLLs and its CPU modules, one per x86_64 generation
@@ -947,7 +1015,7 @@ jobs:
           # the program. Beside concat.exe Windows finds the DLLs and
           # concat-speech's `cpu_backend` the modules.
           if ("${{ matrix.ggml }}" -eq "variants") {
-            $built = Get-ChildItem "src\target\${{ matrix.target }}\app\build\whisper-rs-sys-*\out\bin\ggml-cpu-x64.dll" |
+            $built = Get-ChildItem "src\target\${{ matrix.target }}\debug\build\whisper-rs-sys-*\out\bin\ggml-cpu-x64.dll" |
               Sort-Object LastWriteTime -Descending | Select-Object -First 1
             if (-not $built) { throw "whisper-rs-sys installed no ggml-cpu-x64.dll" }
             Write-Host "whisper's build: $($built.DirectoryName)"
@@ -957,6 +1025,14 @@ jobs:
             }
           }
           Copy-Item LICENSE, THIRD_PARTY_NOTICES.md $dir
+          # YuNet face candidates use a fixed, locally bundled MIT model.
+          $yunetSource = "assets\models\yunet"
+          $yunet = New-Item -ItemType Directory -Path "$dir\resources\models\yunet" -Force
+          $yunetModel = "$yunetSource\face_detection_yunet_2023mar.onnx"
+          $yunetLicense = "$yunetSource\LICENSE-YuNet.txt"
+          if ((Get-FileHash -LiteralPath $yunetModel -Algorithm SHA256).Hash.ToLowerInvariant() -ne "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4") { throw "YuNet model checksum mismatch" }
+          if ((Get-FileHash -LiteralPath $yunetLicense -Algorithm SHA256).Hash.ToLowerInvariant() -ne "c83b8120c50ccbd4c4f96edf53141bdd566ebb8f8e9227e415326aa1b1aba958") { throw "YuNet license checksum mismatch" }
+          Copy-Item -LiteralPath $yunetModel, $yunetLicense -Destination $yunet.FullName
           $fontNotices = New-Item -ItemType Directory -Path "$dir\licenses\fonts" -Force
           Copy-Item src\crates\concat-text\fonts\LICENSE-*.txt $fontNotices.FullName
           Copy-Item assets\licenses\GL-Transitions.txt "$dir\licenses"
@@ -980,6 +1056,15 @@ jobs:
               }
             }
           }
+          python scripts/check_no_webview.py --bundle "$dir"
+          if ($LASTEXITCODE -ne 0) { throw "Windows bundle contains browser components" }
+          Copy-Item assets\icons\bobbycat.ico $dir
+          New-Item -ItemType Directory -Force "$dir\resources\assets" | Out-Null
+          Copy-Item assets\audio "$dir\resources\assets\audio" -Recurse
+          Copy-Item assets\frei0r "$dir\frei0r" -Recurse
+          Copy-Item assets\licenses\Frei0r "$dir\licenses\Frei0r" -Recurse
+          python scripts/count_tools.py "$dir\bobbycat.exe" 51
+          if ($LASTEXITCODE -ne 0) { throw "MCP tool count check failed" }
           Get-ChildItem $dir | Format-Table Name, Length
 
       # Authenticode, with the repository's certificate when it has one:
@@ -1128,6 +1213,17 @@ jobs:
           if (-not (Test-Path "stage\$name.msi")) { throw "stage\$name.msi is not there" }
           Sign "stage\$name.msi"
           # The folder itself is not published: the two installers are.
+          $exe = "stage\$name\bobbycat.exe"
+          $exeHash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $version = (& $exe --version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $version -ne 'bobbycat 0.3.8') { throw 'Version mismatch' }
+          $schema = & $exe --mcp headless --schema | Out-String
+          if ($LASTEXITCODE -ne 0 -or ($schema | ConvertFrom-Json).tools.Count -ne 51) { throw 'Headless MCP gate failed' }
+          $schema | Set-Content "stage\headless-schema.json" -Encoding utf8
+          Copy-Item $exe "stage\bobbycat.exe"
+          Copy-Item "src\target\x86_64-pc-windows-msvc\debug\examples\real_call.exe" "stage\real_call.exe"
+          Compress-Archive -Path "stage\$name\*" -DestinationPath "stage\$name-portable.zip" -CompressionLevel Fastest
+          @{sourceBase='3d6f5fd685d2a1c8fe394ece0bd7b207e7c1d62e'; workflowCommit=$env:GITHUB_SHA; version=$version; tools=51; exeSha256=$exeHash; exeBytes=(Get-Item $exe).Length} | ConvertTo-Json | Set-Content "stage\candidate-receipt.json" -Encoding utf8
           Remove-Item -Recurse -Force "stage\$name"
 
       # The signing certificate out of the user's store again, whether the
