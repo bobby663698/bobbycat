@@ -172,6 +172,8 @@ const OP_SHAPES: &[&str] = &[
     r#"{"op":"updateClip","clipId":"c1","patch":{"volume":0.5}}"#,
     r#"{"op":"setClipKey","clipId":"c1","property":"scale","at":0.0,"value":1.0}"#,
     r#"{"op":"setClipKey","clipId":"c1","property":"scale","at":0.25,"value":1.08}"#,
+    r#"{"op":"addTransitionClip","trackId":null,"start":4.0,"duration":0.3,"transitionId":"concat.dissolve","name":"Dissolve"}"#,
+    r#"{"op":"setClipKey","clipId":"c1","property":"offsetX","at":0.0,"value":-0.02,"ease":"inOut"}"#,
 ];
 
 /// The prompt for one call.
@@ -264,6 +266,16 @@ pub fn prompt(brief: &Brief, timeline: &str) -> String {
          clip, 2 seconds from its start is at 0.25. For a zoom from 100% to 108%, \
          use scale values 1.0 and 1.08 at the two keyframes. Never send seconds \
          or a time field in place of at.\n\
+         For a transition, place one addTransitionClip at the exact cut time \
+         (start = the outgoing clip's end), with duration at least 0.1 seconds \
+         and transitionId from concat.dissolve, concat.push, concat.slide, \
+         concat.linear-wipe, concat.blur-dissolve, concat.zoom-transition, \
+         concat.spin, concat.glitch-transition; never name a transition the \
+         house style's avoid list forbids, and never stack two transitions on \
+         the same start. For camera motion, key offsetX, offsetY and scale on \
+         the clip as clip-relative fractions of the frame: keep |offsetX| and \
+         |offsetY| at or below 0.05, put matching keys at 0.0 and 1.0, and use \
+         ease \"inOut\" for a smooth drift instead of a jump.\n\
          Any other `op` is rejected. Use only ids that appear in the timeline\n\
          above. Do not invent media ids. A command that names an id the\n\
          project does not hold is silently ignored, so a wrong id produces a\n\
@@ -420,6 +432,44 @@ mod tests {
         for shape in OP_SHAPES {
             let parsed: Result<Command, _> = serde_json::from_str(shape);
             assert!(parsed.is_ok(), "op shape is not a valid command: {shape}");
+        }
+    }
+
+    #[test]
+    fn transition_and_motion_shapes_carry_the_editor_fields() {
+        let transition: Command = serde_json::from_str(OP_SHAPES[8]).expect("transition shape");
+        assert!(matches!(
+            transition,
+            Command::AddTransitionClip { start, duration: Some(0.3), transition_id, .. }
+                if start == 4.0 && transition_id == "concat.dissolve"
+        ));
+        let motion: Command = serde_json::from_str(OP_SHAPES[9]).expect("motion shape");
+        assert!(matches!(
+            motion,
+            Command::SetClipKey { property, at: 0.0, value, .. }
+                if property == concat_project::model::KeyProperty::OffsetX && value == -0.02
+        ));
+
+        let invalid = r#"[{"id":"fade","title":"Fade","rationale":"Join two shots","commands":[{"op":"addTransitionClip","start":4.0,"transition":"dissolve"}]}]"#;
+        assert!(
+            matches!(parse(invalid), Err(ParseError::Json(error)) if error.to_string().contains("missing field `transitionId`"))
+        );
+    }
+
+    #[test]
+    fn prompt_documents_transition_and_motion_rules() {
+        let p = prompt(&Brief::default(), "{}");
+        for token in [
+            "concat.dissolve",
+            "concat.glitch-transition",
+            "at least 0.1 seconds",
+            "avoid list forbids",
+            "offsetX",
+            "offsetY",
+            "0.05",
+            "ease \"inOut\"",
+        ] {
+            assert!(p.contains(token), "prompt is missing `{token}`");
         }
     }
 }

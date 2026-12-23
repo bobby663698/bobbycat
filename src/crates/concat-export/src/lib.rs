@@ -1269,7 +1269,7 @@ pub fn render_report_on(
             op.step("mix audio");
             let mix: Vec<AudioClip> = sound.iter().flat_map(|clip| audio_pieces(clip)).collect();
             let buses = audio_buses(&resolved);
-            audio::mix_to_file_with(&mix, &buses, timeline_end.as_f64(), &mixed)
+            audio::mix_to_file_mastered_with(&mix, &buses, timeline_end.as_f64(), &mixed)
                 .map_err(|error| error.to_string())?;
 
             reporter.cancelled()?;

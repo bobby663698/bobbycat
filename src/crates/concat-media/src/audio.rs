@@ -393,7 +393,20 @@ pub fn mix_graph(clips: &[AudioClip]) -> Result<String> {
 /// of every clip for its span, in the order given.
 pub fn mix_graph_with(clips: &[AudioClip], buses: &[AudioBus]) -> Result<String> {
     let heard: Vec<Heard> = clips.iter().map(Heard::whole).collect();
-    mix_graph_from(clips, &heard, 0.0, buses)
+    mix_graph_from(clips, &heard, 0.0, buses, false)
+}
+
+/// [`mix_graph`] with a master limiter on the final mix: caps the whole
+/// programme at -1 dBFS (0.891) without makeup gain, so summed clips and
+/// sound layers cannot clip on export. Preview and measurement stay unlimitered.
+pub fn mix_graph_mastered(clips: &[AudioClip]) -> Result<String> {
+    mix_graph_mastered_with(clips, &[])
+}
+
+/// [`mix_graph_mastered`] with sound layers over the mix.
+pub fn mix_graph_mastered_with(clips: &[AudioClip], buses: &[AudioBus]) -> Result<String> {
+    let heard: Vec<Heard> = clips.iter().map(Heard::whole).collect();
+    mix_graph_from(clips, &heard, 0.0, buses, true)
 }
 
 /// How much of one clip an input of the mix carries, and how it landed.
@@ -495,6 +508,7 @@ fn mix_graph_from(
     heard: &[Heard],
     origin: f64,
     buses: &[AudioBus],
+    master: bool,
 ) -> Result<String> {
     let mut chains: Vec<String> = Vec::new();
 
@@ -641,10 +655,18 @@ fn mix_graph_from(
         stages.push_str(&bus_stage(count, bus, origin));
         count += 1;
     }
-    chains.push(if count == 0 {
-        format!("{mix};[mixed]aresample={MIX_RATE},apad[out]")
+    // -1 dBFS dynamic limiter on the master bus only (exports, not preview or
+    // measurement): 5 ms attack, 50 ms release, no automatic makeup gain so
+    // quiet passages keep their level while summed peaks stay below clipping.
+    let master_filter = if master {
+        "alimiter=limit=0.891:attack=0.5:release=50:level=false,"
     } else {
-        format!("{mix};[mixed]aresample={MIX_RATE},asetpts=N/SR/TB[s0]{stages};[s{count}]apad[out]")
+        ""
+    };
+    chains.push(if count == 0 {
+        format!("{mix};[mixed]aresample={MIX_RATE},{master_filter}apad[out]")
+    } else {
+        format!("{mix};[mixed]aresample={MIX_RATE},asetpts=N/SR/TB[s0]{stages};[s{count}]{master_filter}apad[out]")
     });
 
     Ok(chains.join(";"))
@@ -788,6 +810,27 @@ pub fn mix_to_file_with(
     buses: &[AudioBus],
     duration: f64,
     destination: &Path,
+) -> Result<()> {
+    mix_to_file_impl(clips, buses, duration, destination, false)
+}
+
+/// [`mix_to_file_with`] with the master limiter enabled on the exported
+/// soundtrack; see [`mix_graph_mastered`].
+pub fn mix_to_file_mastered_with(
+    clips: &[AudioClip],
+    buses: &[AudioBus],
+    duration: f64,
+    destination: &Path,
+) -> Result<()> {
+    mix_to_file_impl(clips, buses, duration, destination, true)
+}
+
+fn mix_to_file_impl(
+    clips: &[AudioClip],
+    buses: &[AudioBus],
+    duration: f64,
+    destination: &Path,
+    master: bool,
 ) -> Result<()> {
     let extension = destination
         .extension()
@@ -944,6 +987,7 @@ pub fn mix_to_file_with(
         Some(frame_size),
         destination,
         false,
+        master,
         |mixed| {
             encoder
                 .send_frame(mixed)
@@ -994,6 +1038,7 @@ pub fn mix_pcm(
         "s16",
         None,
         Path::new("the mix"),
+        false,
         false,
         |mixed| {
             // Packed: one plane, two channels of two bytes a sample. The
@@ -1122,6 +1167,7 @@ fn measure_mix_observing(
         None,
         Path::new("measured clip"),
         true,
+        false,
         |frame| {
             let bytes = frame.data(0);
             let size = (frame.samples() * 16).min(bytes.len());
@@ -1168,6 +1214,7 @@ fn run_mix(
     frame_size: Option<u32>,
     destination: &Path,
     meter: bool,
+    master: bool,
     mut take: impl FnMut(&Audio) -> Result<()>,
 ) -> Result<()> {
     let (from, to) = window;
@@ -1283,7 +1330,7 @@ fn run_mix(
         .map_err(|error| ffi::fail_said("buffer sink", destination, error))?;
 
     // The plan's `[out]` lands on the reader's own format before the sink.
-    let graph_spec = mix_graph_from(&members, &heard, from, buses)?;
+    let graph_spec = mix_graph_from(&members, &heard, from, buses, master)?;
     let meter = if meter { ",ebur128=metadata=1:peak=true" } else { "" };
     let spec = format!(
         "{graph_spec};[out]aformat=sample_fmts={format}:sample_rates={MIX_RATE}:channel_layouts=stereo{meter}[sink]"
@@ -1878,11 +1925,56 @@ mod tests {
     }
 
     #[test]
+    fn mastered_graph_caps_the_final_mix_without_touching_preview() {
+        let clips = [clip("a.mp4"), clip("b.mp4")];
+        let limiter = "alimiter=limit=0.891:attack=0.5:release=50:level=false";
+        let plain = mix_graph_with(&clips, &[]).expect("valid");
+        let mastered = mix_graph_mastered_with(&clips, &[]).expect("valid");
+        assert!(!plain.contains("alimiter="), "graph was: {plain}");
+        assert!(mastered.contains(limiter), "graph was: {mastered}");
+        assert!(mastered.ends_with(&format!("{limiter},apad[out]")), "graph was: {mastered}");
+        assert_eq!(mix_graph_mastered(&clips).expect("valid"), mastered);
+    }
+
+    #[test]
+    fn master_limiter_keeps_summed_clips_below_full_scale() {
+        let dir = std::env::temp_dir().join(format!("concat-master-limiter-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("creates a folder");
+        let source = dir.join("tone.wav");
+        tone_wav(&source, 0.4);
+        // Four half-scale tones sum to twice full scale: the plain mix clips.
+        let clips: Vec<AudioClip> = (0..4)
+            .map(|_| AudioClip {
+                path: source.clone(),
+                duration: 0.4,
+                ..clip("")
+            })
+            .collect();
+        let plain = dir.join("plain.wav");
+        let mastered = dir.join("mastered.wav");
+        mix_to_file_with(&clips, &[], 0.4, &plain).expect("mixes plain");
+        mix_to_file_mastered_with(&clips, &[], 0.4, &mastered).expect("mixes mastered");
+        let peak = |path: &Path| -> i16 {
+            let bytes = std::fs::read(path).expect("reads wav");
+            bytes[44..]
+                .chunks_exact(2)
+                .map(|w| i16::from_le_bytes([w[0], w[1]]))
+                .max()
+                .unwrap_or(0)
+        };
+        let plain_peak = peak(&plain);
+        let mastered_peak = peak(&mastered);
+        assert!(plain_peak > 30_000, "plain peak was {plain_peak}");
+        assert!(mastered_peak < plain_peak, "mastered {mastered_peak} vs plain {plain_peak}");
+        assert!(mastered_peak <= 30_000, "mastered peak was {mastered_peak}");
+    }
+
+    #[test]
     fn an_input_that_landed_early_is_cut_to_its_in_point() {
         let clips = [clip("a.mp4"), clip("b.mp4")];
         let mut heard: Vec<Heard> = clips.iter().map(Heard::whole).collect();
         heard[0].lead = 0.0213;
-        let graph = mix_graph_from(&clips, &heard, 0.0, &[]).expect("valid");
+        let graph = mix_graph_from(&clips, &heard, 0.0, &[], false).expect("valid");
         assert!(
             graph.contains("[0:a]atrim=start=0.021300,asetpts=PTS-STARTPTS,"),
             "graph was: {graph}"
@@ -2208,7 +2300,7 @@ mod tests {
         shaped.fade_in = 0.5;
         let heard = Heard::inside(&shaped, 1.25, 4.0).expect("inside");
         assert_eq!((heard.from, heard.to), (0.25, 2.0));
-        let graph = mix_graph_from(&[shaped], &[heard], 1.25, &[]).expect("valid");
+        let graph = mix_graph_from(&[shaped], &[heard], 1.25, &[], false).expect("valid");
         assert!(
             graph.contains("asetpts=PTS-STARTPTS+0.250000/TB,afade=t=in:st=0:d=0.5000:curve=qua,asetpts=PTS-STARTPTS,adelay=0:all=1"),
             "graph was: {graph}"

@@ -21,6 +21,7 @@ use std::sync::{Arc, atomic::AtomicBool};
 mod vision;
 mod ocr;
 mod faces;
+mod local_director;
 
 use concat_agent::Flavour;
 use concat_autoedit::{
@@ -213,6 +214,10 @@ impl AiPane {
             "输入 /一键调色 本地 · 同轨选两段视频 · 前段作参考，后段为目标".into()
         } else if self.prompt.trim().starts_with("/本地主题成片") {
             "本地主题成片 · 输入 /本地主题成片 30 关键词，或 /本地主题成片 画音 30 关键词 · 画音模式额外筛查画面 · 不上传素材".into()
+        } else if self.prompt.trim().starts_with("/语义导演") {
+            "本地语义导演 · 输入 /语义导演 目标描述 · 按画面/音频/字幕证据选段、贴节拍加转场 · 不上传素材".into()
+        } else if self.prompt.trim().starts_with("/参考片学习") {
+            "本地参考片学习 · 输入 /参考片学习 30 · 按参考节奏与镜头分布复作自有素材 · 不复制参考画面声音".into()
         } else if self.prompt.trim().starts_with("/参考风格粗剪") {
             "本地参考风格粗剪 · 按整体采样选自有素材；加 配色（例 /参考风格粗剪 配色 30）可逐段采用参考 SDR 中点曲线".into()
         } else if self.prompt.trim().starts_with("/口播压乐") {
@@ -597,6 +602,72 @@ impl AiPane {
         }
     }
 
+    /// Local deterministic director and reference remake. Both build a
+    /// separate candidate from already-computed caches: no endpoint, no upload.
+    fn local_director_command(&mut self, studio: &mut Studio) {
+        let text = self.prompt.trim();
+        let semantic = text.starts_with("/语义导演");
+        let rest = if semantic {
+            text.strip_prefix("/语义导演").unwrap_or("").trim()
+        } else {
+            text.strip_prefix("/参考片学习").unwrap_or("").trim()
+        };
+        let Some(path) = studio.session.as_ref().map(|one| one.path().to_owned()) else {
+            self.adoption_revision = None;
+            self.notice = t("ai.noProject");
+            return;
+        };
+        studio.flush_commit();
+        if studio.has_unsaved_edits() {
+            self.adoption_revision = None;
+            self.notice = t("ai.saveBeforeAsk");
+            return;
+        }
+        let project = studio.project().clone();
+        let dirs = studio.host.dirs.clone();
+        let recipe = self.recipe.clone();
+        self.session = None;
+        self.proposal_revision = Some(studio.edit_revision());
+        self.busy = true;
+        self.adoption_revision = None;
+        self.notice = "本地证据计算中 · 不上传素材".into();
+        let then_path = path.clone();
+        crate::host::spawn_long_in_project(
+            move || {
+                let folder = Path::new(&path);
+                let candidate = if semantic {
+                    let cues = crate::material_audio::indexed_dialogue_cues(folder, &project.media, &dirs);
+                    let goal = if rest.is_empty() {
+                        "按本地画面、音频与字幕证据组织完整叙事".to_owned()
+                    } else {
+                        rest.to_owned()
+                    };
+                    let evidence = local_director::semantic_evidence(&project, folder, &cues, &goal)?;
+                    let plan = concat_autoedit::multimodal_director::plan(&project, &evidence, recipe.as_ref())?;
+                    plan.candidate
+                } else {
+                    let (profile, sources, beats) = local_director::remake_inputs(&project, folder)?;
+                    let mut words = rest.split_whitespace();
+                    let target = words.next().and_then(|s| s.parse::<f64>().ok()).unwrap_or(30.0);
+                    let transition = words.collect::<Vec<_>>().join(" ");
+                    let options = concat_autoedit::reference_remake::RemakeOptions {
+                        target_seconds: target,
+                        transition: (!transition.is_empty()).then_some(transition),
+                        recipe,
+                        beats,
+                    };
+                    let report = concat_autoedit::reference_remake::remake(&profile, &project, &sources, &options)?;
+                    report.candidate
+                };
+                Ok::<_, String>(candidate)
+            },
+            move |studio, _, _, result| {
+                let session = Session::local_rough_cut(Path::new(&then_path), result);
+                studio.handle(crate::panes::Msg::Ai(AiMsg::Asked(session)));
+            },
+        );
+    }
+
     /// Starts one round on a worker: the call blocks for as long as the
     /// endpoint takes.
     fn ask(&mut self, studio: &mut Studio) {
@@ -621,6 +692,12 @@ impl AiPane {
             return;
         }
         if matches!(self.prompt.trim(), "/技能" | "/skills") {
+            return;
+        }
+        if self.prompt.trim().starts_with("/语义导演")
+            || self.prompt.trim().starts_with("/参考片学习")
+        {
+            self.local_director_command(studio);
             return;
         }
         let Some(path) = studio.session.as_ref().map(|one| one.path().to_owned()) else {
