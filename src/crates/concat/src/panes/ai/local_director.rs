@@ -17,8 +17,15 @@ fn timeline_span(
     source_us: u64,
 ) -> Option<f64> {
     let speed = if clip.speed.is_finite() && clip.speed > 0.0 { clip.speed } else { 1.0 };
-    let at = clip.start + (source_us as f64 / 1_000_000.0 - clip.source_start) / speed;
-    (at >= clip.start - 1e-6 && at <= clip.start + clip.duration + 1e-6).then_some(at)
+    let source_start_us = (clip.source_start * 1_000_000.0).ceil();
+    let source_end_us = ((clip.source_start + clip.duration * speed) * 1_000_000.0).floor();
+    let source = source_us as f64;
+    if !source_start_us.is_finite() || !source_end_us.is_finite()
+        || source < source_start_us || source > source_end_us {
+        return None;
+    }
+    let at = clip.start + (source / 1_000_000.0 - clip.source_start) / speed;
+    Some(at.clamp(clip.start, clip.start + clip.duration))
 }
 
 fn mapped_beats(project: &Project, folder: &Path) -> Vec<f64> {
@@ -216,6 +223,7 @@ mod tests {
             speed: 2.0,
             ..Default::default()
         };
+        assert_eq!(timeline_span(&clip, 1_999_999), None);
         assert_eq!(timeline_span(&clip, 2_000_000), Some(4.0));
         assert_eq!(timeline_span(&clip, 12_000_000), Some(9.0));
         assert_eq!(timeline_span(&clip, 12_000_001), None);
