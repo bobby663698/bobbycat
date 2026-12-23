@@ -50,7 +50,7 @@ name: Build app
 # artifacts of the run; nothing is published.
 on:
   push:
-    branches: [codex/cloud-p0-038-1222]
+    branches: [codex/0.3.9-features-1223]
   workflow_dispatch:
     inputs:
       ref:
@@ -536,9 +536,13 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Cargo failed, see $log" }
           }
           try {
+            Run-Cargo (@('test','-p','concat-media','--lib') + $flags) 'media-test.log'
+            Run-Cargo (@('test','-p','concat-autoedit','--lib') + $flags) 'autoedit-test.log'
+            Run-Cargo (@('check','-p','concat-export') + $flags) 'export-check.log'
             Run-Cargo (@('build','-p','concat','--bin','bobbycat') + $flags) 'build.log'
             Run-Cargo (@('test','-p','concat','--lib','--no-run') + $flags) 'test-compile.log'
             Get-ChildItem 'target/x86_64-pc-windows-msvc/debug/build/whisper-rs-sys-*/out/bin' -Directory -ErrorAction SilentlyContinue | ForEach-Object { $env:Path = "$($_.FullName);$env:Path" }
+            Run-Cargo (@('test','-p','concat','--lib','local_director') + $flags + @('--','--test-threads=1')) 'local-director-test.log'
             Run-Cargo (@('test','-p','concat','--lib') + $flags + @('--','--test-threads=1')) 'test.log'
             $result = Get-Content test.log | Select-String 'test result: ok\. (\d+) passed; 0 failed'
             if (-not $result -or [int]$result[-1].Matches[0].Groups[1].Value -lt 541) { throw 'Application test gate not met' }
@@ -556,6 +560,10 @@ jobs:
           path: |
             src/build.log
             src/test-compile.log
+            src/media-test.log
+            src/autoedit-test.log
+            src/export-check.log
+            src/local-director-test.log
             src/test.log
             src/runner.log
             src/memory.csv
@@ -1222,14 +1230,14 @@ jobs:
           $exe = "stage\$name\bobbycat.exe"
           $exeHash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
           $version = (& $exe --version | Out-String).Trim()
-          if ($LASTEXITCODE -ne 0 -or $version -ne 'bobbycat 0.3.8') { throw 'Version mismatch' }
+          if ($LASTEXITCODE -ne 0 -or $version -ne 'bobbycat 0.3.9') { throw 'Version mismatch' }
           $schema = & $exe --mcp headless --schema | Out-String
           if ($LASTEXITCODE -ne 0 -or ($schema | ConvertFrom-Json).tools.Count -ne 51) { throw 'Headless MCP gate failed' }
           $schema | Set-Content "stage\headless-schema.json" -Encoding utf8
           Copy-Item $exe "stage\bobbycat.exe"
           Copy-Item "src\target\x86_64-pc-windows-msvc\debug\examples\real_call.exe" "stage\real_call.exe"
           Compress-Archive -Path "stage\$name\*" -DestinationPath "stage\$name-portable.zip" -CompressionLevel Fastest
-          @{sourceBase='3d6f5fd685d2a1c8fe394ece0bd7b207e7c1d62e'; workflowCommit=$env:GITHUB_SHA; version=$version; tools=51; exeSha256=$exeHash; exeBytes=(Get-Item $exe).Length} | ConvertTo-Json | Set-Content "stage\candidate-receipt.json" -Encoding utf8
+          @{sourceBase='4021357ff17f50a6baccb20029204b9c89cb0515'; workflowCommit=$env:GITHUB_SHA; version=$version; tools=51; exeSha256=$exeHash; exeBytes=(Get-Item $exe).Length} | ConvertTo-Json | Set-Content "stage\candidate-receipt.json" -Encoding utf8
           Remove-Item -Recurse -Force "stage\$name"
 
       # The signing certificate out of the user's store again, whether the
