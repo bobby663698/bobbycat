@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 /// One locally measured shot/caption window. All numbers are already computed
 /// by the host; this module never reads media files.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShotEvidence {
     pub start: f64,

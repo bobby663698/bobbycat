@@ -51,15 +51,13 @@ fn windows(project: &Project) -> Vec<(f64, f64)> {
         .map(|clip| (clip.start, clip.start + clip.duration))
         .collect();
     spans.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut merged: Vec<(f64, f64)> = Vec::new();
-    for (start, end) in spans {
-        match merged.last_mut() {
-            Some(last) if start <= last.1 + 0.05 => last.1 = last.1.max(end),
-            _ => merged.push((start, end)),
-        }
-    }
+    let mut boundaries: Vec<f64> = spans.iter().flat_map(|&(start, end)| [start, end]).collect();
+    boundaries.sort_by(f64::total_cmp);
+    boundaries.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
     let mut windows = Vec::new();
-    for (start, end) in merged {
+    for pair in boundaries.windows(2) {
+        let (start, end) = (pair[0], pair[1]);
+        if !spans.iter().any(|&(a, b)| a <= start && b >= end) { continue; }
         let mut at = start;
         while at < end - 0.1 && windows.len() < 200 {
             let stop = (at + 30.0).min(end);
@@ -92,7 +90,7 @@ pub(crate) fn semantic_evidence(
                 && clip.start < end && clip.start + clip.duration > start)
             .max_by(|a, b| {
                 let overlap = |c: &concat_project::model::Clip| {
-                    (c.start.max(start) - (c.start + c.duration).min(end)).max(0.0)
+                    ((c.start + c.duration).min(end) - c.start.max(start)).max(0.0)
                 };
                 overlap(a).total_cmp(&overlap(b))
             });
@@ -163,7 +161,7 @@ pub(crate) fn remake_inputs(
     let profile: RemakeProfile = serde_json::from_value(value)
         .map_err(|_| "参考片分析结果格式不兼容，请重新分析参考片。".to_owned())?;
     let mut sources: Vec<(f64, f64)> = Vec::new();
-    let mut seen: Vec<(u64, u64)> = Vec::new();
+    let mut seen: Vec<(&str, u64, u64)> = Vec::new();
     for clip in &project.active().clips {
         if !matches!(clip.kind, ClipKind::Video) || clip.muted == Some(true) {
             continue;
@@ -177,7 +175,7 @@ pub(crate) fn remake_inputs(
             let Some(end) = timeline_span(clip, shot.end_us) else { continue };
             let length = end - start;
             if !(0.1..=120.0).contains(&length) { continue; }
-            let key = (shot.start_us, shot.end_us);
+            let key = (item.path.as_str(), shot.start_us, shot.end_us);
             if seen.contains(&key) { continue; }
             seen.push(key);
             sources.push((start, end));
@@ -197,6 +195,18 @@ pub(crate) fn remake_inputs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adjacent_clips_keep_distinct_director_windows() {
+        let mut project = Project::new();
+        let timeline = project.active_mut();
+        let track = timeline.tracks[2].id.clone();
+        for (id, start) in [("a", 0.0), ("b", 2.0)] {
+            let clip = concat_project::model::Clip::blank(id, &track, ClipKind::Video, id, start, 2.0);
+            timeline.clips.push(std::sync::Arc::new(clip));
+        }
+        assert_eq!(windows(&project), vec![(0.0, 2.0), (2.0, 4.0)]);
+    }
 
     #[test]
     fn timeline_span_respects_speed_and_in_point() {

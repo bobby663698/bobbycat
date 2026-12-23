@@ -611,7 +611,7 @@ impl AiPane {
             text.strip_prefix("/语义导演").unwrap_or("").trim()
         } else {
             text.strip_prefix("/参考片学习").unwrap_or("").trim()
-        };
+        }.to_owned();
         let Some(path) = studio.session.as_ref().map(|one| one.path().to_owned()) else {
             self.adoption_revision = None;
             self.notice = t("ai.noProject");
