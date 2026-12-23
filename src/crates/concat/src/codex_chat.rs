@@ -272,6 +272,28 @@ pub fn bind(app: &App, host: &crate::host::Host) {
             ui.set_status_detail("disconnected".into());
         }
     });
+    let local_handle = app.as_weak();
+    ui.on_local_ask(move |text| {
+        let Some(app) = local_handle.upgrade() else { return };
+        let command = text.trim().to_owned();
+        if !command.starts_with("/语义导演") && !command.starts_with("/参考片学习") {
+            return;
+        }
+        let ui = app.global::<CodexChat>();
+        ui.set_draft("".into());
+        ui.invoke_reference_clear();
+        ui.set_attachments(ModelRc::default());
+        crate::host::Shell::with(|shell, app| {
+            {
+                let mut studio = shell.studio.borrow_mut();
+                studio.handle(crate::panes::Msg::Ai(
+                    crate::panes::ai::AiMsg::PromptEdited(command),
+                ));
+                studio.handle(crate::panes::Msg::Ai(crate::panes::ai::AiMsg::Ask));
+            }
+            shell.studio.borrow().publish(&app, &shell.models);
+        });
+    });
     let stop_control = connection.clone();
     ui.on_stop(move || {
         stop_audio.cancel();

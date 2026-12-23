@@ -128,6 +128,7 @@ export global CodexChat {
     callback answer(string, int);
     callback revoke(string);
     callback send(string);
+    callback local-ask(string);
     callback stop();
 }
 
@@ -736,7 +737,12 @@ export component CodexChatPanel inherits Rectangle {
             CodexChat.answer(root.approval-id, scope);
         }
     }
-    property <bool> can-send: root.idle && (CodexChat.draft != "" || CodexChat.attachments.length > 0);
+    // Local commands run entirely on this machine; they need no Codex session.
+    property <bool> local-command: CodexChat.draft.starts-with("/语义导演")
+        || CodexChat.draft.starts-with("/参考片学习");
+    property <bool> can-send: (root.idle || (root.local-command && !CodexChat.running
+        && !CodexChat.switching && CodexChat.editing-tool-state != 4))
+        && (CodexChat.draft != "" || CodexChat.attachments.length > 0);
     property <string> notice: CodexChat.status-detail == "cli-unavailable" ? I18n.t("codexChat.cliUnavailable")
         : CodexChat.status-detail == "launch-failed" ? I18n.t("codexChat.launchFailed")
         : root.needs-login ? I18n.t("codexChat.localHint")
@@ -784,7 +790,11 @@ export component CodexChatPanel inherits Rectangle {
 
     function submit() {
         if (root.can-send) {
-            CodexChat.send(CodexChat.draft + CodexChat.reference-text);
+            if (root.local-command) {
+                CodexChat.local-ask(CodexChat.draft);
+            } else {
+                CodexChat.send(CodexChat.draft + CodexChat.reference-text);
+            }
             if (CodexChat.running) { editor-scroll.content-y = 0px; }
             composer.focus();
         }
@@ -1710,7 +1720,9 @@ export component CodexChatPanel inherits Rectangle {
                                 glyph: CodexChat.running ? Glyph.stop : Glyph.arrow-up-right;
                                 square: true;
                                 primary: !CodexChat.running;
-                                enabled: root.ready && (CodexChat.running || root.can-send);
+                                enabled: root.local-command
+                                    ? !CodexChat.running
+                                    : root.ready && (CodexChat.running || root.can-send);
                                 clicked => {
                                     if (CodexChat.running) { CodexChat.stop(); }
                                     else { root.submit(); }

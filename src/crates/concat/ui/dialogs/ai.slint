@@ -194,7 +194,7 @@ export component AiDialog inherits Modal {
     title: I18n.t("ai.title");
     glyph: Glyph.sparkle;
     surface-width: 620px;
-    surface-height: 600px;
+    surface-height: 660px;
     dismissable: !root.data.busy;
     property <string> setup-base;
     property <string> setup-model;
@@ -543,29 +543,8 @@ export component AiDialog inherits Modal {
                         }
                     }
 
-                    if (offer.note != ""): Text {
-                        text: offer.note;
-                        font-size: Theme.fs-sm;
-                        color: Theme.fg-dim;
-                        wrap: word-wrap;
-                    }
-
-                    HorizontalLayout {
-                        spacing: 6px;
-                        alignment: start;
-                        AiButton {
-                            label: I18n.lang == "zh-Hans" ? "另存完整版本" : "Save full version";
-                            ghost: true;
-                            enabled: offer.adoptable && !root.data.busy;
-                            clicked => { root.version(index, false); }
-                        }
-                        AiButton {
-                            label: I18n.lang == "zh-Hans" ? "另存前 15 秒" : "Save first 15 s";
-                            ghost: true;
-                            enabled: offer.adoptable && !root.data.busy;
-                            clicked => { root.version(index, true); }
-                        }
-                    }
+                    // Keep Take/Discard/Preview above the long limitation note
+                    // so they stay inside the sheet's visible area.
                     HorizontalLayout {
                         alignment: end;
                         spacing: 8px;
@@ -588,6 +567,30 @@ export component AiDialog inherits Modal {
                             primary: true;
                             enabled: offer.adoptable && !root.data.busy;
                             clicked => { goal.focus(); root.adopted(index); }
+                        }
+                    }
+
+                    if (offer.note != ""): Text {
+                        text: offer.note;
+                        font-size: Theme.fs-sm;
+                        color: Theme.fg-dim;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        AiButton {
+                            label: I18n.lang == "zh-Hans" ? "另存完整版本" : "Save full version";
+                            ghost: true;
+                            enabled: offer.adoptable && !root.data.busy;
+                            clicked => { root.version(index, false); }
+                        }
+                        AiButton {
+                            label: I18n.lang == "zh-Hans" ? "另存前 15 秒" : "Save first 15 s";
+                            ghost: true;
+                            enabled: offer.adoptable && !root.data.busy;
+                            clicked => { root.version(index, true); }
                         }
                     }
                 }

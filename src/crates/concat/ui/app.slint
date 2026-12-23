@@ -355,6 +355,9 @@ export component App inherits Window {
     changed analysis-requested => {
         if (!root.analysis-requested) { Tips.close(); }
         if (root.analysis-requested && root.chat-visible && !root.can-share-panels) { root.close-codex-chat(); }
+        // A narrow window has no room for both overlays: close the session rail
+        // overlay so the analysis drawer never covers its controls.
+        if (root.analysis-requested && root.rail-overlay-open) { root.close-rail-overlay(); }
     }
     property <bool> analysis-overlay: root.analysis-requested && !root.community-visible && !root.chat-visible
         && !root.standard-layout && root.work-width < 1290px;
