@@ -286,6 +286,7 @@ pub fn bind(app: &App, host: &crate::host::Host) {
         crate::host::Shell::with(|shell, app| {
             {
                 let mut studio = shell.studio.borrow_mut();
+                studio.handle(crate::panes::Msg::Ai(crate::panes::ai::AiMsg::Open));
                 studio.handle(crate::panes::Msg::Ai(
                     crate::panes::ai::AiMsg::PromptEdited(command),
                 ));
