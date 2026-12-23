@@ -663,7 +663,7 @@ impl AiPane {
             },
             move |studio, _, _, result| {
                 let session = Session::local_rough_cut(Path::new(&then_path), result);
-                studio.handle(crate::panes::Msg::Ai(AiMsg::Asked(session)));
+                studio.handle(crate::panes::Msg::Ai(AiMsg::Asked(Box::new(session))));
             },
         );
     }

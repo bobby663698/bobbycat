@@ -169,7 +169,6 @@ pub(crate) fn remake_inputs(
         let Some(item) = project.media_by_id(&clip.media_id) else { continue };
         let source = Path::new(&item.path);
         let Some(visual) = concat_host::material_index::cached_visual(folder, &item.id, source) else { continue };
-        let speed = if clip.speed.is_finite() && clip.speed > 0.0 { clip.speed } else { 1.0 };
         for shot in &visual.shots {
             let Some(start) = timeline_span(clip, shot.start_us) else { continue };
             let Some(end) = timeline_span(clip, shot.end_us) else { continue };
