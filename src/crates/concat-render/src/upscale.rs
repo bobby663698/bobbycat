@@ -284,6 +284,7 @@ impl Upscaler {
                 required_limits: wgpu::Limits::default()
                     .or_worse_values_from(&adapter.limits())
                     .using_resolution(adapter.limits()),
+                memory_hints: wgpu::MemoryHints::MemoryUsage,
                 ..Default::default()
             }),
         )

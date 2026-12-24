@@ -1622,6 +1622,9 @@ impl WgpuCompositor {
                 match pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
                     label: Some("concat compositor"),
                     required_limits: limits_for(&adapter.limits()),
+                    // Small blocks (8 MB growing to 64) instead of wgpu's 128/256,
+                    // so a card with little memory is not called full early.
+                    memory_hints: wgpu::MemoryHints::MemoryUsage,
                     ..Default::default()
                 })) {
                     Ok(opened) => opened,
