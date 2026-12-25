@@ -296,7 +296,7 @@ export component TitleBar inherits Rectangle {
             ai-entry := Button {
                 label: I18n.t(root.codex-chat-available ? "app.chatLabel" : "studio.askForCut");
                 glyph: Glyph.sparkle;
-                square: root.width < 880px;
+                square: root.width < Theme.bp-title;
                 ghost: true;
                 border-width: 1px;
                 accessible-role: button;

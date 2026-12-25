@@ -170,6 +170,35 @@ export global Theme {
     out property <length> space-lg: 24px;
     out property <length> label-w: 62px;
 
+    // breakpoints — the window's width and height tiers, in one table.
+    //
+    // A layout that switches on the *window's* size reads one of these; no
+    // file outside theme/ compares the window width to a bare number. A
+    // component that switches on its *own* width (a card that goes one
+    // column when it is squeezed, a label that shortens) is not a window
+    // breakpoint and keeps its threshold local.
+    //
+    //   bp-compact      below it the window is laid out like a phone:
+    //                   sheets fill it, settings stacks its pages
+    //   bp-narrow       below it the launch screen's cards go narrow
+    //   bp-launch       below it the launch screen shows two columns of links
+    //   bp-title        below it the title bar's buttons drop their labels
+    //   bp-standard     the narrowest window the four-seat editor docks in
+    //   bp-standard-work  work width the standard layout needs once the rail
+    //                   is docked
+    //   bp-share        work width for the analysis column beside the editor
+    //   bp-side         work width for analysis to be a column, not a drawer
+    //   bp-short        chat panel height below which its rows compress
+    out property <length> bp-compact: 600px;
+    out property <length> bp-narrow: 680px;
+    out property <length> bp-launch: 860px;
+    out property <length> bp-title: 880px;
+    out property <length> bp-standard: 900px;
+    out property <length> bp-standard-work: 870px;
+    out property <length> bp-share: 1100px;
+    out property <length> bp-side: 1290px;
+    out property <length> bp-short: 480px;
+
     // ── surfaces ─────────────────────────────────────────────────────────
     out property <color> panel: dark ? Dark.panel : Light.panel;
     out property <color> raised: dark ? Dark.raised : Light.raised;

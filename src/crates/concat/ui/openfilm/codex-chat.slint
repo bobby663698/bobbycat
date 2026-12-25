@@ -689,7 +689,7 @@ export component CodexChatPanel inherits Rectangle {
         ? I18n.t("codexChat.model") : CodexChat.model-label)
         + " · " + (CodexChat.effort == "" ? I18n.t("codexChat.reasoning") : OpenFilm.effort-label(CodexChat.effort))
         + " · " + (CodexChat.fast ? I18n.t("codexChat.speedOn") : I18n.t("codexChat.speedOff"));
-    property <bool> short-panel: root.height < 480px;
+    property <bool> short-panel: root.height < Theme.bp-short;
     property <bool> ready: !root.own-model && CodexChat.connection == 2;
     property <bool> connecting: CodexChat.connection == 1;
     property <bool> needs-login: CodexChat.connection == 3 && CodexChat.status-detail == "auth-required";

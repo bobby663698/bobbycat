@@ -1542,7 +1542,7 @@ component LearnGrid inherits Rectangle {
     callback link(name: string);
 
     property <length> gap: Theme.space;
-    property <int> cols: root.width >= 860px ? 3 : 2;
+    property <int> cols: root.width >= Theme.bp-launch ? 3 : 2;
     property <length> card-w: (root.width - (root.cols - 1) * root.gap) / root.cols;
     property <length> card-h: 64px;
     property <int> rows: Math.ceil(root.items.length / root.cols);
@@ -2101,7 +2101,7 @@ export component StartScreen inherits Rectangle {
     /// One of the page's links, by name; see `start::link` in Rust.
     callback link(name: string);
 
-    property <bool> narrow: root.phone || root.width < 680px;
+    property <bool> narrow: root.phone || root.width < Theme.bp-narrow;
 
     background: Theme.launch-page;
     clip: true;
@@ -2191,7 +2191,7 @@ export component NewProjectDialog inherits Modal {
     /// location is shown rather than typed. See platform::pick_folder.
     /// https://github.com/bobby663698/bobbycat/issues/222
     in property <bool> phone;
-    property <bool> narrow: root.width < 680px;
+    property <bool> narrow: root.width < Theme.bp-narrow;
     /// A project needs somewhere to go. Everything else has a default.
     property <bool> can-create: !root.data.busy && root.data.location != "";
 

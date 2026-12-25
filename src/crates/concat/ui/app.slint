@@ -317,11 +317,11 @@ export component App inherits Window {
         : min(344px, max(304px, root.editor-width * 0.24));
     property <length> editor-rail-width: root.rail-can-dock
         ? ((root.rail-can-expand && root.rail-visible) || root.rail-overlay-open
-            ? min(root.rail-width, max(180px, root.editor-width - 900px - Theme.gap)) : 56px)
+            ? min(root.rail-width, max(180px, root.editor-width - Theme.bp-standard - Theme.gap)) : 56px)
         : min(root.rail-width, 280px);
     property <length> editor-left-offset: root.rail-can-dock && root.active-rail-visible
         ? (root.rail-overlay-open ? 56px : root.editor-rail-width) + Theme.gap : 0px;
-    property <bool> chat-can-dock: root.editor-width >= 900px + root.chat-width + root.editor-left-offset + Theme.gap;
+    property <bool> chat-can-dock: root.editor-width >= Theme.bp-standard + root.chat-width + root.editor-left-offset + Theme.gap;
     property <bool> codex-chat-open: false;
     property <bool> auto-chat: root.chat-can-dock && CodexChat.connection == 2;
     changed auto-chat => {
@@ -332,8 +332,8 @@ export component App inherits Window {
     }
     property <bool> rail-visible: false;
     in-out property <length> rail-width: 216px;
-    property <bool> rail-can-dock: root.width >= 900px + 56px + Theme.gap;
-    property <bool> rail-can-expand: root.width >= 900px + 180px + Theme.gap;
+    property <bool> rail-can-dock: root.width >= Theme.bp-standard + 56px + Theme.gap;
+    property <bool> rail-can-expand: root.width >= Theme.bp-standard + 180px + Theme.gap;
     property <bool> rail-overlay-open;
     property <bool> active-rail-visible: root.rail-can-dock || root.rail-overlay-open;
 
@@ -351,10 +351,10 @@ export component App inherits Window {
         && Editor.seats[2].kind == PaneKind.inspector && Editor.seats[3].kind == PaneKind.timeline
         && Editor.seats[0].y == Editor.seats[1].y && Editor.seats[1].y == Editor.seats[2].y
         && Editor.seats[3].x == Editor.seats[0].x && Editor.seats[3].y > Editor.seats[0].y
-        && (!root.chat-visible || Editor.seats[0].height >= 290px) && root.work-width >= 870px;
+        && (!root.chat-visible || Editor.seats[0].height >= 290px) && root.work-width >= Theme.bp-standard-work;
     property <bool> chat-overlay: root.chat-visible && !root.standard-layout && !root.chat-can-dock;
     property <bool> analysis-requested: Panes.analysis-open;
-    property <bool> can-share-panels: root.standard-layout && root.work-width >= 1100px;
+    property <bool> can-share-panels: root.standard-layout && root.work-width >= Theme.bp-share;
     changed analysis-requested => {
         if (!root.analysis-requested) { Tips.close(); }
         if (root.analysis-requested && root.chat-visible && !root.can-share-panels) { root.close-codex-chat(); }
@@ -363,7 +363,7 @@ export component App inherits Window {
         if (root.analysis-requested && root.rail-overlay-open) { root.close-rail-overlay(); }
     }
     property <bool> analysis-overlay: root.analysis-requested && !root.community-visible && !root.chat-visible
-        && !root.standard-layout && root.work-width < 1290px;
+        && !root.standard-layout && root.work-width < Theme.bp-side;
     changed analysis-overlay => { if (root.analysis-overlay) { keys.focus(); } }
 
     // A temporary drawer can cover an inspector without removing its seat.
@@ -516,7 +516,7 @@ export component App inherits Window {
     /// A sheet with pages of its own is the whole window, inside its safe
     /// area, on a phone and in any window too narrow for it to float as a
     /// card with room around it.
-    property <bool> sheets-fill: root.phone || root.width < 600px;
+    property <bool> sheets-fill: root.phone || root.width < Theme.bp-compact;
     /// Where the sheets start. Under the strip wherever the strip carries
     /// the window's own buttons: a sheet over the whole window covered
     /// them, and an export left a window that could not be minimised,
@@ -1153,7 +1153,7 @@ export component App inherits Window {
                     && (!editor-shell.show-chat || root.can-share-panels);
                 property <length> right-space: min(400px, max(260px, editor-shell.work-width * 0.27));
                 property <bool> side-chat: !editor-shell.standard && editor-shell.show-chat && editor-shell.dock-chat;
-                property <bool> side-analysis: !editor-shell.standard && editor-shell.analysis-visible && editor-shell.work-width >= 1290px;
+                property <bool> side-analysis: !editor-shell.standard && editor-shell.analysis-visible && editor-shell.work-width >= Theme.bp-side;
                 Workspace {
                     // Opaque overlays alone still leave the covered controls in the Tab order.
                     visible: !root.review-preview-open && !root.community-visible && !root.chat-overlay && !root.analysis-overlay;

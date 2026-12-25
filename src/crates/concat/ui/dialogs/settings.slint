@@ -757,7 +757,7 @@ export component SettingsDialog inherits Sheet {
     /// held upright in a small window, a narrow desk window. The pages are
     /// a row of tabs across the top instead, the page has the whole width,
     /// and a model's row puts its controls under its name.
-    property <bool> compact: root.width < 600px;
+    property <bool> compact: root.width < Theme.bp-compact;
 
     private property <string> page-filter;
     // Indexed by page ID, independent of the desktop tab order.

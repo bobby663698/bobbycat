@@ -48,3 +48,25 @@ grep -rnE '\b(padding(-(left|right|top|bottom))?|spacing|gap|border-radius|font-
 - 使用方：`openfilm/codex-chat.slint` 的 `ProcessCard`（对话流里的步骤）与 `JournalCard`（活动日志/改动清单行）都继承 `ToolCard`，只加各自的附加行（失败原因、原声片段、定位/撤销按钮）。
 - `ChatChip`（同文件）：引用与附件共用的 32px 芯片，避免两份重复标记。
 - 规矩：新增工具/活动展示一律用 `ToolCard`，不要再在调用点自己画行。
+
+## 6. 窗口断点（2026-12-25，0.3.15）
+
+断点表在 `ui/theme/theme.slint` 的 `Theme.bp-*`，窗口级布局只读这一张表，不再写裸数字：
+
+| token | 值 | 含义 |
+|---|---|---|
+| `bp-compact` | 600px | 低于它按手机式排布：弹层铺满窗口、设置页竖排 |
+| `bp-narrow` | 680px | 低于它启动页卡片转窄版 |
+| `bp-launch` | 860px | 低于它启动页链接两列（否则三列） |
+| `bp-title` | 880px | 低于它标题栏按钮去文字只留图标 |
+| `bp-standard` | 900px | 四席位编辑器可停靠的最小窗宽 |
+| `bp-standard-work` | 870px | 停靠侧栏后标准布局需要的工作区宽 |
+| `bp-share` | 1100px | 分析栏与编辑器并排所需工作区宽 |
+| `bp-side` | 1290px | 分析作为侧栏（而非抽屉）所需工作区宽 |
+| `bp-short` | 480px | 聊天面板低于此高度时行压缩 |
+
+规矩：
+
+- 窗口级判断写 `root.width < Theme.bp-compact` 这类形式；不要再出现 `root.width >= 900px`、`root.height < 480px` 裸值。
+- 组件按**自身**宽度的响应（卡片列数、控件堆叠、占位文字缩短、`community-panel` 的列数阶梯、`export` 对话框列数）不是窗口断点，阈值留在组件里。
+- 新增档位先加进 `bp-*` 表并在本节登记，再替换调用点。
