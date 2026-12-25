@@ -5,7 +5,7 @@ import { Theme } from "../theme/theme.slint";
 import { Fmt } from "../util.slint";
 import { Glyph } from "../icons.slint";
 import { FocusButton, Progress } from "../primitives/modal.slint";
-import { SearchField } from "../inspector/controls.slint";
+import { SearchField } from "../primitives/search-field.slint";
 import { PaneScroll } from "../workspace/pane.slint";
 import { CommunityArtwork } from "community-artwork.slint";
 import { CommunityFilm, OpenFilm } from "contract.slint";
@@ -45,7 +45,7 @@ component FilmRow inherits Rectangle {
     }
 
     VerticalLayout {
-        padding: 8px;
+        padding: Theme.space-sm;
         spacing: 5px;
         if !root.post: Rectangle {
             vertical-stretch: 1;
@@ -105,7 +105,7 @@ component FilmRow inherits Rectangle {
         }
         HorizontalLayout {
             height: 18px;
-            spacing: 6px;
+            spacing: Theme.gap;
             Text {
                 text: root.status;
                 min-width: 0px;
@@ -189,9 +189,9 @@ export component CommunityPanel inherits Rectangle {
     clip: true;
     VerticalLayout {
         padding: root.inset;
-        spacing: 12px;
+        spacing: Theme.space;
         HorizontalLayout {
-            spacing: 12px;
+            spacing: Theme.space;
             FocusButton {
                 ghost: true;
                 glyph: Glyph.chevron-left;
@@ -233,7 +233,7 @@ export component CommunityPanel inherits Rectangle {
             }
         }
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.space-sm;
             FocusButton {
                 label: (root.zh ? "影片素材" : I18n.t("openFilm.filmsTab"))
                     + (OpenFilm.films-failure != "" ? "  !" : "");
@@ -294,7 +294,7 @@ export component CommunityPanel inherits Rectangle {
             wrap: word-wrap;
         }
         if root.state != 1 && root.feed-failure != "": HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.space-sm;
             Text {
                 text: (root.zh ? "本页未更新，仍显示原列表。" : "Refresh failed. Showing the previous list. ")
                     + root.feed-failure;
@@ -333,10 +333,10 @@ export component CommunityPanel inherits Rectangle {
                             clicked => { OpenFilm.community-selected-index = 0; }
                         }
                         HorizontalLayout {
-                            padding: 16px;
+                            padding: Theme.pad;
                             spacing: 16px;
                             VerticalLayout {
-                                spacing: 8px;
+                                spacing: Theme.space-sm;
                                 horizontal-stretch: 1;
                                 Text {
                                     text: root.zh ? "社区精选" : "Featured";
@@ -418,11 +418,11 @@ export component CommunityPanel inherits Rectangle {
                     property <bool> credited: root.verified(film);
                     property <string> source-url: "https://openfilm.dev/v1/community/"
                         + (root.tab == 0 ? "films/" : "tutorials/") + film.owner + "/" + film.name;
-                    padding-right: 12px;
-                    spacing: 12px;
+                    padding-right: Theme.space;
+                    spacing: Theme.space;
 
                     HorizontalLayout {
-                        spacing: 8px;
+                        spacing: Theme.space-sm;
                         FocusButton {
                             ghost: true;
                             glyph: Glyph.chevron-left;
@@ -492,8 +492,8 @@ export component CommunityPanel inherits Rectangle {
                                 background: Theme.raised;
                                 border-radius: Theme.r;
                                 VerticalLayout {
-                                    spacing: 8px;
-                                    padding: 12px;
+                                    spacing: Theme.space-sm;
+                                    padding: Theme.space;
                                     Text {
                                         text: I18n.t("openFilm.communityUse") + "  ·  " + root.status(film);
                                         color: film.license == "" || download-failed ? Theme.danger

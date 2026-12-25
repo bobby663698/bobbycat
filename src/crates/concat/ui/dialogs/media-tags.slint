@@ -48,8 +48,8 @@ export component MediaTagsDialog inherits Modal {
         }
 
         body := VerticalLayout {
-            padding: 16px;
-            spacing: 12px;
+            padding: Theme.pad;
+            spacing: Theme.space;
 
             FocusScope {
                 min-height: tags.min-height;
@@ -79,7 +79,7 @@ export component MediaTagsDialog inherits Modal {
             }
             HorizontalLayout {
                 alignment: end;
-                spacing: 8px;
+                spacing: Theme.space-sm;
                 FocusScope {
                     min-width: cancel-button.min-width;
                     min-height: cancel-button.min-height;

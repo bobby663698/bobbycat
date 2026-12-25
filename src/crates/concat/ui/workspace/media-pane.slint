@@ -8,7 +8,7 @@ import { HairlineSplitter } from "splitter.slint";
 import { LibraryDestination, PaneKind, PaneSwitcher, Panes } from "pane-switcher.slint";
 import { TextAlignment } from "../timeline/model.slint";
 import { CatalogueEntryData, Library } from "../inspector/clip-inspector.slint";
-import { SearchField } from "../inspector/controls.slint";
+import { SearchField } from "../primitives/search-field.slint";
 import { TextPresetData } from "../inspector/style-picker.slint";
 export { TextPresetData }
 import { Button } from "../primitives/modal.slint";
@@ -175,7 +175,7 @@ component CategoryHeading inherits Rectangle {
     HorizontalLayout {
         padding-left: 6px;
         padding-right: 6px;
-        spacing: 4px;
+        spacing: Theme.space-xs;
 
         VerticalLayout {
             alignment: center;
@@ -227,7 +227,7 @@ component CategoryRow inherits Rectangle {
         // hanging off it rather than sitting beside it.
         padding-left: 18px;
         padding-right: 6px;
-        spacing: 4px;
+        spacing: Theme.space-xs;
 
         Text {
             horizontal-stretch: 1;
@@ -560,7 +560,7 @@ export component MediaCard inherits Rectangle {
                     y: parent.height - self.height - 4px;
                     width: stamp.preferred-width + 12px;
                     height: 18px;
-                    border-radius: 8px;
+                    border-radius: Theme.r;
                     background: #08090bd9;
 
                     stamp := Text {
@@ -719,7 +719,7 @@ component MediaGrid inherits Rectangle {
     callback band-selected(columns: int, from-col: int, to-col: int,
         from-row: int, to-row: int, additive: bool);
 
-    property <length> gap: 8px;
+    property <length> gap: Theme.space-sm;
     property <length> min-card: root.width >= 370px ? 116px : 84px;
 
     property <int> cols: Math.max(1,
@@ -1195,7 +1195,7 @@ export component ShelfGrid inherits Rectangle {
     in property <string> auditioning;
     callback auditioned(id: string);
 
-    property <length> gap: 8px;
+    property <length> gap: Theme.space-sm;
     property <length> min-card: 88px;
     /// Name-only cards, half the height: for a shelf whose entries have no
     /// picture - sound. A picture shelf keeps its card shape while a card
@@ -1246,7 +1246,7 @@ component AdjustmentShelf inherits Rectangle {
     /// What the lane calls the layer, in the interface's language.
     property <string> name: I18n.t("mediaPane.adjustment");
 
-    property <length> gap: 8px;
+    property <length> gap: Theme.space-sm;
     property <length> min-card: 88px;
     property <int> cols: Math.max(1,
         Math.floor((root.width + root.gap) / (root.min-card + root.gap)));
@@ -1455,7 +1455,7 @@ export component CategoryPillBar inherits Rectangle {
             x: Math.max(-root.max-scroll, Math.min(0px, root.offset));
             y: 3px;
             height: 24px;
-            spacing: 6px;
+            spacing: Theme.gap;
 
             for cat in root.categories: CategoryPill {
                 drag-started => { root.press-offset = root.offset; }
@@ -1511,7 +1511,7 @@ export component GroupPillBar inherits Rectangle {
             x: Math.max(-root.max-scroll, Math.min(0px, root.offset));
             y: 3px;
             height: 24px;
-            spacing: 6px;
+            spacing: Theme.gap;
 
             CategoryPill {
                 text: I18n.t("common.all");
@@ -1541,7 +1541,7 @@ export component PresetGrid inherits Rectangle {
 
     callback applied(id: string);
 
-    property <length> gap: 8px;
+    property <length> gap: Theme.space-sm;
     property <length> min-card: 88px;
     property <int> cols: Math.max(1,
         Math.floor((root.width + root.gap) / (root.min-card + root.gap)));
@@ -1700,7 +1700,7 @@ export component ShapeGrid inherits Rectangle {
             commands: "M3 12h18 M9 6l-6 6 6 6 M15 6l6 6-6 6" },
     ];
 
-    property <length> gap: 8px;
+    property <length> gap: Theme.space-sm;
     property <length> min-card: 88px;
     property <int> cols: Math.max(1,
         Math.floor((root.width + root.gap) / (root.min-card + root.gap)));
@@ -1800,7 +1800,7 @@ component StickerGrid inherits Rectangle {
     in property <bool> monochrome;
     callback placed(id: string);
 
-    property <length> gap: 8px;
+    property <length> gap: Theme.space-sm;
     property <length> min-card: 88px;
     property <int> cols: Math.max(1,
         Math.floor((root.width + root.gap) / (root.min-card + root.gap)));
@@ -1828,9 +1828,9 @@ component Empty inherits VerticalLayout {
     in property <Glyph> glyph;
     in property <string> text;
 
-    padding: 16px;
+    padding: Theme.pad;
     padding-top: 32px;
-    spacing: 8px;
+    spacing: Theme.space-sm;
 
     HorizontalLayout {
         alignment: center;
@@ -2164,7 +2164,7 @@ export component MediaPane inherits Rectangle {
                 height: body.category-height;
 
                 HorizontalLayout {
-                    padding: 4px;
+                    padding: Theme.space-xs;
 
                     Select {
                         options: [I18n.t("mediaPane.styles"), I18n.t("mediaPane.languages"),
@@ -2222,7 +2222,7 @@ export component MediaPane inherits Rectangle {
                 // pay, a few lines down — and cannot drift.
                 VerticalLayout {
                     alignment: start;
-                    padding: 4px;
+                    padding: Theme.space-xs;
 
                     // Audio: the user's own sounds.
                     if root.tab == 8: VerticalLayout {
@@ -2527,8 +2527,8 @@ export component MediaPane inherits Rectangle {
                 height: Math.max(0px, parent.height - self.y);
 
                 if root.tab == 0: HorizontalLayout {
-                    padding: 8px;
-                    spacing: 8px;
+                    padding: Theme.space-sm;
+                    spacing: Theme.space-sm;
                     ImportButton {
                         compact: root.width < 275px;
                         height: Theme.h;
@@ -2551,10 +2551,10 @@ export component MediaPane inherits Rectangle {
                     }
                 }
                 if root.tab == 0: HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
+                    padding-left: Theme.space-sm;
+                    padding-right: Theme.space-sm;
                     padding-bottom: 6px;
-                    spacing: 4px;
+                    spacing: Theme.space-xs;
                     SearchField {
                         height: Theme.h;
                         placeholder: root.width < 315px ? (I18n.lang == "zh-Hans" ? "搜索素材" : "Search")
@@ -2578,9 +2578,9 @@ export component MediaPane inherits Rectangle {
                     }
                 }
                 if root.tab == 0: HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    padding-bottom: 8px;
+                    padding-left: Theme.space-sm;
+                    padding-right: Theme.space-sm;
+                    padding-bottom: Theme.space-sm;
                     SegmentedControl {
                         controlled: true;
                         options: I18n.lang == "zh-Hans" ? ["全部", "视频", "音频", "图片", "生成"] : ["All", "Video", "Audio", "Image", "Generated"];
@@ -2594,9 +2594,9 @@ export component MediaPane inherits Rectangle {
                 // Only worth a row when a multiple selection exists — one
                 // selected card is deleted from the card itself.
                 if root.tab == 0 && root.selected-count > 1: HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    padding-bottom: 8px;
+                    padding-left: Theme.space-sm;
+                    padding-right: Theme.space-sm;
+                    padding-bottom: Theme.space-sm;
 
                     Rectangle {
                         height: 28px;
@@ -2605,8 +2605,8 @@ export component MediaPane inherits Rectangle {
 
                         HorizontalLayout {
                             padding-left: 10px;
-                            padding-right: 4px;
-                            spacing: 8px;
+                            padding-right: Theme.space-xs;
+                            spacing: Theme.space-sm;
 
                             Text {
                                 horizontal-stretch: 1;
@@ -2663,9 +2663,9 @@ export component MediaPane inherits Rectangle {
                 }
 
                 if root.tab == 0 && root.items.length > 0: HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    padding-bottom: 8px;
+                    padding-left: Theme.space-sm;
+                    padding-right: Theme.space-sm;
+                    padding-bottom: Theme.space-sm;
 
                     MediaGrid {
                         horizontal-stretch: 1;
@@ -2700,8 +2700,8 @@ export component MediaPane inherits Rectangle {
                 // projects. The import is the page's head, and its rows
                 // are the sounds, newest first.
                 if root.tab == 8 && root.audio-category == 0: VerticalLayout {
-                    padding: 8px;
-                    spacing: 8px;
+                    padding: Theme.space-sm;
+                    spacing: Theme.space-sm;
 
                     ImportButton {
                         label: I18n.t("sounds.importSounds");
@@ -2728,8 +2728,8 @@ export component MediaPane inherits Rectangle {
                 // speakers, or the styles; a click opens Text to speech
                 // on one.
                 if root.tab == 8 && root.audio-category >= 10: VerticalLayout {
-                    padding: 8px;
-                    spacing: 8px;
+                    padding: Theme.space-sm;
+                    spacing: Theme.space-sm;
 
                     if root.audio-category == 10 && root.audio-query == "": Text {
                         text: I18n.t("voices.hint");
@@ -2751,7 +2751,7 @@ export component MediaPane inherits Rectangle {
                         // A recording of the user's own kept as a voice,
                         // brought in as Mine brings in a sound.
                         if root.audio-category == 10: VerticalLayout {
-                            padding-top: 4px;
+                            padding-top: Theme.space-xs;
                             padding-bottom: 6px;
                             ImportButton {
                                 label: I18n.t("voices.importVoice");
@@ -2774,7 +2774,7 @@ export component MediaPane inherits Rectangle {
                 // the playhead on a click or dragged onto a lane; a preset
                 // that brings a font installs it on the way.
                 if root.tab == 1 && root.text-category == 2: VerticalLayout {
-                    padding-top: 4px;
+                    padding-top: Theme.space-xs;
                     CaptionWorkbenchForm {
                         reveal-focus(y, h) => { pages.reveal(y, h); }
                     }
@@ -2797,7 +2797,7 @@ export component MediaPane inherits Rectangle {
                     }
                 }
                 if root.tab == 1 && root.text-category != 2: HorizontalLayout {
-                    padding: 8px;
+                    padding: Theme.space-sm;
 
                     PresetGrid {
                         horizontal-stretch: 1;
@@ -2809,7 +2809,7 @@ export component MediaPane inherits Rectangle {
                 // The figures. Each card is one shape, placed at the
                 // playhead on a click or dragged onto a lane.
                 if root.tab == 2 && root.showing-shapes: HorizontalLayout {
-                    padding: 8px;
+                    padding: Theme.space-sm;
 
                     ShapeGrid {
                         horizontal-stretch: 1;
@@ -2818,8 +2818,8 @@ export component MediaPane inherits Rectangle {
                 }
 
                 if root.tab == 2 && !root.showing-shapes: VerticalLayout {
-                    padding: 8px;
-                    spacing: 8px;
+                    padding: Theme.space-sm;
+                    spacing: Theme.space-sm;
 
                     SearchField {
                         text: root.sticker-query;
@@ -2840,7 +2840,7 @@ export component MediaPane inherits Rectangle {
                 }
 
                 if root.tab == 3: VerticalLayout {
-                    padding: 8px;
+                    padding: Theme.space-sm;
 
                     ShelfSearch {
                         shelf: 3;
@@ -2862,7 +2862,7 @@ export component MediaPane inherits Rectangle {
                 }
 
                 if root.tab == 4: VerticalLayout {
-                    padding: 8px;
+                    padding: Theme.space-sm;
 
                     // A package folder written while the app runs - the
                     // user's own effect, or one shared with them - is read
@@ -2916,7 +2916,7 @@ export component MediaPane inherits Rectangle {
                 }
 
                 if root.tab == 5: VerticalLayout {
-                    padding: 8px;
+                    padding: Theme.space-sm;
 
                     // A filter is a layer over a span of the timeline,
                     // dragged onto the lanes like a piece of media - the
@@ -2948,8 +2948,8 @@ export component MediaPane inherits Rectangle {
                 // The adjustment layer: a look built by hand, over a span of
                 // the timeline, treating everything beneath it.
                 if root.tab == 7 && root.adjustments-category == 0: VerticalLayout {
-                    padding: 8px;
-                    spacing: 8px;
+                    padding: Theme.space-sm;
+                    spacing: Theme.space-sm;
 
                     Text {
                         text: I18n.t("mediaPane.adjustmentLayerHint");
@@ -2968,8 +2968,8 @@ export component MediaPane inherits Rectangle {
                 // goes on, and a drag lays it on the lanes as a layer -
                 // the payload says so.
                 if root.tab == 7 && root.adjustments-category == 1: VerticalLayout {
-                    padding: 8px;
-                    spacing: 8px;
+                    padding: Theme.space-sm;
+                    spacing: Theme.space-sm;
 
                     ImportButton {
                         label: I18n.t("mediaPane.importALut");
@@ -3000,7 +3000,7 @@ export component MediaPane inherits Rectangle {
                 // Templates: the save affordance, then the gallery of saved
                 // templates, which shows its empty state until one is saved.
                 if root.tab == 6: HorizontalLayout {
-                    padding: 8px;
+                    padding: Theme.space-sm;
 
                     ImportButton {
                         label: I18n.t("mediaPane.saveProjectTemplate");
@@ -3010,7 +3010,7 @@ export component MediaPane inherits Rectangle {
                 }
 
                 if root.tab == 6: HorizontalLayout {
-                    padding: 8px;
+                    padding: Theme.space-sm;
                     ImportButton {
                         label: I18n.t("template.use");
                         glyph: Glyph.slot;
@@ -3019,8 +3019,8 @@ export component MediaPane inherits Rectangle {
                 }
 
                 if root.tab == 6: VerticalLayout {
-                    padding: 8px;
-                    spacing: 4px;
+                    padding: Theme.space-sm;
+                    spacing: Theme.space-xs;
                     ImportButton {
                         label: I18n.t("seriesDesign.title");
                         glyph: Glyph.slot;

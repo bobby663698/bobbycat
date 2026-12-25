@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah and BobbyCat contributors
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Glyph, Icon } from "../icons.slint";
+import { Modal } from "../primitives/modal.slint";
+import { SearchField } from "../primitives/search-field.slint";
+import { MenuItemData } from "../primitives/context-menu.slint";
+
+// The command centre: one field over the window, the menu bar's own verbs
+// under it, narrowed as the query is typed and run by Return or a click.
+// The rows come from Rust already filtered and capped; this layer draws
+// them, moves the highlight and reports what was asked for. The field is
+// the shared SearchField, so a search here reads as every other search.
+export component CommandPalette inherits Modal {
+    in property <string> query;
+    /// Index into `rows`, moved by the arrows.
+    in property <int> selected;
+    /// How many commands matched in all, of which `rows` holds the first
+    /// few.
+    in property <int> total;
+    in property <[MenuItemData]> rows;
+
+    callback filtered(text: string);
+    callback step(by: int);
+    callback picked(id: string);
+    callback dismissed();
+
+    title: I18n.t("palette.title");
+    glyph: Glyph.search;
+    surface-width: 520px;
+    closed => { root.dismissed(); }
+
+    property <int> current: Math.max(0, Math.min(root.selected, root.rows.length - 1));
+
+    // The field takes the keyboard the moment the palette shows, so typing
+    // reaches it without a click.
+    changed open => {
+        if (root.open) { search.focus(); }
+    }
+    init => {
+        if (root.open) { search.focus(); }
+    }
+
+    keys := FocusScope {
+        focus-on-tab-navigation: false;
+        focus-on-click: false;
+        capture-key-pressed(event) => {
+            if (event.text == Key.Escape || event.text == Key.Back) {
+                root.dismissed();
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.step(1);
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                root.step(-1);
+                return accept;
+            }
+            if (event.text == Key.Return && root.rows.length > 0) {
+                root.picked(root.rows[root.current].id);
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+
+            search := SearchField {
+                text: root.query;
+                placeholder: I18n.t("palette.placeholder");
+                esc-passes: true;
+                edited(text) => { root.filtered(text); }
+            }
+
+            if root.rows.length == 0: Text {
+                text: root.query == "" ? I18n.t("palette.empty") : I18n.t("palette.noMatch");
+                color: Theme.fg-dim;
+                font-size: Theme.fs;
+                horizontal-alignment: center;
+                vertical-stretch: 1;
+                vertical-alignment: center;
+            }
+
+            if root.rows.length > 0: VerticalLayout {
+                spacing: 2px;
+
+                for row[index] in root.rows: Rectangle {
+                    height: 32px;
+                    border-radius: Theme.r-sm;
+                    background: index == root.current ? Theme.field
+                        : touch.has-hover ? Theme.field-hover : Colors.transparent;
+
+                    HorizontalLayout {
+                        padding-left: Theme.space-sm;
+                        padding-right: 10px;
+                        spacing: Theme.space-sm;
+
+                        VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                glyph: row.glyph;
+                                size: 14px;
+                                tint: index == root.current ? Theme.fg : Theme.fg-muted;
+                            }
+                        }
+
+                        Text {
+                            text: row.label;
+                            color: Theme.fg;
+                            font-size: Theme.fs;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+
+                        if row.shortcut != "": Text {
+                            text: row.shortcut;
+                            color: Theme.fg-dim;
+                            font-size: Theme.fs-sm;
+                            font-family: Theme.font-technical;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.picked(row.id); }
+                    }
+                }
+            }
+
+            Text {
+                text: root.total > root.rows.length
+                    ? I18n.t("palette.narrow")
+                    : I18n.t("palette.hint");
+                color: Theme.fg-dim;
+                font-size: Theme.fs-sm;
+                horizontal-alignment: center;
+            }
+        }
+    }
+}

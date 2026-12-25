@@ -61,7 +61,7 @@ export component ClipAudioReviewDialog inherits Modal {
 
     VerticalLayout {
         padding: 14px;
-        spacing: 8px;
+        spacing: Theme.space-sm;
         Text { text: root.data.name; color: Theme.fg; overflow: elide; }
         HorizontalLayout {
             spacing: 10px;
@@ -90,7 +90,7 @@ export component ClipAudioReviewDialog inherits Modal {
             wrap: word-wrap;
         }
         if root.data.peak != "": HorizontalLayout {
-            spacing: 12px;
+            spacing: Theme.space;
             Text { text: I18n.t1("clipAudioReview.peak", root.data.peak); color: Theme.fg; }
             Text { text: I18n.t1("clipAudioReview.loudness", root.data.loudness); color: Theme.fg; }
         }
@@ -111,7 +111,7 @@ export component ClipAudioReviewDialog inherits Modal {
             viewport-height: intervals.preferred-height;
             intervals := VerticalLayout {
                 width: parent.width;
-                spacing: 4px;
+                spacing: Theme.space-xs;
                 for row[index] in root.data.rows: ReviewButton {
                     label: I18n.t1("clipAudioReview.jump", row);
                     clicked => { root.located(index); }
@@ -120,7 +120,7 @@ export component ClipAudioReviewDialog inherits Modal {
         }
         HorizontalLayout {
             alignment: end;
-            spacing: 8px;
+            spacing: Theme.space-sm;
             ReviewButton {
                 label: I18n.t("clipAudioReview.retest");
                 enabled: !root.data.busy;

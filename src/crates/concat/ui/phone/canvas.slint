@@ -35,7 +35,7 @@ component Tile inherits Rectangle {
 
     VerticalLayout {
         alignment: center;
-        spacing: 6px;
+        spacing: Theme.gap;
         HorizontalLayout {
             alignment: center;
             Icon {
@@ -113,11 +113,11 @@ export component PhoneCanvas inherits VerticalLayout {
         #2ec4b6, #3a86ff, #8338ec, #ff4fa3,
     ];
 
-    spacing: 12px;
+    spacing: Theme.space;
 
     if root.own && Backdrop.can-frame: Heading { text: I18n.t("common.size"); }
     if root.own && Backdrop.can-frame: HorizontalLayout {
-        spacing: 8px;
+        spacing: Theme.space-sm;
         Tile {
             glyph: Glyph.fit;
             label: I18n.t("clipInspector.fit");
@@ -140,7 +140,7 @@ export component PhoneCanvas inherits VerticalLayout {
     }
 
     if root.settable: HorizontalLayout {
-        spacing: 8px;
+        spacing: Theme.space-sm;
         Tile {
             glyph: Glyph.close;
             label: I18n.t("clipInspector.backgroundNone");
@@ -169,7 +169,7 @@ export component PhoneCanvas inherits VerticalLayout {
 
     if root.settable && root.data.mode == 1: Heading { text: I18n.t("clipInspector.softness"); }
     if root.settable && root.data.mode == 1: HorizontalLayout {
-        spacing: 8px;
+        spacing: Theme.space-sm;
         for amount in root.steps: Step {
             label: "\{Math.round(amount * 100)}%";
             current: Math.abs(root.data.amount - amount) < 0.125;
@@ -208,7 +208,7 @@ export component PhoneCanvas inherits VerticalLayout {
     }
 
     if root.settable && root.data.mode == 3: VerticalLayout {
-        spacing: 8px;
+        spacing: Theme.space-sm;
         for name[row] in Backdrop.stills: Rectangle {
             height: 44px;
             border-radius: Theme.r;

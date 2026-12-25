@@ -110,11 +110,11 @@ export component ProjectHistoryDialog inherits Modal {
         }
 
         body := VerticalLayout {
-            padding: 16px;
-            spacing: 12px;
+            padding: Theme.pad;
+            spacing: Theme.space;
 
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.space-sm;
                 visible: root.data.live;
                 FocusScope {
                     focus-on-click: false;
@@ -218,7 +218,7 @@ export component ProjectHistoryDialog inherits Modal {
             }
 
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.space-sm;
                 alignment: end;
                 close-button := FocusButton {
                     label: I18n.t("projectHistory.close");

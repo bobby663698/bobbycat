@@ -223,7 +223,7 @@ component EditorialKeyboardLayout inherits FocusScope {
 
     body := VerticalLayout {
         padding: 14px;
-        spacing: 8px;
+        spacing: Theme.space-sm;
         @children
     }
 }
@@ -238,7 +238,7 @@ component EditorialMarkerPanel inherits Rectangle {
     vertical-stretch: root.collapsed ? 0 : 1;
 
     fields := VerticalLayout {
-        spacing: 8px;
+        spacing: Theme.space-sm;
         @children
     }
 }
@@ -312,7 +312,7 @@ export component EditorialDialog inherits Modal {
         }
 
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.space-sm;
             markers-tab := EditorialButton {
                 label: I18n.t("editorial.markerTab");
                 primary: Editorial.data.tab == EditorialTab.markers;
@@ -350,7 +350,7 @@ export component EditorialDialog inherits Modal {
                 wrap: word-wrap;
             }
             if Editorial.data.multicam.can-create: VerticalLayout {
-                spacing: 6px;
+                spacing: Theme.gap;
                 swap := CheckBox {
                     text: I18n.t("multicam.swap");
                 }
@@ -381,7 +381,7 @@ export component EditorialDialog inherits Modal {
                 }
             }
             if Editorial.data.multicam.ready: VerticalLayout {
-                spacing: 6px;
+                spacing: Theme.gap;
                 Text {
                     text: I18n.t("multicam.labelA") + " · " + Editorial.data.multicam.angle-a;
                     color: Theme.fg;
@@ -395,7 +395,7 @@ export component EditorialDialog inherits Modal {
                     overflow: elide;
                 }
                 HorizontalLayout {
-                    spacing: 6px;
+                    spacing: Theme.gap;
                     EditorialButton {
                         label: I18n.t("multicam.cutA") + (Editorial.data.multicam.shortcut-a == ""
                             ? "" : " · " + Editorial.data.multicam.shortcut-a);
@@ -427,7 +427,7 @@ export component EditorialDialog inherits Modal {
                     clicked => { Editorial.multicam-action(EditorialMulticamAction.correct, false, "auto-audio"); }
                 }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Theme.space-sm;
                     correction := EditorialField {
                         label: I18n.t("multicam.offset");
                         accepted => { if (self.text != "") {
@@ -446,7 +446,7 @@ export component EditorialDialog inherits Modal {
 
         if Editorial.data.tab == EditorialTab.review: HorizontalLayout {
             alignment: start;
-            spacing: 6px;
+            spacing: Theme.gap;
             EditorialButton {
                 label: "时间线检查";
                 primary: root.review-page == 0;
@@ -465,10 +465,10 @@ export component EditorialDialog inherits Modal {
         }
 
         if Editorial.data.tab == EditorialTab.review && root.review-page == 1: VerticalLayout {
-            spacing: 6px;
+            spacing: Theme.gap;
             vertical-stretch: 1;
             if Editorial.data.hd-label == "": HorizontalLayout {
-                spacing: 4px;
+                spacing: Theme.space-xs;
                 EditorialButton {
                     label: "全片";
                     enabled: !Editorial.data.sheet-busy;
@@ -515,7 +515,7 @@ export component EditorialDialog inherits Modal {
                     background: Theme.well;
                     VerticalLayout {
                         padding: 5px;
-                        spacing: 4px;
+                        spacing: Theme.space-xs;
                         ReviewPicture {
                             height: 120px;
                             current: Editorial.data.sheet-current[i];
@@ -549,7 +549,7 @@ export component EditorialDialog inherits Modal {
             }
             if Editorial.data.hd-label != "": VerticalLayout {
                 vertical-stretch: 1;
-                spacing: 4px;
+                spacing: Theme.space-xs;
                 ReviewPicture {
                     // Fit the full frame in the viewport instead of requesting its source height.
                     min-height: 0px;
@@ -560,7 +560,7 @@ export component EditorialDialog inherits Modal {
                     zoom => { Editorial.review-action("", EditorialReviewAction.sheet-back); }
                 }
                 HorizontalLayout {
-                    spacing: 6px;
+                    spacing: Theme.gap;
                     Text {
                         text: Editorial.data.hd-label;
                         color: Theme.fg;
@@ -581,10 +581,10 @@ export component EditorialDialog inherits Modal {
         }
 
         if Editorial.data.tab == EditorialTab.review && root.review-page == 2: VerticalLayout {
-            spacing: 6px;
+            spacing: Theme.gap;
             vertical-stretch: 1;
             HorizontalLayout {
-                spacing: 6px;
+                spacing: Theme.gap;
                 alignment: start;
                 EditorialButton {
                     label: "导入意见";
@@ -611,9 +611,9 @@ export component EditorialDialog inherits Modal {
                     background: Theme.well;
                     VerticalLayout {
                         padding: 7px;
-                        spacing: 4px;
+                        spacing: Theme.space-xs;
                         HorizontalLayout {
-                            spacing: 4px;
+                            spacing: Theme.space-xs;
                             Text {
                                 text: note.range + "   " + note.label;
                                 color: Theme.fg;
@@ -643,7 +643,7 @@ export component EditorialDialog inherits Modal {
                             wrap: char-wrap;
                         }
                         HorizontalLayout {
-                            spacing: 4px;
+                            spacing: Theme.space-xs;
                             answer := EditorialField {
                                 label: "输入处理说明，再点保存回复";
                                 text: note.suggestion;
@@ -665,10 +665,10 @@ export component EditorialDialog inherits Modal {
 
         if Editorial.data.tab == EditorialTab.review && root.review-page == 0: VerticalLayout {
             vertical-stretch: 1;
-            spacing: 8px;
+            spacing: Theme.space-sm;
 
             HorizontalLayout {
-                spacing: 6px;
+                spacing: Theme.gap;
                 Text {
                     horizontal-stretch: 1;
                     text: Editorial.data.skipped-count > 0 && Editorial.data.review-rows.length == 0
@@ -692,9 +692,9 @@ export component EditorialDialog inherits Modal {
                     background: Theme.well;
                     VerticalLayout {
                         padding: 7px;
-                        spacing: 4px;
+                        spacing: Theme.space-xs;
                         HorizontalLayout {
-                            spacing: 6px;
+                            spacing: Theme.gap;
                             Text {
                                 horizontal-stretch: 1;
                                 text: finding.label + " · " + finding.range;
@@ -723,7 +723,7 @@ export component EditorialDialog inherits Modal {
                         }
                         HorizontalLayout {
                             alignment: end;
-                            spacing: 6px;
+                            spacing: Theme.gap;
                             EditorialButton {
                                 label: I18n.t("editorial.jump");
                                 clicked => { Editorial.review-action(finding.id, EditorialReviewAction.jump); }
@@ -770,7 +770,7 @@ export component EditorialDialog inherits Modal {
                     wrap: word-wrap;
                 }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Theme.space-sm;
                     EditorialButton {
                         label: I18n.t("editorial.rulePreviewCut");
                         enabled: Editorial.data.rules.can-preview-cut;
@@ -785,7 +785,7 @@ export component EditorialDialog inherits Modal {
                 }
             }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.space-sm;
                 gain := EditorialField {
                     label: I18n.t("editorial.ruleVolume");
                     accepted => { if (Editorial.data.rules.sound-count > 0) {
@@ -804,7 +804,7 @@ export component EditorialDialog inherits Modal {
                 }
             }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.space-sm;
                 EditorialButton {
                     label: I18n.t("ai.preview");
                     enabled: Editorial.data.rules.can-copy-style;
@@ -821,9 +821,9 @@ export component EditorialDialog inherits Modal {
 
         if Editorial.data.tab == EditorialTab.suggestions: VerticalLayout {
             vertical-stretch: 1;
-            spacing: 8px;
+            spacing: Theme.space-sm;
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.space-sm;
                 Text {
                     text: I18n.t("editorial.captionTrack");
                     color: Theme.fg-muted;
@@ -894,7 +894,7 @@ export component EditorialDialog inherits Modal {
                         }
                         HorizontalLayout {
                             alignment: start;
-                            spacing: 6px;
+                            spacing: Theme.gap;
                             EditorialButton {
                                 label: I18n.t("editorial.previewSource");
                                 clicked => { Editorial.suggestion-action(draft.id, EditorialSuggestionAction.preview); }
@@ -946,15 +946,15 @@ export component EditorialDialog inherits Modal {
                     border-radius: Theme.r-sm;
                     background: Theme.well;
                     HorizontalLayout {
-                        padding-left: 8px;
+                        padding-left: Theme.space-sm;
                         padding-right: 6px;
-                        spacing: 6px;
+                        spacing: Theme.gap;
                         VerticalLayout {
                             alignment: center;
                             if row.marker: Rectangle {
                                 width: 8px;
                                 height: 8px;
-                                border-radius: 4px;
+                                border-radius: Theme.r-xs;
                                 background: row.color-index == 0 ? Theme.accent : row.accent;
                             }
                         }
@@ -1046,7 +1046,7 @@ export component EditorialDialog inherits Modal {
                 accepted => { root.save-marker(); }
             }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.space-sm;
                 Text {
                     text: I18n.t("editorial.color");
                     color: Theme.fg-muted;
@@ -1070,7 +1070,7 @@ export component EditorialDialog inherits Modal {
             }
             HorizontalLayout {
                 alignment: end;
-                spacing: 8px;
+                spacing: Theme.space-sm;
                 if root.editing-id != "": EditorialButton {
                     label: I18n.t("editorial.remove");
                     danger: true;

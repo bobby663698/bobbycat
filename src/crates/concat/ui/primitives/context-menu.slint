@@ -53,7 +53,7 @@ export global MenuMetrics {
     out property <length> label: 24px;
     out property <length> separator: 9px;
     /// the surface's own padding, top and bottom together
-    out property <length> padding: 12px;
+    out property <length> padding: Theme.space;
     out property <length> width: 220px;
 }
 
@@ -302,7 +302,7 @@ export component ContextMenu inherits Rectangle {
                             HorizontalLayout {
                                 padding-left: 10px;
                                 padding-right: 10px;
-                                spacing: 8px;
+                                spacing: Theme.space-sm;
 
                                 // A fixed slot even when a row has no mark, so
                                 // every label starts on the same x. Ragged labels

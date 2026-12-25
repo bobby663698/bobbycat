@@ -105,7 +105,7 @@ export component ProjectDialog inherits Modal {
             // typed to the nearest frame the project can hold.
             if root.data.size == 8: DialogRow {
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Theme.space-sm;
 
                     NumberField {
                         value: root.data.custom-width;

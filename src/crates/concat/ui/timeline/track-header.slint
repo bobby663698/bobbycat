@@ -85,7 +85,7 @@ component SizeMenu inherits Rectangle {
             clip: true;
 
             VerticalLayout {
-                padding: 4px;
+                padding: Theme.space-xs;
                 alignment: start;
 
                 for label[index] in root.labels: Rectangle {
@@ -94,9 +94,9 @@ component SizeMenu inherits Rectangle {
                     background: pick.has-hover ? Theme.field-hover : Colors.transparent;
 
                     HorizontalLayout {
-                        padding-left: 8px;
-                        padding-right: 8px;
-                        spacing: 6px;
+                        padding-left: Theme.space-sm;
+                        padding-right: Theme.space-sm;
+                        spacing: Theme.gap;
 
                         Text {
                             horizontal-stretch: 1;
@@ -165,7 +165,7 @@ component MoreMenu inherits Rectangle {
             clip: true;
 
             VerticalLayout {
-                padding: 4px;
+                padding: Theme.space-xs;
                 alignment: start;
 
                 Rectangle {
@@ -174,9 +174,9 @@ component MoreMenu inherits Rectangle {
                     background: delete.has-hover && root.removable ? Theme.field-hover : Colors.transparent;
 
                     HorizontalLayout {
-                        padding-left: 8px;
-                        padding-right: 8px;
-                        spacing: 8px;
+                        padding-left: Theme.space-sm;
+                        padding-right: Theme.space-sm;
+                        spacing: Theme.space-sm;
 
                         VerticalLayout {
                             alignment: center;
@@ -250,8 +250,8 @@ component Header inherits Rectangle {
 
     row := TouchArea {
         HorizontalLayout {
-            padding-left: 8px;
-            padding-right: 4px;
+            padding-left: Theme.space-sm;
+            padding-right: Theme.space-xs;
             padding-top: root.fixed-lane ? 17px : 6px;
             spacing: 1px;
             // No `alignment: start` here. A start-aligned row gives every

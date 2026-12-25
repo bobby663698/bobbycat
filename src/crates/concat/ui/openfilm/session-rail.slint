@@ -7,7 +7,7 @@ import { FocusButton } from "../primitives/modal.slint";
 import { FocusRing } from "../primitives/focus-ring.slint";
 import { ThinScrollbar } from "../primitives/scrollbar.slint";
 import { Tip } from "../primitives/tooltip.slint";
-import { SearchField } from "../inspector/controls.slint";
+import { SearchField } from "../primitives/search-field.slint";
 import { LibraryDestination } from "../workspace/pane-switcher.slint";
 import { ColSplitter } from "../workspace/splitter.slint";
 import { Theme } from "../theme/theme.slint";
@@ -146,7 +146,7 @@ component RailAction inherits Rectangle {
     accessible-action-default => { root.pressed(); }
     VerticalLayout {
         alignment: center;
-        spacing: 4px;
+        spacing: Theme.space-xs;
         HorizontalLayout {
             alignment: center;
             Icon { glyph: root.glyph; size: 16px; tint: root.current ? Theme.accent : Theme.fg; }
@@ -203,8 +203,8 @@ export component SessionRail inherits Rectangle {
     if root.compact: VerticalLayout {
         width: parent.width;
         height: parent.height;
-        padding: 4px;
-        spacing: 4px;
+        padding: Theme.space-xs;
+        spacing: Theme.space-xs;
         RailAction {
             label: I18n.t("app.sessionShort");
             hint: I18n.t("app.sessions");

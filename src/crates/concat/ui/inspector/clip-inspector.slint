@@ -13,6 +13,7 @@ import {
 } from "../primitives/panel.slint";
 import { Button, Progress } from "../primitives/modal.slint";
 import { SegmentedControl } from "../primitives/segmented-control.slint";
+import { SearchField } from "../primitives/search-field.slint";
 import { MotionPicker, MotionTiles } from "motion-picker.slint";
 import { Select } from "../primitives/select.slint";
 import { SpeedGraph, SpeedRamp } from "speed-ramp.slint";
@@ -26,7 +27,6 @@ import {
     ParamFormat,
     Rail,
     ResetButton,
-    SearchField,
     Subhead,
     Switch,
     SwitchRow,
@@ -245,9 +245,9 @@ component ChainChoice inherits VerticalLayout {
 
     padding-left: Theme.pad;
     padding-right: Theme.pad;
-    padding-top: 4px;
-    padding-bottom: 4px;
-    spacing: 4px;
+    padding-top: Theme.space-xs;
+    padding-bottom: Theme.space-xs;
+    spacing: Theme.space-xs;
 
     Text {
         text: root.data.label;
@@ -321,7 +321,7 @@ export component PresetStack inherits VerticalLayout {
     // enough that a shelf of twenty is four rows rather than seven.
     property <int> columns: 3;
     property <length> pad: Theme.pad;
-    property <length> cell-gap: 8px;
+    property <length> cell-gap: Theme.space-sm;
     property <length> cell-w: (root.width - 2 * root.pad
         - (root.columns - 1) * root.cell-gap) / root.columns;
     property <length> cell-h: 64px;
@@ -399,7 +399,7 @@ export component PresetStack inherits VerticalLayout {
 
                     VerticalLayout {
                         padding-bottom: link.open ? 10px : 0px;
-                        spacing: 6px;
+                        spacing: Theme.gap;
 
                         // The header: the link's switch, its name - which
                         // folds the card - and its place in the order.
@@ -413,8 +413,8 @@ export component PresetStack inherits VerticalLayout {
 
                             HorizontalLayout {
                                 padding-left: 10px;
-                                padding-right: 4px;
-                                spacing: 8px;
+                                padding-right: Theme.space-xs;
+                                spacing: Theme.space-sm;
 
                                 VerticalLayout {
                                     alignment: center;
@@ -568,7 +568,7 @@ export component PresetStack inherits VerticalLayout {
                             trio := HorizontalLayout {
                                 padding-left: Theme.pad;
                                 padding-right: Theme.pad;
-                                spacing: 8px;
+                                spacing: Theme.space-sm;
 
                                 for w in g.wheels: ColorWheel {
                                     data: w;
@@ -643,7 +643,7 @@ export component PresetStack inherits VerticalLayout {
         if root.library: HorizontalLayout {
             padding-left: root.pad;
             padding-right: root.pad;
-            spacing: 6px;
+            spacing: Theme.gap;
             height: 26px;
 
             StarChip {
@@ -867,7 +867,7 @@ component Processor inherits VerticalLayout {
     callback commit();
 
     padding-bottom: 6px;
-    spacing: 4px;
+    spacing: Theme.space-xs;
 
     SwitchRow {
         label: root.label;
@@ -1019,7 +1019,7 @@ component RemovalBlock inherits HorizontalLayout {
 
     padding-left: Theme.pad;
     padding-right: Theme.pad;
-    spacing: 8px;
+    spacing: Theme.space-sm;
     min-height: Theme.h;
 
     VerticalLayout {
@@ -1107,7 +1107,7 @@ component BlendCards inherits Rectangle {
     callback picked(index: int);
 
     property <int> cols: 4;
-    property <length> gap: 6px;
+    property <length> gap: Theme.gap;
     property <length> card-h: 40px;
     property <int> rows: Math.ceil(root.names.length / root.cols);
     property <length> card-w: (root.width - (root.cols - 1) * root.gap) / root.cols;
@@ -1132,7 +1132,7 @@ component BlendCards inherits Rectangle {
             horizontal-alignment: center;
             vertical-alignment: center;
             color: root.current == index ? Theme.accent : Theme.fg;
-            font-size: 11px;
+            font-size: Theme.fs-sm;
             overflow: elide;
         }
 
@@ -1183,9 +1183,9 @@ component EnhanceRow inherits VerticalLayout {
 
     padding-left: Theme.pad;
     padding-right: Theme.pad;
-    padding-top: 4px;
-    padding-bottom: 4px;
-    spacing: 6px;
+    padding-top: Theme.space-xs;
+    padding-bottom: Theme.space-xs;
+    spacing: Theme.gap;
 
     HorizontalLayout {
         Text {
@@ -2032,7 +2032,7 @@ export component VideoPanel inherits VerticalLayout {
         if root.removal == 2: HorizontalLayout {
                 padding-left: Theme.pad;
                 padding-right: Theme.pad;
-                spacing: 6px;
+                spacing: Theme.gap;
                 ToolButton {
                     glyph: Glyph.brush;
                     smart: true;
@@ -2214,7 +2214,7 @@ export component VideoPanel inherits VerticalLayout {
             HorizontalLayout {
                 padding-left: Theme.pad;
                 padding-right: Theme.pad;
-                spacing: 4px;
+                spacing: Theme.space-xs;
                 for glyph[index] in root.mask-glyphs: ToolButton {
                     glyph: glyph;
                     label: I18n.t1("mask.addShape", root.mask-names[index]);
@@ -2237,8 +2237,8 @@ export component VideoPanel inherits VerticalLayout {
 
                 HorizontalLayout {
                     padding-left: Theme.pad;
-                    padding-right: 4px;
-                    spacing: 8px;
+                    padding-right: Theme.space-xs;
+                    spacing: Theme.space-sm;
 
                     VerticalLayout {
                         alignment: center;
@@ -2296,7 +2296,7 @@ export component VideoPanel inherits VerticalLayout {
             if root.mask >= 0: HorizontalLayout {
                 padding-left: Theme.pad;
                 padding-right: Theme.pad;
-                spacing: 4px;
+                spacing: Theme.space-xs;
                 for glyph[index] in root.mask-glyphs: ToolButton {
                     glyph: glyph;
                     label: root.mask-names[index];
@@ -2595,14 +2595,14 @@ component Comparison inherits Rectangle {
     Rectangle {
         x: root.px + 6px; y: root.py + 6px;
         width: before-text.preferred-width + 10px; height: 18px;
-        border-radius: 4px;
+        border-radius: Theme.r-xs;
         background: #000000a0;
         before-text := Text { text: root.before-label; color: #ffffff; font-size: Theme.fs-sm; }
     }
     Rectangle {
         x: root.px + root.pw - self.width - 6px; y: root.py + 6px;
         width: after-text.preferred-width + 10px; height: 18px;
-        border-radius: 4px;
+        border-radius: Theme.r-xs;
         background: #000000a0;
         after-text := Text { text: root.after-label; color: #ffffff; font-size: Theme.fs-sm; }
     }
@@ -2735,7 +2735,7 @@ export component EnhancePanel inherits VerticalLayout {
             if root.selected.enhance-output-size != "": Row {
                 label: "";
                 HorizontalLayout {
-                    spacing: 6px;
+                    spacing: Theme.gap;
                     Text {
                         text: root.selected.enhance-source-size;
                         color: Theme.fg-muted;
@@ -2822,7 +2822,7 @@ export component EnhancePanel inherits VerticalLayout {
             }
             // What a run would take, at the speed the preview measured.
             if root.selected.enhance-preview: VerticalLayout {
-                padding-top: 4px;
+                padding-top: Theme.space-xs;
                 StatRow {
                     label: I18n.t("clipInspector.enhanceEstimatedTime");
                     value: root.selected.enhance-estimate-total;
@@ -2879,7 +2879,7 @@ export component TransitionPanel inherits VerticalLayout {
                 padding-left: Theme.pad;
                 padding-right: Theme.pad;
                 padding-bottom: 6px;
-                spacing: 4px;
+                spacing: Theme.space-xs;
 
                 VerticalLayout {
                     horizontal-stretch: 1;
@@ -2926,9 +2926,9 @@ export component TransitionPanel inherits VerticalLayout {
             for choice in root.choices: VerticalLayout {
                 padding-left: Theme.pad;
                 padding-right: Theme.pad;
-                padding-top: 4px;
-                padding-bottom: 4px;
-                spacing: 4px;
+                padding-top: Theme.space-xs;
+                padding-bottom: Theme.space-xs;
+                spacing: Theme.space-xs;
 
                 Text {
                     text: choice.label;
@@ -2971,9 +2971,9 @@ component VoiceRow inherits VerticalLayout {
 
     padding-left: Theme.pad;
     padding-right: Theme.pad;
-    padding-top: 4px;
-    padding-bottom: 4px;
-    spacing: 6px;
+    padding-top: Theme.space-xs;
+    padding-bottom: Theme.space-xs;
+    spacing: Theme.gap;
 
     Text {
         // Each key called as itself, so the string inventory sees both.
@@ -3062,7 +3062,7 @@ export component AudioPanel inherits VerticalLayout {
         first: !root.choosing;
 
         SectionBody {
-            padding-top: 8px;
+            padding-top: Theme.space-sm;
             GainFader {
                 label: I18n.t("clipInspector.volumeLevel");
                 keyable: !root.selected.batch-volume;
@@ -3103,7 +3103,7 @@ export component AudioPanel inherits VerticalLayout {
             HorizontalLayout {
                 padding-left: Theme.pad;
                 padding-right: Theme.pad;
-                spacing: 8px;
+                spacing: Theme.space-sm;
                 min-height: Theme.h;
 
                 Text {
@@ -3274,7 +3274,7 @@ export component AdjustPanel inherits VerticalLayout {
                 HorizontalLayout {
                     padding-left: Theme.pad;
                     padding-right: Theme.pad;
-                    spacing: 8px;
+                    spacing: Theme.space-sm;
 
                     for w in root.wheels: ColorWheel {
                         data: w;
@@ -3377,9 +3377,9 @@ export component AnimatePanel inherits VerticalLayout {
 
     padding-left: 14px;
     padding-right: 14px;
-    padding-top: 12px;
+    padding-top: Theme.space;
     padding-bottom: 14px;
-    spacing: 12px;
+    spacing: Theme.space;
 
     SegmentedControl {
         options: [I18n.t("motion.in"), I18n.t("motion.out"), I18n.t("motion.loop")];

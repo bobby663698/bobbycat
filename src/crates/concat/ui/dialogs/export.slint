@@ -141,9 +141,9 @@ component Fact inherits Rectangle {
     background: Theme.raised;
 
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 12px;
+        padding-left: Theme.space;
+        padding-right: Theme.space;
+        spacing: Theme.space;
 
         Text {
             text: root.label;
@@ -253,7 +253,7 @@ component PreviewSection inherits DialogSection {
             y: (parent.height - self.height) / 2;
             width: 12px;
             height: 12px;
-            border-radius: 6px;
+            border-radius: Theme.r-sm;
             background: Theme.accent;
         }
 
@@ -502,7 +502,7 @@ component ExportQueueSection inherits DialogSection {
     first: true;
 
     VerticalLayout {
-        spacing: 8px;
+        spacing: Theme.space-sm;
 
         for row[index] in root.rows: Rectangle {
             border-radius: Theme.r;
@@ -510,7 +510,7 @@ component ExportQueueSection inherits DialogSection {
 
             VerticalLayout {
                 padding: 10px;
-                spacing: 4px;
+                spacing: Theme.space-xs;
 
                 Text {
                     text: "#\{index + 1}  " + row.status;
@@ -548,7 +548,7 @@ component ExportQueueSection inherits DialogSection {
 
                 if row.removable: HorizontalLayout {
                     alignment: start;
-                    spacing: 6px;
+                    spacing: Theme.gap;
 
                     if row.review: Button {
                         label: I18n.t("export.viewReview");
@@ -607,7 +607,7 @@ component ExportFooter inherits VerticalLayout {
 
         HorizontalLayout {
             padding: 10px;
-            spacing: 8px;
+            spacing: Theme.space-sm;
 
             VerticalLayout {
                 alignment: start;
@@ -630,7 +630,7 @@ component ExportFooter inherits VerticalLayout {
     }
 
     if root.running && !root.data.queue-working: HorizontalLayout {
-        spacing: 8px;
+        spacing: Theme.space-sm;
 
         Text {
             text: root.data.stage;
@@ -670,7 +670,7 @@ component ExportFooter inherits VerticalLayout {
     }
 
     if root.data.phase == ExportPhase.done: HorizontalLayout {
-        spacing: 8px;
+        spacing: Theme.space-sm;
         alignment: start;
 
         VerticalLayout {
@@ -688,7 +688,7 @@ component ExportFooter inherits VerticalLayout {
     }
 
     if root.data.phase == ExportPhase.done: HorizontalLayout {
-        spacing: 6px;
+        spacing: Theme.gap;
         alignment: start;
 
         if !root.phone: Button {
@@ -711,7 +711,7 @@ component ExportFooter inherits VerticalLayout {
     }
 
     if !root.phone && root.data.queue-conflict-path != "": VerticalLayout {
-        spacing: 6px;
+        spacing: Theme.gap;
 
         Text {
             text: I18n.t1("export.replaceFileMessage", root.data.queue-conflict-path);
@@ -721,7 +721,7 @@ component ExportFooter inherits VerticalLayout {
         }
         HorizontalLayout {
             alignment: end;
-            spacing: 6px;
+            spacing: Theme.gap;
 
             Button {
                 label: I18n.t("export.queueSkip");
@@ -739,7 +739,7 @@ component ExportFooter inherits VerticalLayout {
     if !root.phone && !root.running && !root.data.queue-working
         && (root.ready || root.data.queue-pending): HorizontalLayout {
         alignment: end;
-        spacing: 8px;
+        spacing: Theme.space-sm;
         if root.ready: FocusButton {
             large: true;
             label: I18n.t("export.queueAdd");
@@ -874,8 +874,8 @@ export component ExportDialog inherits Rectangle {
 
                 HorizontalLayout {
                     padding-left: root.macos ? 86px : Theme.pad;
-                    padding-right: 12px;
-                    spacing: 8px;
+                    padding-right: Theme.space;
+                    spacing: Theme.space-sm;
 
                     if !root.phone && !root.running: VerticalLayout {
                         alignment: center;
@@ -921,7 +921,7 @@ export component ExportDialog inherits Rectangle {
                     y: 0;
                     width: self.preferred-width;
                     height: parent.height;
-                    spacing: 8px;
+                    spacing: Theme.space-sm;
 
                     VerticalLayout {
                         alignment: center;
@@ -944,15 +944,15 @@ export component ExportDialog inherits Rectangle {
                 finger: root.phone;
 
                 Measure {
-                    padding-top: 8px;
-                    padding-bottom: 16px;
+                    padding-top: Theme.space-sm;
+                    padding-bottom: Theme.pad;
 
                     if !root.phone && root.data.review-summary != "" && !root.data.queue-working && root.data.phase != ExportPhase.running: DialogSection {
                         title: root.data.phase == ExportPhase.done ? I18n.t("export.reviewResult")
                             : I18n.t("export.previousReview");
                         first: true;
                         VerticalLayout {
-                            spacing: 6px;
+                            spacing: Theme.gap;
                             Text {
                                 text: root.data.review-summary;
                                 color: Theme.fg;
@@ -960,7 +960,7 @@ export component ExportDialog inherits Rectangle {
                                 wrap: char-wrap;
                             }
                             for line[i] in root.data.review-lines: HorizontalLayout {
-                                spacing: 6px;
+                                spacing: Theme.gap;
                                 Rectangle {
                                     min-width: 0px;
                                     min-height: issue.preferred-height;
@@ -994,7 +994,7 @@ export component ExportDialog inherits Rectangle {
                         title: I18n.t("export.batchProjects");
                         first: true;
                         VerticalLayout {
-                            spacing: 6px;
+                            spacing: Theme.gap;
                             Text {
                                 text: I18n.t("export.batchProjectsHelp");
                                 color: Theme.fg-muted;
@@ -1018,8 +1018,8 @@ export component ExportDialog inherits Rectangle {
                     }
 
                     if root.data.phase == ExportPhase.done && root.data.notes.length > 0: VerticalLayout {
-                        padding: 12px;
-                        spacing: 6px;
+                        padding: Theme.space;
+                        spacing: Theme.gap;
                         for note in root.data.notes: Text {
                             text: note;
                             color: Theme.warn;
@@ -1050,7 +1050,7 @@ export component ExportDialog inherits Rectangle {
                     // Two columns: the picture, what it is and where it
                     // goes on the left; how it is written on the right.
                     if !root.running && root.columns == 2: HorizontalLayout {
-                        spacing: 12px;
+                        spacing: Theme.space;
 
                         VerticalLayout {
                             alignment: start;
@@ -1096,7 +1096,7 @@ export component ExportDialog inherits Rectangle {
                     // Three columns: the picture and what it is; how it is
                     // written; where it goes.
                     if !root.running && root.columns == 3: HorizontalLayout {
-                        spacing: 12px;
+                        spacing: Theme.space;
 
                         VerticalLayout {
                             alignment: start;

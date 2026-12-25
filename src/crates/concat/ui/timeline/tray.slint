@@ -70,9 +70,9 @@ component MenuItem inherits Rectangle {
     background: touch.has-hover ? Theme.field-hover : Colors.transparent;
 
     HorizontalLayout {
-        padding-left: 8px;
+        padding-left: Theme.space-sm;
         padding-right: 6px;
-        spacing: 6px;
+        spacing: Theme.gap;
 
         Text {
             horizontal-stretch: 1;
@@ -129,7 +129,7 @@ component AddMenu inherits Rectangle {
             border-radius: Theme.r;
 
             VerticalLayout {
-                padding: 4px;
+                padding: Theme.space-xs;
                 alignment: start;
 
                 MenuItem {
@@ -219,7 +219,7 @@ export component TimelineTray inherits Rectangle {
     property <length> compact-inset: 4px;
     // The wide row puts the group divider between two 4px gaps.
     property <length> edit-gap: 17px;
-    property <length> view-gap: 4px;
+    property <length> view-gap: Theme.space-xs;
     property <bool> wrapped: self.width < edits.preferred-width + tools.preferred-width
         + view-tools.preferred-width + root.edit-gap + 2 * root.view-gap + 2 * root.wide-inset;
     property <bool> three-rows: root.wrapped && self.width < tools.preferred-width
@@ -245,7 +245,7 @@ export component TimelineTray inherits Rectangle {
         y: root.vertical-inset;
         width: self.preferred-width;
         height: root.button-row;
-        spacing: 4px;
+        spacing: Theme.space-xs;
 
         AddMenu {
             add-track(bottom) => { root.add-track(bottom); }

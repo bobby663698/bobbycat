@@ -163,11 +163,11 @@ export component SafeAreaControls inherits VerticalLayout {
     changed warning-count => { root.warning-index = 0; }
     changed report-scope => { root.warning-index = 0; }
 
-    spacing: 4px;
+    spacing: Theme.space-xs;
     padding: 6px;
 
     HorizontalLayout {
-        spacing: 4px;
+        spacing: Theme.space-xs;
 
         CheckBox {
             text: I18n.t("safeArea.titles");
@@ -190,7 +190,7 @@ export component SafeAreaControls inherits VerticalLayout {
     }
 
     HorizontalLayout {
-        spacing: 4px;
+        spacing: Theme.space-xs;
 
         Button {
             text: I18n.t("safeArea.scan");
@@ -223,7 +223,7 @@ export component SafeAreaControls inherits VerticalLayout {
     }
 
     if root.editing-guides: HorizontalLayout {
-        spacing: 4px;
+        spacing: Theme.space-xs;
         Select {
             horizontal-stretch: 1;
             current <=> root.selected-guide;
@@ -295,7 +295,7 @@ export component SafeAreaControls inherits VerticalLayout {
         }
 
         HorizontalLayout {
-            spacing: 4px;
+            spacing: Theme.space-xs;
             property <SafeAreaWarning> warning: parent.warning;
 
             if root.warning-count > 1: IconButton {

@@ -1230,7 +1230,7 @@ jobs:
           $exe = "stage\$name\bobbycat.exe"
           $exeHash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
           $version = (& $exe --version | Out-String).Trim()
-          if ($LASTEXITCODE -ne 0 -or $version -ne 'bobbycat 0.3.11') { throw 'Version mismatch' }
+          if ($LASTEXITCODE -ne 0 -or $version -ne 'bobbycat 0.3.12') { throw 'Version mismatch' }
           $schema = & $exe --mcp headless --schema | Out-String
           if ($LASTEXITCODE -ne 0 -or ($schema | ConvertFrom-Json).tools.Count -ne 51) { throw 'Headless MCP gate failed' }
           $schema | Set-Content "stage\headless-schema.json" -Encoding utf8

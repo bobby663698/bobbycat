@@ -118,9 +118,9 @@ component SamplePicker inherits Rectangle {
     animate background { duration: 120ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
 
     HorizontalLayout {
-        padding-left: 8px;
+        padding-left: Theme.space-sm;
         padding-right: 6px;
-        spacing: 8px;
+        spacing: Theme.space-sm;
 
         Rectangle {
             width: 96px;
@@ -172,7 +172,7 @@ component SamplePicker inherits Rectangle {
                 content-height: root.content-h;
 
                 VerticalLayout {
-                    padding: 4px;
+                    padding: Theme.space-xs;
                     alignment: start;
 
                     for name[index] in root.names: Rectangle {
@@ -184,8 +184,8 @@ component SamplePicker inherits Rectangle {
 
                         HorizontalLayout {
                             padding-left: 6px;
-                            padding-right: 8px;
-                            spacing: 8px;
+                            padding-right: Theme.space-sm;
+                            spacing: Theme.space-sm;
 
                             Rectangle {
                                 width: 96px;
@@ -372,7 +372,7 @@ export component SpeechDialog inherits Modal {
             // the caret moves past it, so a laugh can be dropped mid-line
             // without leaving the keyboard for long.
             if root.data.family == 2: HorizontalLayout {
-                spacing: 6px;
+                spacing: Theme.gap;
                 alignment: start;
 
                 Text {
@@ -468,7 +468,7 @@ export component SpeechDialog inherits Modal {
             if root.data.style != "": DialogRow {
                 label: I18n.t("speech.style");
                 HorizontalLayout {
-                    spacing: 6px;
+                    spacing: Theme.gap;
                     alignment: start;
                     Text {
                         text: root.data.style;
@@ -626,7 +626,7 @@ export component SpeechDialog inherits Modal {
 
                 HorizontalLayout {
                     padding: 10px;
-                    spacing: 8px;
+                    spacing: Theme.space-sm;
 
                     VerticalLayout {
                         alignment: start;
@@ -649,10 +649,10 @@ export component SpeechDialog inherits Modal {
             }
 
             if root.running: VerticalLayout {
-                spacing: 8px;
+                spacing: Theme.space-sm;
 
                 row := HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Theme.space-sm;
                     // The time left, once the work has been timed: counted down
                     // from the last report, and gone in the last second.
                     property <int> left: Math.ceil(Math.max(0, root.data.left - bar.since / 1s));

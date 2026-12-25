@@ -4,7 +4,7 @@ import { Theme } from "../theme/theme.slint";
 import { I18n } from "../i18n.slint";
 import { Glyph } from "../icons.slint";
 import { FocusButton } from "../primitives/modal.slint";
-import { SearchField } from "../inspector/controls.slint";
+import { SearchField } from "../primitives/search-field.slint";
 import { PaneScroll } from "../workspace/pane.slint";
 import { SoundCardData, SoundRow, Sounds } from "../workspace/audio-page.slint";
 
@@ -15,15 +15,15 @@ export component SoundTab inherits Rectangle {
     background: Theme.panel;
 
     VerticalLayout {
-        padding: 8px;
-        spacing: 6px;
+        padding: Theme.space-sm;
+        spacing: Theme.gap;
         search := SearchField {
             placeholder: I18n.lang == "en" && self.width < 128px ? "Search"
                 : I18n.t1("common.searchKind", I18n.t(I18n.lang == "en" ? "voice.sound" : "openFilm.sound"));
             edited(value) => { list.to-top(); }
         }
         HorizontalLayout {
-            spacing: 4px;
+            spacing: Theme.space-xs;
             if root.show-hint: Text {
                 horizontal-stretch: 1;
                 min-width: 0px;

@@ -171,7 +171,7 @@ component BilingualWords inherits VerticalLayout {
     in property <string> clip-id;
     in property <string> saved-words;
     in property <bool> writable;
-    spacing: 6px;
+    spacing: Theme.gap;
     Text {
         text: root.label;
         color: Theme.fg;
@@ -216,9 +216,9 @@ component BilingualWords inherits VerticalLayout {
 component CaptionBilingualForm inherits VerticalLayout {
     callback reveal-focus(y: length, h: length);
 
-    spacing: 6px;
+    spacing: Theme.gap;
     if CaptionWorkbench.bilingual.paired: VerticalLayout {
-        spacing: 6px;
+        spacing: Theme.gap;
         BilingualWords {
             reveal-focus(y, h) => { root.reveal-focus(y, h); }
             label: I18n.t("captions.bilingualSource");
@@ -275,7 +275,7 @@ component CaptionBilingualForm inherits VerticalLayout {
         property <string> source-id: CaptionWorkbench.bilingual.source-id;
         property <string> chosen-id;
         changed source-id => { self.chosen-id = ""; candidate.current = -1; }
-        spacing: 6px;
+        spacing: Theme.gap;
         candidate := Select {
             options: CaptionWorkbench.translation-labels;
             current: -1;
@@ -337,7 +337,7 @@ component SentenceFormatForm inherits VerticalLayout {
         placement.current = 0;
     }
 
-    spacing: 6px;
+    spacing: Theme.gap;
     CaptionFormRow {
         label: I18n.t("captions.formatScope");
         scope := Select {
@@ -434,8 +434,8 @@ export component CaptionWorkbenchForm inherits VerticalLayout {
         return false;
     }
 
-    padding: 8px;
-    spacing: 6px;
+    padding: Theme.space-sm;
+    spacing: Theme.gap;
 
     track := Select {
         options: CaptionWorkbench.tracks;
@@ -464,7 +464,7 @@ export component CaptionWorkbenchForm inherits VerticalLayout {
     }
 
     for row in CaptionWorkbench.rows: HorizontalLayout {
-        spacing: 6px;
+        spacing: Theme.gap;
         CheckBox {
             checked: row.checked;
             enabled: row.checkable;
@@ -482,7 +482,7 @@ export component CaptionWorkbenchForm inherits VerticalLayout {
     }
 
     if CaptionWorkbench.tracks.length > 0: VerticalLayout {
-        spacing: 6px;
+        spacing: Theme.gap;
         CaptionAction {
             reveal-focus(y, h) => { root.reveal-focus(y, h); }
             caption: I18n.t("captions.autoWrapTrack");
@@ -490,7 +490,7 @@ export component CaptionWorkbenchForm inherits VerticalLayout {
             clicked => { CaptionWorkbench.auto-wrap(); }
         }
         HorizontalLayout {
-            spacing: 6px;
+            spacing: Theme.gap;
             CheckBox {
                 checked: CaptionWorkbench.correction-all-tracks;
                 accessible-label: I18n.t("captions.correctionAllTracks");
@@ -536,7 +536,7 @@ export component CaptionWorkbenchForm inherits VerticalLayout {
                 wrap: word-wrap;
             }
             HorizontalLayout {
-                spacing: 4px;
+                spacing: Theme.space-xs;
                 CaptionAction {
                     reveal-focus(y, h) => { root.reveal-focus(y, h); }
                     horizontal-stretch: 1;
@@ -552,7 +552,7 @@ export component CaptionWorkbenchForm inherits VerticalLayout {
             }
         }
         for row in CaptionWorkbench.corrections: HorizontalLayout {
-            spacing: 6px;
+            spacing: Theme.gap;
             CheckBox {
                 checked: row.confirmed;
                 accessible-label: I18n.t("captions.correctionConfirm") + " " + row.time;
@@ -600,7 +600,7 @@ export component CaptionWorkbenchForm inherits VerticalLayout {
             }
         }
         VerticalLayout {
-            spacing: 6px;
+            spacing: Theme.gap;
             CaptionAction {
                 reveal-focus(y, h) => { root.reveal-focus(y, h); }
                 caption: I18n.t("captions.termPreview");
@@ -616,7 +616,7 @@ export component CaptionWorkbenchForm inherits VerticalLayout {
     }
 
     if CaptionWorkbench.rows.length > 0: cut-actions := VerticalLayout {
-        spacing: 6px;
+        spacing: Theme.gap;
         property <bool> source-open: SourcePreview.open;
         property <bool> return-focus;
         property <int> focus-request: root.cut-focus-request;
@@ -685,7 +685,7 @@ export component CaptionWorkbenchForm inherits VerticalLayout {
     }
 
     if CaptionWorkbench.can-style: VerticalLayout {
-        spacing: 6px;
+        spacing: Theme.gap;
         property <int> focus-request: root.after-cut-focus-request;
         changed focus-request => {
             if (protect.enabled) {
@@ -714,7 +714,7 @@ export component CaptionWorkbenchForm inherits VerticalLayout {
             wrap: word-wrap;
         }
         VerticalLayout {
-            spacing: 6px;
+            spacing: Theme.gap;
             protect := CaptionAction {
                 reveal-focus(y, h) => { root.reveal-focus(y, h); }
                 navigate-tab(backward) => {
@@ -745,7 +745,7 @@ export component CaptionWorkbenchForm inherits VerticalLayout {
             }
         }
         VerticalLayout {
-            spacing: 6px;
+            spacing: Theme.gap;
             look-name := CaptionField {
                 reveal-focus(y, h) => { root.reveal-focus(y, h); }
                 horizontal-stretch: 1;
@@ -764,7 +764,7 @@ export component CaptionWorkbenchForm inherits VerticalLayout {
             options: [I18n.t("common.bottom"), I18n.t("captions.centre"), I18n.t("common.top")];
         }
         VerticalLayout {
-            spacing: 6px;
+            spacing: Theme.gap;
             CaptionAction {
                 reveal-focus(y, h) => { root.reveal-focus(y, h); }
                 caption: I18n.t("captions.styleTrack");
@@ -780,7 +780,7 @@ export component CaptionWorkbenchForm inherits VerticalLayout {
     }
 
     if root.edit-words: VerticalLayout {
-        spacing: 6px;
+        spacing: Theme.gap;
         property <int> edit-request: root.edit-request;
         changed edit-request => {
             root.reveal-focus(editor.absolute-position.y, editor.height);
@@ -794,7 +794,7 @@ export component CaptionWorkbenchForm inherits VerticalLayout {
             }
         }
         HorizontalLayout {
-            spacing: 6px;
+            spacing: Theme.gap;
             CaptionAction {
                 caption: I18n.t("captions.previousSentence");
                 reveal-focus(y, h) => { root.reveal-focus(y, h); }
@@ -1137,7 +1137,7 @@ export component CaptionsForm inherits VerticalLayout {
 
                 HorizontalLayout {
                     padding: 10px;
-                    spacing: 8px;
+                    spacing: Theme.space-sm;
 
                     VerticalLayout {
                         alignment: start;
@@ -1160,10 +1160,10 @@ export component CaptionsForm inherits VerticalLayout {
             }
 
             if root.data.running: VerticalLayout {
-                spacing: 8px;
+                spacing: Theme.space-sm;
 
                 row := HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Theme.space-sm;
                     // The time left, once the work has been timed: counted down
                     // from the last report, and gone in the last second.
                     property <int> left: Math.ceil(Math.max(0, root.data.left - bar.since / 1s));

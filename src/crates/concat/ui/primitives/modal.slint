@@ -130,7 +130,7 @@ export component Modal inherits Rectangle {
         // Lifted off the editor it floats over, as the voiceover card is.
         drop-shadow-blur: root.floating ? 24px : 0px;
         drop-shadow-offset-y: root.floating ? 6px : 0px;
-        drop-shadow-color: root.floating ? #00000059 : Colors.transparent;
+        drop-shadow-color: root.floating ? Theme.shadow-soft : Colors.transparent;
         clip: true;
 
         // Swallows presses that land on the dialog, so they do not reach the
@@ -173,8 +173,8 @@ export component Modal inherits Rectangle {
                 // than being pushed off true by whichever one is longer.
                 HorizontalLayout {
                     padding-left: 14px;
-                    padding-right: 12px;
-                    spacing: 8px;
+                    padding-right: Theme.space;
+                    spacing: Theme.space-sm;
 
                     if root.note != "": Text {
                         text: root.note;
@@ -223,7 +223,7 @@ export component Modal inherits Rectangle {
                     y: 0;
                     width: self.preferred-width;
                     height: parent.height;
-                    spacing: 8px;
+                    spacing: Theme.space-sm;
 
                     VerticalLayout {
                         alignment: center;
@@ -457,7 +457,7 @@ export component Sheet inherits Rectangle {
 
                 HorizontalLayout {
                     padding-left: root.macos ? 86px : Theme.pad;
-                    padding-right: 12px;
+                    padding-right: Theme.space;
                     if root.dismissable && root.back-label != "": VerticalLayout {
                         alignment: center;
                         FocusButton {
@@ -498,7 +498,7 @@ export component Sheet inherits Rectangle {
                     y: 0;
                     width: self.preferred-width;
                     height: parent.height;
-                    spacing: 8px;
+                    spacing: Theme.space-sm;
 
                     VerticalLayout {
                         alignment: center;
@@ -536,7 +536,7 @@ export component ActionPair inherits HorizontalLayout {
     callback act();
 
     alignment: end;
-    spacing: 8px;
+    spacing: Theme.space-sm;
 
     if Theme.ok-first: Button {
         primary: !root.danger;
@@ -764,7 +764,7 @@ export component DialogSection inherits VerticalLayout {
         HorizontalLayout {
             padding-left: 14px;
             padding-right: 14px;
-            spacing: 6px;
+            spacing: Theme.gap;
 
             // Two chevrons swapped rather than one rotated: Slint puts
             // `rotation-angle` on Image and Path only, and an Icon is neither.
@@ -879,8 +879,8 @@ export component DialogSection inherits VerticalLayout {
             width: parent.width;
             height: self.preferred-height;
             padding: 14px;
-            padding-top: 4px;
-            spacing: 6px;
+            padding-top: Theme.space-xs;
+            spacing: Theme.gap;
             @children
         }
     }
@@ -904,7 +904,7 @@ export component DialogRow inherits HorizontalLayout {
     }
 
     HorizontalLayout {
-        spacing: 6px;
+        spacing: Theme.gap;
         @children
     }
 }

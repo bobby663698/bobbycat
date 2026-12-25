@@ -95,8 +95,8 @@ export component StorageDialog inherits Modal {
         }
 
         body := VerticalLayout {
-            padding: 12px;
-            spacing: 8px;
+            padding: Theme.space;
+            spacing: Theme.space-sm;
             StorageRow { label: I18n.t("storage.project"); path: root.data.project; detail: root.data.project-size; }
             StorageRow {
                 label: I18n.t("storage.cache");
@@ -142,7 +142,7 @@ export component StorageDialog inherits Modal {
             }
 
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.space-sm;
                 alignment: end;
                 FocusButton {
                     label: I18n.t("storage.refresh");

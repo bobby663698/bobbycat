@@ -118,8 +118,8 @@ export component SeriesDesignTemplates inherits Modal {
         capture-key-released(event) => { return accept; }
 
         form := VerticalLayout {
-            padding: 16px;
-            spacing: 8px;
+            padding: Theme.pad;
+            spacing: Theme.space-sm;
 
             Text {
                 text: I18n.t("seriesDesign.part");
@@ -161,7 +161,7 @@ export component SeriesDesignTemplates inherits Modal {
             }
 
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.space-sm;
 
                 Rectangle {
                     min-height: 28px;
@@ -222,7 +222,7 @@ export component SeriesDesignTemplates inherits Modal {
             }
 
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.space-sm;
 
                 entry-select := TemplatePicker {
                     label: I18n.t("mediaPane.myTemplates");

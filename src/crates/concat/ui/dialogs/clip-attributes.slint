@@ -26,7 +26,7 @@ component AttributeOption inherits FocusScope {
     }
 
     Rectangle {
-        border-radius: 6px;
+        border-radius: Theme.r-sm;
         border-width: 1px;
         border-color: root.has-focus ? Theme.accent : transparent;
         background: area.has-hover ? Theme.field-active : transparent;
@@ -126,7 +126,7 @@ component AttributeField inherits VerticalLayout {
     in-out property <string> text <=> input.text;
     out property <bool> keyboard-focused: input.has-focus;
     public function take-focus() { input.focus(); }
-    spacing: 4px;
+    spacing: Theme.space-xs;
     Text { text: root.label; color: Theme.fg-muted; font-size: Theme.fs-sm; }
     Rectangle {
         height: 28px;
@@ -222,7 +222,7 @@ export component ClipAttributesDialog inherits Modal {
 
         body := VerticalLayout {
             padding: 14px;
-            spacing: 8px;
+            spacing: Theme.space-sm;
 
             Text {
                 text: I18n.t1("clipAttributes.targets", "\{root.data.count}");
@@ -263,7 +263,7 @@ export component ClipAttributesDialog inherits Modal {
                     return reject;
                 }
                 batch := VerticalLayout {
-                    spacing: 8px;
+                    spacing: Theme.space-sm;
                     Text {
                         text: I18n.t("clipAttributes.batchHint");
                         color: Theme.fg-muted;
@@ -271,26 +271,26 @@ export component ClipAttributesDialog inherits Modal {
                         wrap: word-wrap;
                     }
                     HorizontalLayout {
-                        spacing: 8px;
+                        spacing: Theme.space-sm;
                         x-field := AttributeField { label: I18n.t("clipAttributes.x"); enabled: root.data.visual; text <=> root.draft-x; }
                         AttributeField { label: I18n.t("clipAttributes.y"); enabled: root.data.visual; text <=> root.draft-y; }
                         AttributeField { label: I18n.t("clipAttributes.scale"); enabled: root.data.visual; text <=> root.draft-scale; }
                     }
                     HorizontalLayout {
-                        spacing: 8px;
+                        spacing: Theme.space-sm;
                         volume-field := AttributeField { label: I18n.t("clipAttributes.volume"); enabled: root.data.sound; text <=> root.draft-volume; }
                         fade-field := AttributeField { label: I18n.t("clipAttributes.fadeIn"); text <=> root.draft-in; }
                         AttributeField { label: I18n.t("clipAttributes.fadeOut"); text <=> root.draft-out; }
                     }
                     HorizontalLayout {
-                        spacing: 8px;
+                        spacing: Theme.space-sm;
                         VerticalLayout {
-                            spacing: 4px;
+                            spacing: Theme.space-xs;
                             Text { text: I18n.t("clipAttributes.filter"); color: Theme.fg-muted; font-size: Theme.fs-sm; }
                             Select { enabled: root.data.visual; options: root.data.filters; current <=> root.draft-filter; }
                         }
                         VerticalLayout {
-                            spacing: 4px;
+                            spacing: Theme.space-xs;
                             Text { text: I18n.t("clipAttributes.transition"); color: Theme.fg-muted; font-size: Theme.fs-sm; }
                             Select { enabled: root.data.transition; options: root.data.transitions; current <=> root.draft-transition; }
                         }
@@ -315,7 +315,7 @@ export component ClipAttributesDialog inherits Modal {
                     return reject;
                 }
                 paste := VerticalLayout {
-                    spacing: 8px;
+                    spacing: Theme.space-sm;
                     colour := AttributeOption {
                         text: I18n.t("clipAttributes.colour");
                         enabled: root.data.visual && root.data.source-visual;
@@ -348,7 +348,7 @@ export component ClipAttributesDialog inherits Modal {
 
             HorizontalLayout {
                 alignment: end;
-                spacing: 8px;
+                spacing: Theme.space-sm;
                 cancel := AttributeButton {
                     label: I18n.t("common.cancel");
                     wrap-forward: !apply.enabled;

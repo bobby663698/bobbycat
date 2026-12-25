@@ -154,8 +154,8 @@ export component SeriesBrandKit inherits Rectangle {
             capture-key-released(event) => { return accept; }
 
             VerticalLayout {
-                padding: 16px;
-                spacing: 8px;
+                padding: Theme.pad;
+                spacing: Theme.space-sm;
 
                 Text {
                     text: I18n.t("series.brandKitSelect");
@@ -201,7 +201,7 @@ export component SeriesBrandKit inherits Rectangle {
                 }
 
                 GridLayout {
-                    spacing: 6px;
+                    spacing: Theme.gap;
 
                     for part-label[index] in root.part-labels: KitAction {
                         row: index < 3 ? 0 : 1;
@@ -284,7 +284,7 @@ export component SeriesBrandKit inherits Rectangle {
                 }
 
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Theme.space-sm;
                     alignment: end;
 
                     preview := KitAction {

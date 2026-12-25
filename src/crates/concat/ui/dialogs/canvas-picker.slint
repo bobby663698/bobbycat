@@ -25,10 +25,10 @@ export component CanvasPicker inherits VerticalLayout {
 
     property <bool> see-through: root.value.to-hsv().alpha < 1;
 
-    spacing: 6px;
+    spacing: Theme.gap;
 
     HorizontalLayout {
-        spacing: 8px;
+        spacing: Theme.space-sm;
 
         for preset in [#000000, #ffffff, #00b140, #0047bb, #00000000]: VerticalLayout {
             alignment: center;

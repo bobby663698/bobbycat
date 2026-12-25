@@ -48,6 +48,10 @@ pub struct Action {
 pub const ACTIONS: &[Action] = &[
     // The verbs a project has from the first moment.
     Action {
+        id: "palette",
+        defaults: &["ctrl+k"],
+    },
+    Action {
         id: "save",
         defaults: &["ctrl+s"],
     },
@@ -205,6 +209,7 @@ pub fn action(id: &str) -> Option<&'static Action> {
 /// An id no row speaks is a row with no name, which draws nothing.
 pub fn name(id: &str) -> String {
     match id {
+        "palette" => i18n::t("palette.title"),
         "save" => i18n::t("studio.save"),
         "import" => i18n::t("studio.importMedia"),
         "export" => i18n::t("studio.export"),

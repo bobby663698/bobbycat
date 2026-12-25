@@ -142,6 +142,11 @@ fn reapply_ui_scale(delay: std::time::Duration) {
 struct DropHandler {
     pending: Vec<PathBuf>,
     on_dropped: Box<dyn Fn(Vec<PathBuf>)>,
+    /// A file is over the window, and where the pointer is in logical
+    /// pixels: set true on the first hover, moved as the pointer moves,
+    /// false when the drag leaves or lands. The drop card follows it.
+    on_drag: Box<dyn Fn(bool, f32, f32)>,
+    dragging: bool,
     /// Paths a Wayland drop delivered, from the listener's thread.
     arrived: std::sync::Arc<std::sync::Mutex<Vec<PathBuf>>>,
     /// The Wayland listener, once the window is up and is a Wayland one;
@@ -217,6 +222,7 @@ fn edge_cursor(edge: ResizeDirection) -> CursorIcon {
 impl DropHandler {
     fn new(
         on_dropped: impl Fn(Vec<PathBuf>) + 'static,
+        on_drag: impl Fn(bool, f32, f32) + 'static,
         on_pressed_away: impl Fn() + 'static,
         on_focused: impl Fn() + 'static,
         on_exiting: impl Fn() + 'static,
@@ -224,6 +230,8 @@ impl DropHandler {
         Self {
             pending: Vec::new(),
             on_dropped: Box::new(on_dropped),
+            on_drag: Box::new(on_drag),
+            dragging: false,
             arrived: Default::default(),
             wayland: None,
             wayland_tried: false,
@@ -311,7 +319,28 @@ impl CustomApplicationHandler for DropHandler {
         }
         match event {
             WindowEvent::ScaleFactorChanged { .. } => reapply_ui_scale(std::time::Duration::ZERO),
-            WindowEvent::DroppedFile(path) => self.pending.push(path.clone()),
+            WindowEvent::DroppedFile(path) => {
+                self.pending.push(path.clone());
+                if self.dragging {
+                    self.dragging = false;
+                    let (x, y) = self.cursor.unwrap_or((0.0, 0.0));
+                    (self.on_drag)(false, x, y);
+                }
+            }
+            // The drag coming over the window, moving, and leaving without
+            // a drop: the card follows in every case.
+            WindowEvent::HoveredFile(_) => {
+                self.dragging = true;
+                let (x, y) = self.cursor.unwrap_or((0.0, 0.0));
+                (self.on_drag)(true, x, y);
+            }
+            WindowEvent::HoveredFileCancelled => {
+                if self.dragging {
+                    self.dragging = false;
+                    let (x, y) = self.cursor.unwrap_or((0.0, 0.0));
+                    (self.on_drag)(false, x, y);
+                }
+            }
             // Back at the front, after Explorer or the file manager: what a
             // dropped file is to an import, a return is to a look for one
             // that went away while the window was open.
@@ -322,6 +351,10 @@ impl CustomApplicationHandler for DropHandler {
                     .or_else(|| winit_window.map(|window| window.scale_factor()))
                     .unwrap_or(1.0);
                 self.cursor = Some(((position.x / scale) as f32, (position.y / scale) as f32));
+                if self.dragging {
+                    let (x, y) = self.cursor.unwrap_or((0.0, 0.0));
+                    (self.on_drag)(true, x, y);
+                }
                 if let Some(window) = winit_window.filter(|_| self.edges) {
                     let size = window.inner_size();
                     let edge = (window.is_resizable()
@@ -474,6 +507,7 @@ pub fn phone() -> bool {
 #[cfg(not(target_os = "android"))]
 pub fn select_backend(
     on_files_dropped: impl Fn(Vec<PathBuf>) + 'static,
+    on_drag_hover: impl Fn(bool, f32, f32) + 'static,
     on_pressed_away: impl Fn() + 'static,
     on_focused: impl Fn() + 'static,
     on_exiting: impl Fn() + 'static,
@@ -528,6 +562,7 @@ pub fn select_backend(
         .backend_name("winit".into())
         .with_winit_custom_application_handler(DropHandler::new(
             on_files_dropped,
+            on_drag_hover,
             on_pressed_away,
             on_focused,
             on_exiting,
@@ -745,6 +780,9 @@ pub fn is_maximized(window: &slint::Window) -> bool {
 #[cfg(target_os = "android")]
 pub fn select_backend(
     on_files_dropped: impl Fn(Vec<PathBuf>) + 'static,
+    // Nor a drag coming over the window: a file comes back through the
+    // picker, never dragged.
+    _on_drag_hover: impl Fn(bool, f32, f32) + 'static,
     // Android has no pointer to press away with; the screen's own keyboard
     // dismisses, and the field goes with it.
     _on_pressed_away: impl Fn() + 'static,

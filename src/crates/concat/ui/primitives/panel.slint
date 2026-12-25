@@ -31,7 +31,7 @@ export component PanelHeader inherits Rectangle {
     HorizontalLayout {
         padding-left: Theme.pad;
         padding-right: Theme.pad;
-        spacing: 8px;
+        spacing: Theme.space-sm;
 
         Text {
             text: root.title;
@@ -117,14 +117,14 @@ export component SectionHeader inherits Rectangle {
     HorizontalLayout {
         padding-left: Theme.pad;
         padding-right: Theme.pad;
-        spacing: 8px;
+        spacing: Theme.space-sm;
 
         if root.switchable: VerticalLayout {
             alignment: center;
             Rectangle {
                 width: 16px;
                 height: 16px;
-                border-radius: 4px;
+                border-radius: Theme.r-xs;
                 background: root.on ? Theme.accent : Theme.field-active;
                 opacity: root.switch-enabled ? 1.0 : 0.45;
 
@@ -187,10 +187,10 @@ export component SectionBody inherits VerticalLayout {
     // Air between the header and the first row, and under the last, on top
     // of the gap between rows: a section reads as a header and a block, not
     // a header with rows jammed against it.
-    padding-top: 4px;
+    padding-top: Theme.space-xs;
     // Its own 4 and the 8 its section used to leave under every section,
     // open or folded; see Section.
-    padding-bottom: 12px;
+    padding-bottom: Theme.space;
     spacing: Theme.gap;
     @children
 }
@@ -207,7 +207,7 @@ export component Row inherits HorizontalLayout {
 
     padding-left: Theme.pad;
     padding-right: Theme.pad;
-    spacing: 8px;
+    spacing: Theme.space-sm;
     min-height: Theme.h;
 
     if root.label != "": Text {

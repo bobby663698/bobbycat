@@ -273,8 +273,8 @@ export component AiDialog inherits Modal {
         }
 
         content := VerticalLayout {
-            padding: 16px;
-            spacing: 12px;
+            padding: Theme.pad;
+            spacing: Theme.space;
 
             ReferencePicker { active: root.open; }
 
@@ -304,7 +304,7 @@ export component AiDialog inherits Modal {
             }
 
             HorizontalLayout {
-                spacing: 12px;
+                spacing: Theme.space;
 
                 // The chosen style as words, only when there is no row of chips
                 // to show it: otherwise the name would say the same thing twice,
@@ -349,7 +349,7 @@ export component AiDialog inherits Modal {
             }
 
             if root.data.vision-destination != "": VerticalLayout {
-                spacing: 6px;
+                spacing: Theme.gap;
                 Text {
                     text: I18n.lang == "zh-Hans" ? "选中素材的画面分析（可选）" : "Visual analysis of selected media (optional)";
                     color: Theme.fg;
@@ -378,7 +378,7 @@ export component AiDialog inherits Modal {
                 }
                 if root.data.vision-frames.length > 0: VerticalLayout {
                     HorizontalLayout {
-                        spacing: 6px;
+                        spacing: Theme.gap;
                         for sample in root.data.vision-frames: VerticalLayout {
                             Rectangle {
                                 height: 70px;
@@ -423,7 +423,7 @@ export component AiDialog inherits Modal {
             // The house styles, as chips: three of them, so a row reads faster
             // than a dropdown and shows every choice at once.
             if (root.data.recipes.length > 0): HorizontalLayout {
-                spacing: 6px;
+                spacing: Theme.gap;
 
                 for one in root.data.recipes: Rectangle {
                     height: 26px;
@@ -434,8 +434,8 @@ export component AiDialog inherits Modal {
                     opacity: root.data.busy ? 0.5 : 1.0;
 
                     HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
+                        padding-left: Theme.space;
+                        padding-right: Theme.space;
                         alignment: center;
 
                         Text {
@@ -493,11 +493,11 @@ export component AiDialog inherits Modal {
                 background: Theme.well;
 
                 VerticalLayout {
-                    padding: 12px;
-                    spacing: 6px;
+                    padding: Theme.space;
+                    spacing: Theme.gap;
 
                     HorizontalLayout {
-                        spacing: 8px;
+                        spacing: Theme.space-sm;
 
                         Text {
                             text: offer.title;
@@ -534,7 +534,7 @@ export component AiDialog inherits Modal {
                     }
 
                     if card.details-open: VerticalLayout {
-                        spacing: 4px;
+                        spacing: Theme.space-xs;
                         for line in offer.details: Text {
                             text: line;
                             font-size: Theme.fs-sm;
@@ -547,7 +547,7 @@ export component AiDialog inherits Modal {
                     // so they stay inside the sheet's visible area.
                     HorizontalLayout {
                         alignment: end;
-                        spacing: 8px;
+                        spacing: Theme.space-sm;
 
                         AiButton {
                             label: I18n.t("ai.discard");
@@ -578,7 +578,7 @@ export component AiDialog inherits Modal {
                     }
 
                     HorizontalLayout {
-                        spacing: 6px;
+                        spacing: Theme.gap;
                         alignment: start;
                         AiButton {
                             label: I18n.lang == "zh-Hans" ? "另存完整版本" : "Save full version";
@@ -597,7 +597,7 @@ export component AiDialog inherits Modal {
             }
 
             VerticalLayout {
-                spacing: 4px;
+                spacing: Theme.space-xs;
                 Text {
                     text: I18n.t("ai.modelDiagnostic");
                     color: Theme.fg;
@@ -622,7 +622,7 @@ export component AiDialog inherits Modal {
                     max-height: self.preferred-height;
 
                     setup-fields := VerticalLayout {
-                        spacing: 6px;
+                        spacing: Theme.gap;
                         Text { text: I18n.t("ai.modelSetupProtocol"); color: Theme.fg-muted; }
                         protocol := Select {
                             accessible-role: combobox;
@@ -635,7 +635,7 @@ export component AiDialog inherits Modal {
                 }
                 // Destroy the credential fields when the setup closes.
                 if root.configuring: VerticalLayout {
-                    spacing: 6px;
+                    spacing: Theme.gap;
                     Text { text: I18n.t("ai.modelSetupAddress"); color: Theme.fg-muted; }
                     address := AiSetupField {
                         reveal(y, height) => { root.reveal-item(y, height); }
@@ -743,7 +743,7 @@ export component AiDialog inherits Modal {
             }
 
             VerticalLayout {
-                spacing: 4px;
+                spacing: Theme.space-xs;
                 Text {
                     text: I18n.t("ai.mcpDiagnostic");
                     color: Theme.fg;
@@ -780,8 +780,8 @@ export component AiDialog inherits Modal {
         HorizontalLayout {
             width: parent.width;
             height: parent.height;
-            padding-left: 16px;
-            padding-right: 16px;
+            padding-left: Theme.pad;
+            padding-right: Theme.pad;
             alignment: end;
 
             VerticalLayout {

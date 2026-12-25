@@ -108,12 +108,12 @@ export component MusicDuckingDialog inherits Modal {
     }
 
     VerticalLayout {
-        padding: 12px;
+        padding: Theme.space;
         spacing: 7px;
 
         HorizontalLayout {
             alignment: start;
-            spacing: 8px;
+            spacing: Theme.space-sm;
             DuckerButton {
                 label: I18n.t("ducking.title");
                 primary: !root.data.beat-mode;
@@ -129,7 +129,7 @@ export component MusicDuckingDialog inherits Modal {
         }
 
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.space-sm;
             VerticalLayout {
                 spacing: 3px;
                 Text { text: root.label("ducking.voice", "Narration"); color: Theme.fg-muted; font-size: Theme.fs-sm; }
@@ -160,7 +160,7 @@ export component MusicDuckingDialog inherits Modal {
         }
 
         if root.data.beat-mode: HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.space-sm;
             Text {
                 text: I18n.t("common.video") + " · " + I18n.t("phone.split");
                 color: Theme.fg-muted;
@@ -177,7 +177,7 @@ export component MusicDuckingDialog inherits Modal {
 
         if !root.data.beat-mode: HorizontalLayout {
             vertical-stretch: 0;
-            spacing: 8px;
+            spacing: Theme.space-sm;
             DuckerField {
                 label: root.label("ducking.reduction", "Reduction (dB)");
                 text: root.data.inputs.length == 4 ? root.data.inputs[0] : "12";
@@ -217,7 +217,7 @@ export component MusicDuckingDialog inherits Modal {
             for beat[index] in root.data.beat-rows: Rectangle {
                 height: 38px;
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Theme.space-sm;
                     padding: 3px;
                     Text {
                         text: I18n.t("editorial.marker") + "  " + beat.start + " s";
@@ -285,7 +285,7 @@ export component MusicDuckingDialog inherits Modal {
 
         HorizontalLayout {
             alignment: end;
-            spacing: 8px;
+            spacing: Theme.space-sm;
             DuckerButton {
                 label: root.data.beat-mode ? I18n.t("ai.preview") : root.label("ducking.preview", "Listen");
                 enabled: root.data.can-apply && !root.data.busy;

@@ -27,10 +27,10 @@ export component AnalysisDrawer inherits Rectangle {
     TouchArea {}
     VerticalLayout {
         padding: root.width < 320px ? 8px : 12px;
-        spacing: 8px;
+        spacing: Theme.space-sm;
         HorizontalLayout {
             height: Theme.header-height;
-            spacing: 8px;
+            spacing: Theme.space-sm;
             Text {
                 text: root.zh ? "素材分析" : root.width < 320px ? "Analysis" : "Media analysis";
                 min-width: 0px;
@@ -114,9 +114,9 @@ export component AnalysisDrawer inherits Rectangle {
                 border-radius: Theme.r-sm;
                 background: row.range != "" && pick.has-hover ? Theme.field : transparent;
                 HorizontalLayout {
-                    padding-left: 8px;
+                    padding-left: Theme.space-sm;
                     padding-right: root.can-cite && row.range != "" ? 40px : 12px;
-                    spacing: 6px;
+                    spacing: Theme.gap;
                     VerticalLayout {
                         alignment: center;
                         if row.thumbnail.width > 0: Rectangle {
@@ -137,7 +137,7 @@ export component AnalysisDrawer inherits Rectangle {
                     }
                     VerticalLayout {
                         alignment: center;
-                        spacing: 4px;
+                        spacing: Theme.space-xs;
                         horizontal-stretch: 1;
                         Text { text: row.label; font-size: Theme.fs; color: Theme.fg; min-width: 0px; overflow: elide; }
                         Text { text: root.filters[row.kind] + (row.range == "" ? "" : "  ·  " + row.range); min-width: 0px; overflow: elide; font-size: Theme.fs; color: Theme.fg-muted; }

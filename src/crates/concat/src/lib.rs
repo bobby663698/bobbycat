@@ -348,6 +348,16 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                 shell.studio.borrow().publish(&app, &shell.models);
             });
         },
+        // A file is dragged over the window: the drop card follows the
+        // pointer, and says what letting go will do. Where the drop lands
+        // is the dropped handler above; this only draws the promise.
+        |over, x, y| {
+            Shell::with(|_, app| {
+                app.set_drag_hover(over);
+                app.set_drag_x(x);
+                app.set_drag_y(y);
+            });
+        },
         // A press anywhere but the field being typed into takes the focus
         // back, the way a browser does; the field commits on the way out.
         // See the handler in platform.rs for why this is a raw event and
@@ -659,6 +669,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             .set_styles(ModelRc::from(models.voice_styles.clone()));
         app.set_voiceover_devices(ModelRc::from(models.voiceover_devices.clone()));
         app.set_app_menu_items(ModelRc::from(models.bar.clone()));
+        app.set_palette_rows(ModelRc::from(models.palette.clone()));
         app.set_transcribers(ModelRc::from(models.transcribers.clone()));
         app.set_voices(ModelRc::from(models.voices.clone()));
         app.set_versions(ModelRc::from(models.versions.clone()));
@@ -2622,6 +2633,13 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             }
             handled = true;
             match action {
+                // Ctrl+K: the palette over everything; what is picked there
+                // goes through the menu's own handler below.
+                "palette" => {
+                    let mut state = shell.studio.borrow_mut();
+                    state.palette_open();
+                    state.publish(&app, &shell.models);
+                }
                 // The playhead, straight: these were never menu rows and
                 // their handlers are a seek apiece.
                 "play" => {
@@ -2714,6 +2732,31 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_confirm_dismissed(on_window!(|state| {
         state.confirm = None;
     }));
+
+    // ── the command palette (Ctrl+K) ──
+    app.on_palette_filtered(on_window!(|state, text: SharedString| {
+        state.palette_filter(text.as_str());
+    }));
+    app.on_palette_step(on_window!(|state, by: i32| {
+        state.palette_step(by);
+    }));
+    app.on_palette_dismissed(on_window!(|state| {
+        state.palette_close();
+    }));
+    // A pick closes the palette first and then takes the menu's own door,
+    // so the command is the one the menu row is: one dispatch, not two.
+    app.on_palette_picked(|id: SharedString| {
+        Shell::with(|shell, app| {
+            let known = {
+                let mut state = shell.studio.borrow_mut();
+                state.palette_pick(id.as_str())
+            };
+            shell.studio.borrow().publish(&app, &shell.models);
+            if known {
+                app.invoke_app_menu_selected(id);
+            }
+        });
+    });
 
     app.on_relink_all(on_window!(|state| {
         state.handle(Msg::Relink(RelinkMsg::RelinkAll));

@@ -389,7 +389,7 @@ export component TimelineTabs inherits Rectangle {
         alignment: end;
         padding-left: 2px;
         padding-right: 2px;
-        padding-bottom: 4px;
+        padding-bottom: Theme.space-xs;
 
         add := Rectangle {
             width: 22px;
@@ -425,11 +425,11 @@ export component TimelineTabs inherits Rectangle {
     // reads that width back to know where to stop.
     trailing := HorizontalLayout {
         alignment: end;
-        padding-right: 8px;
+        padding-right: Theme.space-sm;
 
         if Editor.manual-count > 0 && root.width >= 212px: VerticalLayout {
             alignment: center;
-            padding-right: 8px;
+            padding-right: Theme.space-sm;
             Rectangle {
                 height: 24px;
                 width: Math.max(94px, restore-label.preferred-width + 20px);

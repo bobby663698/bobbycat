@@ -760,7 +760,7 @@ component Clip inherits Rectangle {
             border-color: Theme.line;
             VerticalLayout {
                 padding: 10px;
-                spacing: 8px;
+                spacing: Theme.space-sm;
                 Text {
                     text: I18n.t("common.text");
                     color: Theme.fg;
@@ -786,7 +786,7 @@ component Clip inherits Rectangle {
                 }
                 HorizontalLayout {
                     alignment: end;
-                    spacing: 8px;
+                    spacing: Theme.space-sm;
                     FocusButton {
                         label: I18n.t("common.cancel");
                         ghost: true;
@@ -1279,7 +1279,7 @@ component Clip inherits Rectangle {
         y: -20px;
         width: dur-text.preferred-width + 12px;
         height: 18px;
-        border-radius: 4px;
+        border-radius: Theme.r-xs;
         background: #18181c;
         border-width: 1px;
         border-color: (root.right-handle-drag || root.left-handle-drag || root.trans-btn-drag)
@@ -1293,7 +1293,7 @@ component Clip inherits Rectangle {
             color: (root.right-handle-drag || root.left-handle-drag || root.trans-btn-drag)
                 ? Theme.accent
                 : Theme.fg;
-            font-size: 10px;
+            font-size: Theme.fs-xs;
             font-weight: 600;
         }
     }
@@ -2362,7 +2362,7 @@ export component Lanes inherits Rectangle {
                 ? Math.max(0px, root.ruler-height - self.height) : root.ruler-height + 6px;
             width: 18px;
             height: 18px;
-            border-radius: 4px;
+            border-radius: Theme.r-xs;
             background: quick-split.has-hover ? Theme.field-hover : Theme.raised;
             border-width: 1px;
             border-color: quick-split.has-hover ? Theme.playhead : Theme.line-strong;

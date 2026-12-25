@@ -134,7 +134,7 @@ export component GainFader inherits VerticalLayout {
             y: parent.height - self.height;
             width: Math.min(parent.width, self.preferred-width);
             height: Theme.h;
-            spacing: 8px;
+            spacing: Theme.space-sm;
 
             NumberField {
                 preferred-width: 84px;
@@ -271,7 +271,7 @@ export component GainFader inherits VerticalLayout {
             text: mark.text;
             color: mark.at == 0 ? Theme.fg-muted : Theme.fg-dim;
             font-family: Theme.font-technical;
-            font-size: 10px;
+            font-size: Theme.fs-xs;
         }
     }
 }
@@ -296,12 +296,12 @@ export component StemRow inherits HorizontalLayout {
 
     padding-left: Theme.pad - 4px;
     padding-right: Theme.pad;
-    spacing: 8px;
+    spacing: Theme.space-sm;
     min-height: Theme.h;
 
     HorizontalLayout {
         width: root.label-width + 4px;
-        spacing: 4px;
+        spacing: Theme.space-xs;
 
         VerticalLayout {
             alignment: center;
@@ -512,7 +512,7 @@ export component FadeEnds inherits HorizontalLayout {
 
     VerticalLayout {
         horizontal-stretch: 1;
-        spacing: 6px;
+        spacing: Theme.gap;
 
         FadePane {
             wave: root.head-wave;
@@ -530,7 +530,7 @@ export component FadeEnds inherits HorizontalLayout {
 
     VerticalLayout {
         horizontal-stretch: 1;
-        spacing: 6px;
+        spacing: Theme.gap;
 
         FadePane {
             wave: root.tail-wave;

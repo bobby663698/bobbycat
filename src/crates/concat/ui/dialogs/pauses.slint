@@ -34,7 +34,7 @@ export component PauseDialog inherits Modal {
     closed => { root.dismiss(); }
 
     VerticalLayout {
-        padding: 16px;
+        padding: Theme.pad;
         spacing: 10px;
 
         Text {
@@ -44,7 +44,7 @@ export component PauseDialog inherits Modal {
         }
 
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.space-sm;
 
             Rectangle {
                 height: 28px;
@@ -105,7 +105,7 @@ export component PauseDialog inherits Modal {
         }
 
         for row[index] in root.data.rows: HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.space-sm;
             CheckBox {
                 checked: row.checked;
                 accessible-label: row.label;
@@ -134,7 +134,7 @@ export component PauseDialog inherits Modal {
 
         HorizontalLayout {
             alignment: end;
-            spacing: 8px;
+            spacing: Theme.space-sm;
             Button { label: I18n.t("pauses.apply"); enabled: root.data.can-apply; primary: true; clicked => { root.apply-selected(); } }
             Button {
                 label: I18n.t("ai.close");

@@ -1082,7 +1082,7 @@ export component CodexChatPanel inherits Rectangle {
             HorizontalLayout {
                 padding-left: Theme.space-sm;
                 padding-right: Theme.space-sm;
-                spacing: 6px;
+                spacing: Theme.gap;
                 VerticalLayout {
                     alignment: center;
                     Rectangle {
@@ -1333,7 +1333,7 @@ export component CodexChatPanel inherits Rectangle {
                 HorizontalLayout {
                     height: root.ready ? 0px : 28px;
                     alignment: root.short-panel && root.notice != "" ? stretch : start;
-                    spacing: 4px;
+                    spacing: Theme.space-xs;
                     if !root.ready && root.short-panel && root.notice != "": Rectangle {
                         horizontal-stretch: 1;
                         min-width: 0px;
@@ -1975,7 +1975,7 @@ export component CodexChatPanel inherits Rectangle {
                         picker-list := VerticalLayout {
                             width: picker-view.width;
                             padding: 10px;
-                            spacing: 4px;
+                            spacing: Theme.space-xs;
 
                             Text {
                                 text: I18n.t("openFilm.agent");
@@ -2067,7 +2067,7 @@ export component CodexChatPanel inherits Rectangle {
                                 font-weight: Theme.weight-title;
                             }
                             HorizontalLayout {
-                                spacing: 4px;
+                                spacing: Theme.space-xs;
                                 Button {
                                     label: I18n.t("codexChat.speedOff");
                                     glyph: !CodexChat.fast ? Glyph.check : Glyph.none;

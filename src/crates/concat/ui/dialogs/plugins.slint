@@ -143,7 +143,7 @@ export component PluginsDialog inherits Modal {
             title: I18n.t("plugins.installed");
 
             HorizontalLayout {
-                spacing: 12px;
+                spacing: Theme.space;
                 TinyButton {
                     label: I18n.lang == "zh-Hans" ? "从目录安装" : "Install folder";
                     clicked => { root.install(""); }

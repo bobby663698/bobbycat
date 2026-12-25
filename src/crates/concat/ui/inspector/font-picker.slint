@@ -10,7 +10,7 @@
 import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
-import { SearchField } from "controls.slint";
+import { SearchField } from "../primitives/search-field.slint";
 import { Tip } from "../primitives/tooltip.slint";
 import { ListView } from "std-widgets.slint";
 
@@ -37,9 +37,9 @@ export component FontPicker inherits Rectangle {
     border-color: root.missing ? Theme.danger : Theme.line;
 
     HorizontalLayout {
-        padding-left: 8px;
+        padding-left: Theme.space-sm;
         padding-right: 6px;
-        spacing: 6px;
+        spacing: Theme.gap;
 
         Text {
             horizontal-stretch: 1;
@@ -93,7 +93,7 @@ export component FontPicker inherits Rectangle {
 
             VerticalLayout {
                 padding: 6px;
-                spacing: 6px;
+                spacing: Theme.gap;
 
                 search := SearchField {
                     placeholder: I18n.t("textPanel.searchFonts");

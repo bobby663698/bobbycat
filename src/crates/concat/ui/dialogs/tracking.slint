@@ -156,8 +156,8 @@ export component TrackingDialog inherits Modal {
     closed => { root.close-dialog(); }
 
     VerticalLayout {
-        padding: 16px;
-        spacing: 12px;
+        padding: Theme.pad;
+        spacing: Theme.space;
 
         Text {
             text: I18n.t("tracking.hint");

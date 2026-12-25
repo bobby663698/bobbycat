@@ -56,8 +56,8 @@ export component PaneHeader inherits Rectangle {
 
     HorizontalLayout {
         padding-left: Theme.pad;
-        padding-right: 8px;
-        spacing: 8px;
+        padding-right: Theme.space-sm;
+        spacing: Theme.space-sm;
 
         Text {
             text: root.title;
@@ -81,7 +81,7 @@ export component PaneHeader inherits Rectangle {
 export component PaneBody inherits VerticalLayout {
     vertical-stretch: 1;
     padding: 10px;
-    spacing: 8px;
+    spacing: Theme.space-sm;
 
     @children
 }

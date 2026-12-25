@@ -68,7 +68,7 @@ component MotionCard inherits Rectangle {
         y: 0;
         width: root.size;
         height: root.size;
-        border-radius: 8px;
+        border-radius: Theme.r;
         clip: true;
         background: root.none ? Theme.well : #0c0c0e;
 
@@ -98,7 +98,7 @@ component MotionCard inherits Rectangle {
         y: 0;
         width: root.size;
         height: root.size;
-        border-radius: 8px;
+        border-radius: Theme.r;
         border-width: root.selected ? 2px : (touch.has-hover ? 1px : 0px);
         border-color: root.selected ? Theme.accent : Theme.line-strong;
     }

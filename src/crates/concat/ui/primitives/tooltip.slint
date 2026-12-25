@@ -137,7 +137,7 @@ export component TooltipLayer inherits Rectangle {
     /// One line, or the wrapped words, with the same padding above and below.
     property <length> bubble-h: wrapped.preferred-height + 2 * root.pad-y;
     /// The gap between the control and the bubble.
-    property <length> gap: 6px;
+    property <length> gap: Theme.gap;
 
     /// Under the control by default, and over it when there is no room below.
     /// Below first because a pointer sits at the bottom of what it is pointing

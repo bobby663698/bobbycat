@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah and BobbyCat contributors
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Glyph, Icon } from "../icons.slint";
+
+// The drop target, while files are dragged over the window.
+//
+// winit says only that a file is over the window and where the pointer
+// is; what the drop will do with it is Rust's rule (a project opens, media
+// imports into the bin, a sound into the library). This draws the promise
+// under the pointer and takes no events of its own, so the drop still
+// lands on the window behind it.
+export component DropOverlay inherits Rectangle {
+    in property <bool> active;
+    /// Where the pointer is, in logical pixels of the window.
+    in property <float> at-x;
+    in property <float> at-y;
+
+    visible: root.active;
+    background: Theme.dark ? #00000073 : #ffffffa6;
+
+    // Follows the pointer, kept clear of the window's edges.
+    card := Rectangle {
+        property <length> card-w: 264px;
+        property <length> card-h: 104px;
+        x: Math.clamp(root.at-x * 1px - self.card-w / 2, 16px,
+            Math.max(16px, root.width - self.card-w - 16px));
+        y: Math.clamp(root.at-y * 1px - self.card-h / 2, 16px,
+            Math.max(16px, root.height - self.card-h - 16px));
+        width: self.card-w;
+        height: self.card-h;
+        border-radius: Theme.r-lg;
+        background: Theme.raised;
+        border-width: 1px;
+        border-color: Theme.accent;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 6px;
+        drop-shadow-color: Theme.shadow;
+
+        VerticalLayout {
+            alignment: center;
+            padding: 14px;
+            spacing: Theme.gap;
+
+            HorizontalLayout {
+                alignment: center;
+
+                Rectangle {
+                    width: 32px;
+                    height: 32px;
+                    border-radius: self.width / 2;
+                    background: Theme.accent.with-alpha(0.16);
+
+                    Icon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        glyph: Glyph.import;
+                        size: 16px;
+                        tint: Theme.accent;
+                    }
+                }
+            }
+
+            Text {
+                text: I18n.t("drop.title");
+                color: Theme.fg;
+                font-size: Theme.fs-lg;
+                font-weight: Theme.weight-title;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: I18n.t("drop.hint");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                horizontal-alignment: center;
+            }
+        }
+    }
+}

@@ -75,6 +75,7 @@ mod menus;
 mod merge_words_tests;
 mod monitor;
 mod music_ducking;
+mod palette;
 mod multicam;
 mod placing;
 mod project_files;
@@ -811,6 +812,8 @@ pub struct Models {
     pub library_views: Rc<VecModel<LibraryViewData>>,
     pub menu: Rc<VecModel<MenuItemData>>,
     pub bar: Rc<VecModel<MenuItemData>>,
+    /// The command palette's matches, drawn by `CommandPalette`.
+    pub palette: Rc<VecModel<MenuItemData>>,
     /// The sheets' option lists: what is installed, and who can speak.
     pub caption_models: Rc<VecModel<SharedString>>,
     /// The captions sheet's languages; see `CaptionsPane::language_rows`.
@@ -897,6 +900,7 @@ impl Models {
             library_views: Rc::new(VecModel::default()),
             menu: Rc::new(VecModel::default()),
             bar: Rc::new(VecModel::default()),
+            palette: Rc::new(VecModel::default()),
             caption_models: Rc::new(VecModel::default()),
             caption_languages: Rc::new(VecModel::default()),
             speech_models: Rc::new(VecModel::default()),
@@ -1135,6 +1139,9 @@ pub struct Studio {
     pub unread_pending: Option<String>,
     /// What the confirmation sheet is asking about, while it is up.
     pub confirm: Option<Confirm>,
+    /// The command palette (Ctrl+K): whether it is up, what was typed and
+    /// which match is highlighted; see [`palette::PaletteState`].
+    pub palette: palette::PaletteState,
     /// The clip whose incoming transition is selected, while no clip is:
     /// a transition is picked on its own, not as part of the clip it rides
     /// into. Read through [`Studio::selected_transition`], which holds it
@@ -3279,6 +3286,7 @@ impl Studio {
             pauses: crate::panes::pauses::PausePane::default(),
             unread_pending: None,
             confirm: None,
+            palette: palette::PaletteState::default(),
             transition_selected: None,
             open_menu: -1,
             menu_bar_token: 0,

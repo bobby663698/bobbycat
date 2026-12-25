@@ -132,7 +132,7 @@ component SpeedHandle inherits TouchArea {
     if root.chosen: Rectangle {
         width: 16px;
         height: 16px;
-        border-radius: 8px;
+        border-radius: Theme.r;
         border-width: 1px;
         border-color: Theme.accent;
         opacity: 0.5;
@@ -211,11 +211,11 @@ export component SpeedGraph inherits VerticalLayout {
     property <length> box-x1;
     property <length> box-y1;
 
-    spacing: 4px;
+    spacing: Theme.space-xs;
     opacity: root.enabled ? 1 : 0.45;
 
     HorizontalLayout {
-        spacing: 6px;
+        spacing: Theme.gap;
 
         // Every doubling, beside its line: 1/16x at the foot, 16x at the top.
         Rectangle {

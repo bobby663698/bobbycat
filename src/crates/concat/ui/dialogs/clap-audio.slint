@@ -53,7 +53,7 @@ export component ClapAudioDialog inherits Modal {
         }
 
         body := VerticalLayout {
-            padding: 16px;
+            padding: Theme.pad;
             spacing: 10px;
             Text {
                 text: I18n.t("clapAudio.trust");
@@ -62,7 +62,7 @@ export component ClapAudioDialog inherits Modal {
                 wrap: word-wrap;
             }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.space-sm;
                 chooser := FocusButton {
                     label: I18n.t("clapAudio.choose");
                     enabled: !root.data.busy;
@@ -89,10 +89,10 @@ export component ClapAudioDialog inherits Modal {
                 content-height: parameters.preferred-height;
 
                 parameters := VerticalLayout {
-                    spacing: 4px;
+                    spacing: Theme.space-xs;
                     for param[index] in root.data.params: HorizontalLayout {
                         property <string> draft: param.value;
-                        spacing: 8px;
+                        spacing: Theme.space-sm;
                         min-height: 32px;
                         Text {
                             horizontal-stretch: 1;
@@ -133,7 +133,7 @@ export component ClapAudioDialog inherits Modal {
             }
 
             HorizontalLayout {
-                spacing: 6px;
+                spacing: Theme.gap;
                 FocusButton {
                     label: I18n.t("clapAudio.original");
                     enabled: !root.data.busy;
@@ -151,7 +151,7 @@ export component ClapAudioDialog inherits Modal {
             }
             HorizontalLayout {
                 alignment: end;
-                spacing: 8px;
+                spacing: Theme.space-sm;
                 if root.data.has-saved: FocusButton {
                     label: I18n.t(root.data.bypassed ? "clapAudio.resume" : "clapAudio.bypass");
                     enabled: !root.data.busy && (root.data.has-render || !root.data.bypassed);

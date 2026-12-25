@@ -117,7 +117,7 @@ export component CaptionAssistForm inherits VerticalLayout {
         if (root.after-cut && CaptionAssist.editable) { estimate.take-focus(); }
     }
 
-    spacing: 6px;
+    spacing: Theme.gap;
     visible: CaptionAssist.clip-id != "";
 
     estimate := CaptionAction {
@@ -136,7 +136,7 @@ export component CaptionAssistForm inherits VerticalLayout {
 
     if CaptionAssist.tokens.length > 0: timing := VerticalLayout {
         property <bool> unsaved: start-time.text != start-time.saved || end-time.text != end-time.saved;
-        spacing: 6px;
+        spacing: Theme.gap;
         FocusScope {
             height: Theme.h;
             horizontal-stretch: 1;

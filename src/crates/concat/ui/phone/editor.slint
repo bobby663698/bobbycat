@@ -66,7 +66,7 @@ component PhoneMediaGrid inherits Rectangle {
 
     callback picked(id: int);
 
-    property <length> gap: 8px;
+    property <length> gap: Theme.space-sm;
     property <length> min-card: 100px;
     property <int> cols: Math.max(1,
         Math.floor((root.width + root.gap) / (root.min-card + root.gap)));
@@ -133,9 +133,9 @@ component SheetButton inherits Rectangle {
 
     HorizontalLayout {
         alignment: center;
-        spacing: 8px;
-        padding-left: 16px;
-        padding-right: 16px;
+        spacing: Theme.space-sm;
+        padding-left: Theme.pad;
+        padding-right: Theme.pad;
 
         VerticalLayout {
             alignment: center;
@@ -196,7 +196,7 @@ component PhoneMaskPanel inherits VerticalLayout {
         root.commit();
     }
 
-    spacing: 6px;
+    spacing: Theme.gap;
 
     ToolStrip {
         height: 74px;
@@ -309,7 +309,7 @@ component Fact inherits HorizontalLayout {
     in property <string> label;
     in property <string> value;
 
-    spacing: 12px;
+    spacing: Theme.space;
     min-height: 30px;
 
     Text {
@@ -492,8 +492,8 @@ export component PhoneEditor inherits Rectangle {
         height: root.top-h;
 
         HorizontalLayout {
-            padding-left: 4px;
-            padding-right: 8px;
+            padding-left: Theme.space-xs;
+            padding-right: Theme.space-sm;
             spacing: 2px;
 
             VerticalLayout {
@@ -538,7 +538,7 @@ export component PhoneEditor inherits Rectangle {
             // The one filled control on the bar: what the edit is for.
             VerticalLayout {
                 alignment: center;
-                padding-left: 4px;
+                padding-left: Theme.space-xs;
 
                 Rectangle {
                     width: export-label.preferred-width + export-icon.width + 32px;
@@ -550,7 +550,7 @@ export component PhoneEditor inherits Rectangle {
 
                     HorizontalLayout {
                         alignment: center;
-                        spacing: 6px;
+                        spacing: Theme.gap;
                         VerticalLayout {
                             alignment: center;
                             export-icon := Icon {
@@ -659,8 +659,8 @@ export component PhoneEditor inherits Rectangle {
         height: root.transport-h;
 
         HorizontalLayout {
-            padding-left: 16px;
-            padding-right: 4px;
+            padding-left: Theme.pad;
+            padding-right: Theme.space-xs;
             spacing: 0px;
 
             // The playhead to the frame, since the buttons step by one,
@@ -906,7 +906,7 @@ export component PhoneEditor inherits Rectangle {
                 y: parent.height - 34px - 8px;
                 width: self.preferred-width;
                 height: 34px;
-                spacing: 6px;
+                spacing: Theme.gap;
 
                 LaneChip {
                     glyph: Glyph.minus;
@@ -1233,8 +1233,8 @@ export component PhoneEditor inherits Rectangle {
 
         // ── the bin ──
         if root.sheet == "media": VerticalLayout {
-            padding: 12px;
-            spacing: 12px;
+            padding: Theme.space;
+            spacing: Theme.space;
 
             SheetButton {
                 glyph: Glyph.import;
@@ -1261,13 +1261,13 @@ export component PhoneEditor inherits Rectangle {
         // ── the user's own sounds: brought in from the phone's files,
         // played with a tap, laid at the playhead with the plus ──
         if root.sheet == "audio": VerticalLayout {
-            padding: 12px;
-            spacing: 12px;
+            padding: Theme.space;
+            spacing: Theme.space;
 
             // Three shelves, as chips across the top: the user's sounds,
             // the voices, the styles.
             HorizontalLayout {
-                spacing: 6px;
+                spacing: Theme.gap;
                 alignment: start;
                 for shelf[index] in [I18n.t("sounds.mine"), I18n.t("voices.voices"), I18n.t("voices.styles")]: Rectangle {
                     height: 32px;
@@ -1295,7 +1295,7 @@ export component PhoneEditor inherits Rectangle {
                 // is there to see once it is saved.
                 if root.audio-shelf == 1: VerticalLayout {
                     padding-top: 6px;
-                    padding-bottom: 8px;
+                    padding-bottom: Theme.space-sm;
                     SheetButton {
                         glyph: Glyph.import;
                         primary: true;
@@ -1325,8 +1325,8 @@ export component PhoneEditor inherits Rectangle {
 
         // ── titles ──
         if root.sheet == "text": VerticalLayout {
-            padding: 12px;
-            spacing: 12px;
+            padding: Theme.space;
+            spacing: Theme.space;
 
             SheetButton {
                 glyph: Glyph.plus;
@@ -1349,8 +1349,8 @@ export component PhoneEditor inherits Rectangle {
 
         // ── effects, with nothing selected ──
         if root.sheet == "effects": VerticalLayout {
-            padding: 12px;
-            spacing: 8px;
+            padding: Theme.space;
+            spacing: Theme.space-sm;
 
             if !root.has-clip: SheetNote { text: I18n.t("phone.selectClipFirst"); }
             ShelfSearch {
@@ -1415,8 +1415,8 @@ export component PhoneEditor inherits Rectangle {
             }
 
             VerticalLayout {
-                padding: 12px;
-                spacing: 8px;
+                padding: Theme.space;
+                spacing: Theme.space-sm;
 
                 ShelfSearch {
                     shelf: 1;
@@ -1437,8 +1437,8 @@ export component PhoneEditor inherits Rectangle {
 
         // ── filters: a look laid over the cut at the playhead ──
         if root.sheet == "filters": VerticalLayout {
-            padding: 12px;
-            spacing: 8px;
+            padding: Theme.space;
+            spacing: Theme.space-sm;
 
             ShelfSearch {
                 shelf: 0;
@@ -1462,8 +1462,8 @@ export component PhoneEditor inherits Rectangle {
         // the user's LUTs - imported from the phone's files, put down as
         // a layer at the playhead ──
         if root.sheet == "adjustments": VerticalLayout {
-            padding: 12px;
-            spacing: 12px;
+            padding: Theme.space;
+            spacing: Theme.space;
 
             SheetButton {
                 glyph: Glyph.plus;
@@ -1497,8 +1497,8 @@ export component PhoneEditor inherits Rectangle {
 
         // ── transitions: onto the cut into the selected clip ──
         if root.sheet == "transitions": VerticalLayout {
-            padding: 12px;
-            spacing: 8px;
+            padding: Theme.space;
+            spacing: Theme.space-sm;
 
             if !root.has-clip: SheetNote { text: I18n.t("phone.selectClipFirst"); }
             ShelfSearch {
@@ -1661,7 +1661,7 @@ export component PhoneEditor inherits Rectangle {
 
         // ── the project's facts, and the sheet that changes them ──
         if root.sheet == "project": VerticalLayout {
-            padding: 16px;
+            padding: Theme.pad;
             spacing: 0px;
 
             Fact { label: I18n.t("common.name"); value: Editor.project-name; }
@@ -1713,10 +1713,10 @@ export component PhoneEditor inherits Rectangle {
         TouchArea { }
 
         HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
-            padding-top: 12px;
-            padding-bottom: 12px;
+            padding-left: Theme.space;
+            padding-right: Theme.space;
+            padding-top: Theme.space;
+            padding-bottom: Theme.space;
 
             SheetButton {
                 horizontal-stretch: 1;

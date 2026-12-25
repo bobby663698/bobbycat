@@ -2271,6 +2271,19 @@ impl Studio {
         sync(&models.bar, bar);
         app.set_app_menu_token(self.menu_bar_token);
         app.set_open_menu(self.open_menu);
+
+        // The command palette's matches, rebuilt with every publish so the
+        // list never outlives the state it was filtered against (a clip
+        // picked, a sheet closed: `enabled` moves under it). The query is
+        // echoed back too: Rust is where it lives.
+        app.set_palette_open(self.palette.open);
+        if self.palette.open {
+            let (rows, total) = self.palette_rows();
+            sync(&models.palette, rows);
+            app.set_palette_query(self.palette.query.clone().into());
+            app.set_palette_selected(self.palette.selected.min(total.saturating_sub(1)) as i32);
+            app.set_palette_total(total as i32);
+        }
     }
 
     /// Asks the workers for anything the launch screen or the bin is
@@ -2802,6 +2815,13 @@ impl Studio {
     }
 
     fn menu_bar(&self) -> Vec<MenuItemData> {
+        self.menu_rows(self.open_menu)
+    }
+
+    /// The rows of one menu of the bar: 0 File, 1 Edit, 2 View, anything
+    /// else none. Split from [`Self::menu_bar`] so the command palette can
+    /// walk all three without any of them being open.
+    pub(super) fn menu_rows(&self, menu: i32) -> Vec<MenuItemData> {
         let row =
             |id: &str, label: String, glyph: Glyph, shortcut: &str, enabled: bool| MenuItemData {
                 id: id.into(),
@@ -2845,7 +2865,7 @@ impl Studio {
             )
         };
 
-        match self.open_menu {
+        match menu {
             0 => vec![
                 row(
                     "add-selected",

@@ -12,7 +12,7 @@ component ReferenceFrame inherits VerticalLayout {
     in property <string> caption;
     in property <image> picture;
     horizontal-stretch: 1;
-    spacing: 4px;
+    spacing: Theme.space-xs;
     Rectangle {
         height: 106px;
         background: Theme.bg-overlay;
@@ -57,10 +57,10 @@ export component ReferencePicker inherits VerticalLayout {
         if (!root.active) { OpenFilm.reference-reset(); }
     }
 
-    spacing: 6px;
+    spacing: Theme.gap;
 
     HorizontalLayout {
-        spacing: 8px;
+        spacing: Theme.space-sm;
         alignment: start;
         Button {
             glyph: Glyph.folder;
@@ -94,7 +94,7 @@ export component ReferencePicker inherits VerticalLayout {
 
     HorizontalLayout {
         visible: root.path != "";
-        spacing: 8px;
+        spacing: Theme.space-sm;
         VerticalLayout {
             spacing: 3px;
             Text {
@@ -168,7 +168,7 @@ export component ReferencePicker inherits VerticalLayout {
         }
     }
     for pair in OpenFilm.reference-pairs: HorizontalLayout {
-        spacing: 8px;
+        spacing: Theme.space-sm;
         ReferenceFrame { caption: pair.reference-label; picture: pair.reference-image; }
         ReferenceFrame { caption: pair.timeline-label; picture: pair.timeline-image; }
     }

@@ -43,7 +43,7 @@ component FactRow inherits HorizontalLayout {
 
     padding-left: Theme.pad;
     padding-right: Theme.pad;
-    spacing: 12px;
+    spacing: Theme.space;
     min-height: 21px;
 
     Text {
@@ -111,7 +111,7 @@ component FactHeading inherits HorizontalLayout {
     padding-left: Theme.pad;
     padding-right: Theme.pad;
     // The air belongs between the groups, not between the lines inside one.
-    padding-top: 12px;
+    padding-top: Theme.space;
     padding-bottom: 3px;
 
     Text {
@@ -508,8 +508,8 @@ export component ConfigPane inherits Rectangle {
 
             HorizontalLayout {
                 padding-left: Theme.pad;
-                padding-right: 8px;
-                spacing: 8px;
+                padding-right: Theme.space-sm;
+                spacing: Theme.space-sm;
 
                 Text {
                     text: I18n.t("configPane.details");
@@ -548,7 +548,7 @@ export component ConfigPane inherits Rectangle {
 
             PaneScroll {
                 VerticalLayout {
-                    padding-top: 4px;
+                    padding-top: Theme.space-xs;
                     // No gap: the rows carry their own height and a spacing on
                     // top of it opens the table back up.
                     spacing: 0px;
@@ -651,8 +651,8 @@ export component ConfigPane inherits Rectangle {
 
             HorizontalLayout {
                 padding-left: Theme.pad;
-                padding-right: 8px;
-                spacing: 8px;
+                padding-right: Theme.space-sm;
+                spacing: Theme.space-sm;
 
                 Text {
                     text: I18n.t("clipInspector.transition");
@@ -710,8 +710,8 @@ export component ConfigPane inherits Rectangle {
 
             HorizontalLayout {
                 padding-left: root.single ? Theme.pad : 8px;
-                padding-right: 8px;
-                spacing: 8px;
+                padding-right: Theme.space-sm;
+                spacing: Theme.space-sm;
 
                 if root.single: Text {
                     text: root.tabs-shown[0];
@@ -778,8 +778,8 @@ export component ConfigPane inherits Rectangle {
             }
 
             HorizontalLayout {
-                padding-left: 4px;
-                padding-right: 4px;
+                padding-left: Theme.space-xs;
+                padding-right: Theme.space-xs;
                 VerticalLayout {
                     SectionTabs {
                         options: root.sections-shown;
@@ -934,7 +934,7 @@ export component ConfigPane inherits Rectangle {
                             clicked => { root.voice-preset(index); }
                         }
                         HorizontalLayout {
-                            spacing: 4px;
+                            spacing: Theme.space-xs;
                             Button {
                                 text: "A · " + I18n.t("clapAudio.original");
                                 enabled: root.selected.has-sound && root.selected.batch == 1;

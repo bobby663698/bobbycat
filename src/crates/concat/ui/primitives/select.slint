@@ -183,9 +183,9 @@ export component Select inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: 8px;
+        padding-left: Theme.space-sm;
         padding-right: 6px;
-        spacing: 6px;
+        spacing: Theme.gap;
 
         if root.glyph != Glyph.none && !root.marked: VerticalLayout {
             alignment: center;
@@ -358,7 +358,7 @@ export component Select inherits Rectangle {
                 VerticalLayout {
                     width: flick.width;
                     height: root.content-h;
-                    padding: 4px;
+                    padding: Theme.space-xs;
                     alignment: start;
 
                 for option[index] in root.options: Rectangle {
@@ -370,7 +370,7 @@ export component Select inherits Rectangle {
                     HorizontalLayout {
                         padding-left: 6px;
                         padding-right: 6px;
-                        spacing: 6px;
+                        spacing: Theme.gap;
 
                         if index < root.icons.length: VerticalLayout {
                             alignment: center;

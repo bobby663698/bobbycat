@@ -109,9 +109,9 @@ component RatioPicker inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: 8px;
+        padding-left: Theme.space-sm;
         padding-right: 6px;
-        spacing: 6px;
+        spacing: Theme.gap;
 
         VerticalLayout {
             alignment: center;
@@ -153,7 +153,7 @@ component RatioPicker inherits Rectangle {
             clip: true;
 
             VerticalLayout {
-                padding: 4px;
+                padding: Theme.space-xs;
                 alignment: start;
 
                 for name[index] in root.names: Rectangle {
@@ -163,8 +163,8 @@ component RatioPicker inherits Rectangle {
 
                     HorizontalLayout {
                         padding-left: 6px;
-                        padding-right: 8px;
-                        spacing: 8px;
+                        padding-right: Theme.space-sm;
+                        spacing: Theme.space-sm;
 
                         VerticalLayout {
                             alignment: center;
@@ -580,7 +580,7 @@ component Guide inherits Rectangle {
     in property <StageGuideData> guide;
 
     property <length> dash: 5px;
-    property <length> gap: 4px;
+    property <length> gap: Theme.space-xs;
     property <length> run: root.guide.vertical ? root.height : root.width;
     property <int> count: Math.floor(root.run / (root.dash + root.gap)) + 1;
 
@@ -1177,8 +1177,8 @@ export component PreviewPane inherits Rectangle {
 
                 look-row := HorizontalLayout {
                     padding-left: 10px;
-                    padding-right: 4px;
-                    spacing: 6px;
+                    padding-right: Theme.space-xs;
+                    spacing: Theme.gap;
 
                     VerticalLayout {
                         alignment: center;
@@ -1233,8 +1233,8 @@ export component PreviewPane inherits Rectangle {
 
                 chip-row := HorizontalLayout {
                     padding-left: 10px;
-                    padding-right: 4px;
-                    spacing: 6px;
+                    padding-right: Theme.space-xs;
+                    spacing: Theme.gap;
 
                     Text {
                         text: (SourcePreview.original ? I18n.t("previewPane.source") : I18n.t("common.preview"))
@@ -1278,7 +1278,7 @@ export component PreviewPane inherits Rectangle {
         // ── the transport ────────────────────────────────────────────────
         if !root.bare: transport := Rectangle {
             property <length> inset: 6px;
-            property <length> gap: 4px;
+            property <length> gap: Theme.space-xs;
             property <length> compact-row: 36px;
             property <bool> stacked: self.width
                 < 2 * (Math.max(timecode.preferred-width, preview-options.preferred-width)
@@ -1303,7 +1303,7 @@ export component PreviewPane inherits Rectangle {
                 y: 0;
                 width: Math.max(0px, Math.min(self.preferred-width, parent.width - 2 * transport.inset));
                 height: transport.stacked ? transport.compact-row : parent.height;
-                spacing: 8px;
+                spacing: Theme.space-sm;
                 alignment: start;
 
                 VerticalLayout {

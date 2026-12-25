@@ -39,7 +39,7 @@ export component TemplatePicker inherits HorizontalLayout {
         else { search.focus(); }
     }
 
-    spacing: 8px;
+    spacing: Theme.space-sm;
     horizontal-stretch: 1;
     options := Select {
         horizontal-stretch: 3;
@@ -265,8 +265,8 @@ export component SeriesProjectTemplates inherits Modal {
         fields := VerticalLayout {
             width: parent.width;
             height: parent.height;
-            padding: 16px;
-            spacing: 8px;
+            padding: Theme.pad;
+            spacing: Theme.space-sm;
 
             TemplateLabel { text: I18n.t("mediaPane.templates"); }
             FocusScope {
@@ -300,7 +300,7 @@ export component SeriesProjectTemplates inherits Modal {
             }
 
             if root.has-template && root.slots.length > 0: VerticalLayout {
-                spacing: 6px;
+                spacing: Theme.gap;
                 TemplateLabel {
                     text: I18n.t2("series.projects.slots", "\{root.data.filled-count}",
                         "\{root.slots.length}");
@@ -331,7 +331,7 @@ export component SeriesProjectTemplates inherits Modal {
                 visible: root.has-template && root.slots.length > 0;
                 min-height: self.visible ? 30px : 0px;
                 max-height: self.min-height;
-                spacing: 8px;
+                spacing: Theme.space-sm;
                 TemplateLabel {
                     horizontal-stretch: 1;
                     text: root.media-label == "" ? I18n.t("series.projects.missingMedia") : root.media-label;
@@ -375,7 +375,7 @@ export component SeriesProjectTemplates inherits Modal {
             }
 
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.space-sm;
                 TemplateLabel {
                     horizontal-stretch: 1;
                     text: root.data.destination-label == ""
@@ -425,7 +425,7 @@ export component SeriesProjectTemplates inherits Modal {
                     width: parent.width;
                     height: parent.height;
                     alignment: end;
-                    spacing: 8px;
+                    spacing: Theme.space-sm;
                     cancel := TemplateAction {
                         enabled: !root.data.busy;
                         label: I18n.t("common.cancel");

@@ -291,7 +291,7 @@ export component TitleBar inherits Rectangle {
 
         if !root.minimal && !root.covered: VerticalLayout {
             alignment: center;
-            padding-left: 4px;
+            padding-left: Theme.space-xs;
 
             ai-entry := Button {
                 label: I18n.t(root.codex-chat-available ? "app.chatLabel" : "studio.askForCut");
@@ -322,7 +322,7 @@ export component TitleBar inherits Rectangle {
 
         if !root.minimal && !root.covered: VerticalLayout {
             alignment: center;
-            padding-left: 4px;
+            padding-left: Theme.space-xs;
 
             export-button := Rectangle {
                 width: label.width + icon.width + 26px;
@@ -387,7 +387,7 @@ export component TitleBar inherits Rectangle {
         y: 0;
         width: min(self.preferred-width, max(0px, title-space.width - 12px));
         height: parent.height;
-        spacing: 6px;
+        spacing: Theme.gap;
 
         VerticalLayout {
             alignment: center;

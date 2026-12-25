@@ -115,7 +115,7 @@ component ChoiceRow inherits HorizontalLayout {
 
     callback toggled(on: bool);
 
-    spacing: 8px;
+    spacing: Theme.space-sm;
     min-height: 26px;
 
     Text {
@@ -223,7 +223,7 @@ export component VoiceoverPanel inherits Rectangle {
         border-bottom-right-radius: root.phone ? 0 : Theme.r-lg;
         drop-shadow-blur: 24px;
         drop-shadow-offset-y: 6px;
-        drop-shadow-color: #00000059;
+        drop-shadow-color: Theme.shadow-soft;
         clip: true;
 
         // Swallows presses that land on the card, so they do not reach the
@@ -252,8 +252,8 @@ export component VoiceoverPanel inherits Rectangle {
 
                 HorizontalLayout {
                     padding-left: Theme.pad;
-                    padding-right: 8px;
-                    spacing: 8px;
+                    padding-right: Theme.space-sm;
+                    spacing: Theme.space-sm;
 
                     VerticalLayout {
                         alignment: center;
@@ -305,7 +305,7 @@ export component VoiceoverPanel inherits Rectangle {
             VerticalLayout {
                 padding-left: Theme.pad;
                 padding-right: Theme.pad;
-                spacing: 8px;
+                spacing: Theme.space-sm;
 
                 // Said plainly, with the way out beside it: a microphone
                 // the system will not hand over is the commonest reason a
@@ -315,8 +315,8 @@ export component VoiceoverPanel inherits Rectangle {
                     background: Theme.danger-soft;
 
                     HorizontalLayout {
-                        padding: 8px;
-                        spacing: 8px;
+                        padding: Theme.space-sm;
+                        spacing: Theme.space-sm;
 
                         Text {
                             horizontal-stretch: 1;
@@ -355,7 +355,7 @@ export component VoiceoverPanel inherits Rectangle {
                 // The meter: the power as the bar, the peak as its tick,
                 // and a light at the end for a sample that hit the top.
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Theme.space-sm;
                     height: 18px;
 
                     LevelMeter {
@@ -383,7 +383,7 @@ export component VoiceoverPanel inherits Rectangle {
                 }
 
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Theme.space-sm;
 
                     Text {
                         text: I18n.t("voiceover.inputGain");
@@ -432,7 +432,7 @@ export component VoiceoverPanel inherits Rectangle {
             HorizontalLayout {
                 padding-left: Theme.pad;
                 padding-right: Theme.pad;
-                spacing: 12px;
+                spacing: Theme.space;
                 alignment: center;
 
                 VerticalLayout {
@@ -506,10 +506,10 @@ export component VoiceoverPanel inherits Rectangle {
             VerticalLayout {
                 padding-left: Theme.pad;
                 padding-right: Theme.pad;
-                spacing: 6px;
+                spacing: Theme.gap;
 
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Theme.space-sm;
 
                     IconButton {
                         glyph: root.show-prompt || root.data.prompt != "" ? Glyph.chevron-down : Glyph.chevron-right;
