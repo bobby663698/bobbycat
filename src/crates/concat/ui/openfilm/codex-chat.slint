@@ -4,6 +4,7 @@
 import { I18n } from "../i18n.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { Button, CopyChip, FocusButton } from "../primitives/modal.slint";
+import { ActivityIcon, ToolCard } from "../primitives/tool-card.slint";
 import { ThinScrollbar } from "../primitives/scrollbar.slint";
 import { Tip } from "../primitives/tooltip.slint";
 import { Theme } from "../theme/theme.slint";
@@ -132,52 +133,27 @@ export global CodexChat {
     callback stop();
 }
 
-component ActivityIcon inherits Icon {
-    in property <string> type-name;
-    glyph: type-name == "select" ? Glyph.folder
-        : type-name == "frame" ? Glyph.image
-        : type-name == "edit" ? Glyph.razor
-        : type-name == "analyze" ? Glyph.film
-        : type-name == "thought" ? Glyph.sparkle
-        : type-name == "plan" ? Glyph.rows
-        : type-name == "text" ? Glyph.chat
-        : type-name == "undo" ? Glyph.undo
-        : type-name == "notice" ? Glyph.info : Glyph.clock;
-    width: 14px;
-    height: 14px;
-    tint: Theme.accent;
-}
-
-component ProcessCard inherits VerticalLayout {
+// One process step in the chat thread: the shared tool card, plus the
+// lines only a step in the conversation carries — why it failed and the
+// sound clip it worked on.
+component ProcessCard inherits ToolCard {
     in property <CodexChatMessage> message;
     property <bool> thought: root.message.kind == "thought";
-    spacing: 3px;
-    HorizontalLayout {
-        spacing: 5px;
-        ActivityIcon { type-name: root.message.icon; }
-        Text {
-            horizontal-stretch: 1;
-            min-width: 0px;
-            text: root.thought ? I18n.t(root.message.status == 0 ? "codexChat.thinking" : "codexChat.thinkingStep")
-                : root.message.text;
-            color: root.thought ? Theme.fg-muted : Theme.fg;
-            font-size: Theme.fs-sm;
-            overflow: elide;
-        }
-        if root.message.status == 1: Icon {
-            width: 14px;
-            height: 14px;
-            glyph: Glyph.check;
-            tint: Theme.green;
-        }
-        Text {
-            text: I18n.t(root.message.status == 2 ? "codexChat.processFailed"
-                : root.message.status == 3 ? "codexChat.processStopped"
-                : root.message.status == 1 ? "codexChat.processDone" : "codexChat.processRunning");
-            color: root.message.status == 2 ? Theme.danger : Theme.fg-muted;
-            font-size: Theme.fs-sm;
-        }
-    }
+    property <bool> plan: root.message.kind == "plan";
+
+    icon: root.message.icon;
+    title: root.thought ? I18n.t(root.message.status == 0 ? "codexChat.thinking" : "codexChat.thinkingStep")
+        : root.message.text;
+    horizontal-stretch: 1;
+    status: root.message.status;
+    stamp: root.message.stamp;
+    detail: root.message.detail;
+    expandable: root.message.detail != "";
+    force-open: CodexChat.full-args || root.plan;
+    muted-title: root.thought;
+    toggled => { root.expanded = !root.expanded; }
+    activated => { if root.message.detail != "" { root.expanded = !root.expanded; } }
+
     if root.message.failure-key != "": Text {
         text: I18n.t(root.message.failure-key);
         color: Theme.warn;
@@ -191,20 +167,56 @@ component ProcessCard inherits VerticalLayout {
         min-width: 0px;
         wrap: char-wrap;
     }
-    if root.message.audio-detail != "" && root.message.clip-id != "": FocusButton {
-        label: I18n.lang == "zh-Hans" || I18n.lang == "zh-TW" ? "定位原声片段" : "Go to source clip";
-        glyph: Glyph.film;
-        ghost: true;
-        enabled: !CodexChat.running && !CodexChat.switching;
-        clicked => { CodexChat.change-action(root.message.audio-id, false); }
+    if root.message.audio-detail != "" && root.message.clip-id != "": HorizontalLayout {
+        alignment: start;
+        FocusButton {
+            label: I18n.lang == "zh-Hans" || I18n.lang == "zh-TW" ? "定位原声片段" : "Go to source clip";
+            glyph: Glyph.film;
+            ghost: true;
+            enabled: !CodexChat.running && !CodexChat.switching;
+            clicked => { CodexChat.change-action(root.message.audio-id, false); }
+        }
     }
-    if root.message.detail != "": Text {
-        text: root.message.detail;
-        color: Theme.fg-muted;
-        font-size: Theme.fs-sm;
-        min-width: 0px;
-        wrap: CodexChat.full-args || root.message.kind == "plan" ? char-wrap : no-wrap;
-        overflow: CodexChat.full-args || root.message.kind == "plan" ? clip : elide;
+}
+
+// One row of the activity journal: the same card, with the journal's own
+// actions under it — locate the clip a change touched, or undo it.
+component JournalCard inherits ToolCard {
+    in property <CodexChatMessage> item;
+    property <bool> zh: I18n.lang == "zh-Hans" || I18n.lang == "zh-TW";
+    property <bool> changes: CodexChat.pane == 2;
+
+    icon: root.item.icon;
+    title: root.item.text;
+    status: root.item.status;
+    stamp: root.item.stamp;
+    detail: root.item.detail;
+    expandable: root.item.detail != "";
+    toggled => { root.expanded = !root.expanded; }
+    activated => {
+        if (root.changes && root.item.clip-id != "" && !CodexChat.running) {
+            CodexChat.change-action(root.item.item-id, false);
+        } else if root.expandable {
+            root.expanded = !root.expanded;
+        }
+    }
+
+    if root.changes && (root.item.clip-id != "" || root.item.can-revert || root.item.reverted): HorizontalLayout {
+        alignment: start;
+        spacing: Theme.space-xs;
+        if root.item.clip-id != "": FocusButton {
+            label: (root.zh ? ("定位 ") : "Go to ") + root.item.clip-id;
+            glyph: Glyph.film;
+            ghost: true;
+            enabled: !CodexChat.running && !CodexChat.switching;
+            clicked => { CodexChat.change-action(root.item.item-id, false); }
+        }
+        if root.item.can-revert || root.item.reverted: FocusButton {
+            label: (root.zh ? (root.item.reverted ? "已撤销" : "单条撤销") : (root.item.reverted ? "Undone" : "Undo"));
+            glyph: Glyph.undo;
+            enabled: root.item.can-revert && !CodexChat.running && !CodexChat.switching;
+            clicked => { CodexChat.change-action(root.item.item-id, true); }
+        }
     }
 }
 
@@ -285,78 +297,10 @@ component TurnLog inherits VerticalLayout {
                 height: self.preferred-height;
                 padding: Theme.space;
                 spacing: Theme.space;
-                for item in CodexChat.log-rows: card := VerticalLayout {
-                    spacing: Theme.space-sm;
-                    property <bool> open: false;
-                    header := HorizontalLayout {
-                        spacing: 5px;
-                        ActivityIcon { type-name: item.icon; }
-                        Text {
-                            text: item.text;
-                            min-width: 0px;
-                            horizontal-stretch: 1;
-                            overflow: elide;
-                            font-size: Theme.fs-input;
-                            color: Theme.fg;
-                            font-weight: Theme.weight-title;
-                            vertical-alignment: center;
-                        }
-                        Text {
-                            text: (root.zh ? (item.status == 0 ? "开始" : item.status == 1 ? "完成" : item.status == 2 ? "失败" : "已停止") : (item.status == 0 ? "Started" : item.status == 1 ? "Done" : item.status == 2 ? "Failed" : "Stopped"));
-                            font-size: Theme.fs-sm;
-                            color: item.status == 2 ? Theme.danger : Theme.fg-muted;
-                            vertical-alignment: center;
-                        }
-                        FocusButton {
-                            label: (root.zh ? ("展开记录") : "Details");
-                            square: true;
-                            ghost: true;
-                            glyph: card.open ? Glyph.chevron-up : Glyph.chevron-down;
-                            clicked => { card.open = !card.open; }
-                        }
-                    }
-                    Text {
-                        text: item.stamp;
-                        color: Theme.fg-muted;
-                        font-size: Theme.fs-xs;
-                    }
-                    body := Rectangle {
-                        min-height: content.preferred-height;
-                        content := Text {
-                            width: parent.width;
-                            height: self.preferred-height;
-                            text: item.detail;
-                            wrap: char-wrap;
-                            overflow: elide;
-                            max-lines: card.open || CodexChat.full-args ? 100000 : 3;
-                            font-size: Theme.fs-sm;
-                            color: Theme.fg-muted;
-                        }
-                        TouchArea {
-                            clicked => {
-                                if (root.changes && item.clip-id != "" && !CodexChat.running) {
-                                    CodexChat.change-action(item.item-id, false);
-                                } else { card.open = !card.open; }
-                            }
-                        }
-                    }
-                    if root.changes && (item.clip-id != "" || item.can-revert || item.reverted): HorizontalLayout {
-                        alignment: start;
-                        if item.clip-id != "": FocusButton {
-                            label: (root.zh ? ("定位 ") : "Go to ") + item.clip-id;
-                            glyph: Glyph.film;
-                            ghost: true;
-                            enabled: !CodexChat.running && !CodexChat.switching;
-                            clicked => { CodexChat.change-action(item.item-id, false); }
-                        }
-                        if item.can-revert || item.reverted: FocusButton {
-                            label: (root.zh ? (item.reverted ? "已撤销" : "单条撤销") : (item.reverted ? "Undone" : "Undo"));
-                            glyph: Glyph.undo;
-                            enabled: item.can-revert && !CodexChat.running && !CodexChat.switching;
-                            clicked => { CodexChat.change-action(item.item-id, true); }
-                        }
-                    }
-                    Rectangle { height: 1px; background: Theme.line; }
+                for item in CodexChat.log-rows: JournalCard {
+                    horizontal-stretch: 1;
+                    item: item;
+                    force-open: CodexChat.full-args;
                 }
             }
         }
@@ -453,6 +397,54 @@ component ChatMessage inherits VerticalLayout {
     if !root.sent && root.message.text != "": HorizontalLayout {
         alignment: start;
         CopyChip { text: root.message.text; }
+    }
+}
+
+// A reference or an attached file above the editor. Both are the same
+// chip — the same mark, the same line, the same × — so a reference and a
+// file read as one kind of thing riding with the message.
+component ChatChip inherits Rectangle {
+    in property <string> label;
+    in property <string> tip;
+    in property <bool> removable: true;
+    callback removed();
+
+    height: 32px;
+    border-radius: Theme.r-sm;
+    background: Theme.accent-soft;
+    hover := TouchArea { }
+    if root.tip != "": Tip {
+        active: hover.has-hover;
+        text: root.tip;
+    }
+    HorizontalLayout {
+        padding-left: Theme.space-sm;
+        padding-right: Theme.space-xs;
+        spacing: Theme.space-sm;
+        VerticalLayout {
+            alignment: center;
+            Icon { glyph: Glyph.link; size: 12px; tint: Theme.accent; }
+        }
+        Text {
+            text: root.label;
+            accessible-label: root.tip == "" ? root.label : root.tip;
+            color: Theme.fg;
+            font-size: Theme.fs;
+            min-width: 0px;
+            horizontal-stretch: 1;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        if root.removable: VerticalLayout {
+            alignment: center;
+            FocusButton {
+                label: I18n.t("codexChat.removeRef");
+                glyph: Glyph.close;
+                square: true;
+                ghost: true;
+                clicked => { root.removed(); }
+            }
+        }
     }
 }
 
@@ -1505,44 +1497,12 @@ export component CodexChatPanel inherits Rectangle {
                     content-height: 32px * CodexChat.references.length;
                     VerticalLayout {
                         width: refs.width;
-                        for ref[i] in CodexChat.references: Rectangle {
-                            height: 32px;
-                            border-radius: Theme.r-sm;
-                            background: Theme.accent-soft;
-                            ref-hover := TouchArea {}
-                            ref-tip := Tip {
-                                active: ref-hover.has-hover;
-                                text: ref.label + (ref.detail == "" ? "" : " · " + ref.detail);
-                            }
-                            HorizontalLayout {
-                                padding-left: Theme.space-sm;
-                                padding-right: Theme.space-xs;
-                                spacing: Theme.space-sm;
-                                VerticalLayout {
-                                    alignment: center;
-                                    Icon { glyph: Glyph.link; size: 12px; tint: Theme.accent; }
-                                }
-                                Text {
-                                    text: ref.range == "" ? ref-tip.text : ref.range + " · " + ref.label;
-                                    accessible-label: ref-tip.text;
-                                    color: Theme.fg;
-                                    font-size: Theme.fs;
-                                    min-width: 0px;
-                                    horizontal-stretch: 1;
-                                    overflow: elide;
-                                    vertical-alignment: center;
-                                }
-                                VerticalLayout {
-                                    alignment: center;
-                                    FocusButton {
-                                        label: I18n.t("codexChat.removeRef");
-                                        glyph: Glyph.close;
-                                        square: true;
-                                        ghost: true;
-                                        clicked => { CodexChat.reference-remove(i); }
-                                    }
-                                }
-                            }
+                        for ref[i] in CodexChat.references: ChatChip {
+                            horizontal-stretch: 1;
+                            label: ref.range == "" ? ref.label + (ref.detail == "" ? "" : " · " + ref.detail)
+                                : ref.range + " · " + ref.label;
+                            tip: ref.label + (ref.detail == "" ? "" : " · " + ref.detail);
+                            removed => { CodexChat.reference-remove(i); }
                         }
                     }
                 }
@@ -1553,39 +1513,11 @@ export component CodexChatPanel inherits Rectangle {
                     content-height: 32px * CodexChat.attachments.length;
                     VerticalLayout {
                         width: attached.width;
-                        for file[i] in CodexChat.attachments: Rectangle {
-                            height: 32px;
-                            border-radius: Theme.r-sm;
-                            background: Theme.accent-soft;
-                            HorizontalLayout {
-                                padding-left: Theme.space-sm;
-                                padding-right: Theme.space-xs;
-                                spacing: Theme.space-sm;
-                                VerticalLayout {
-                                    alignment: center;
-                                    Icon { glyph: Glyph.link; size: 12px; tint: Theme.accent; }
-                                }
-                                Text {
-                                    text: file.label;
-                                    color: Theme.fg;
-                                    font-size: Theme.fs;
-                                    min-width: 0px;
-                                    horizontal-stretch: 1;
-                                    overflow: elide;
-                                    vertical-alignment: center;
-                                }
-                                VerticalLayout {
-                                    alignment: center;
-                                    FocusButton {
-                                        label: I18n.t("codexChat.removeRef");
-                                        glyph: Glyph.close;
-                                        square: true;
-                                        ghost: true;
-                                        enabled: !root.switching;
-                                        clicked => { CodexChat.attachment-remove(i); composer.focus(); }
-                                    }
-                                }
-                            }
+                        for file[i] in CodexChat.attachments: ChatChip {
+                            horizontal-stretch: 1;
+                            label: file.label;
+                            removable: !root.switching;
+                            removed => { CodexChat.attachment-remove(i); composer.focus(); }
                         }
                     }
                 }

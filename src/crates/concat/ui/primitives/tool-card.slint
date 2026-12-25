@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah and BobbyCat contributors
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Glyph, Icon } from "../icons.slint";
+import { FocusButton } from "modal.slint";
+
+// One tool call, drawn as a card.
+//
+// The chat's process stream and the activity journal used to draw their
+// own rows: two icon maps, two status vocabularies, one row with a
+// chevron and one without. They now share this card, so a call reads the
+// same wherever it is shown — the mark it carries, the word for how it
+// ended, the line it was made on, and what it touched behind the chevron.
+
+/// The mark a tool row carries: one glyph per kind of activity.
+export component ActivityIcon inherits Icon {
+    in property <string> type-name;
+    glyph: type-name == "select" ? Glyph.folder
+        : type-name == "frame" ? Glyph.image
+        : type-name == "edit" ? Glyph.razor
+        : type-name == "analyze" ? Glyph.film
+        : type-name == "thought" ? Glyph.sparkle
+        : type-name == "plan" ? Glyph.rows
+        : type-name == "text" ? Glyph.chat
+        : type-name == "undo" ? Glyph.undo
+        : type-name == "notice" ? Glyph.info : Glyph.clock;
+    width: 14px;
+    height: 14px;
+    tint: Theme.accent;
+}
+
+/// One tool call: what ran, how it ended, and — behind a chevron — what
+/// it touched. `@children` holds the card's own action row (locate, undo).
+export component ToolCard inherits Rectangle {
+    /// the activity kind `ActivityIcon` maps to a glyph
+    in property <string> icon;
+    in property <string> title;
+    /// 0 running, 1 done, 2 failed, 3 stopped
+    in property <int> status: 1;
+    /// the word for `status`; both callers read the same table
+    in property <string> status-label: root.status == 2 ? I18n.t("codexChat.processFailed")
+        : root.status == 3 ? I18n.t("codexChat.processStopped")
+        : root.status == 1 ? I18n.t("codexChat.processDone")
+        : I18n.t("codexChat.processRunning");
+    in property <string> stamp;
+    in property <string> detail;
+    in property <bool> expandable: true;
+    /// open, by the chevron or by a press on the body
+    in-out property <bool> expanded: false;
+    /// keep the detail open whatever `expanded` says (a plan, full args)
+    in property <bool> force-open: false;
+    /// lines of detail shown while folded
+    in property <int> lines: 3;
+    in property <bool> muted-title: false;
+
+    callback toggled();
+    callback activated();
+
+    property <bool> open: root.expanded || root.force-open;
+    property <bool> has-detail: root.detail != "";
+    property <color> status-ink: root.status == 2 ? Theme.danger
+        : root.status == 0 ? Theme.accent : Theme.fg-muted;
+
+    min-height: content.preferred-height;
+    background: Theme.field;
+    border-radius: Theme.r-sm;
+    border-width: 1px;
+    border-color: Theme.line;
+
+    content := VerticalLayout {
+        padding: Theme.space-sm;
+        spacing: Theme.space-xs;
+
+        HorizontalLayout {
+            spacing: Theme.gap;
+            VerticalLayout {
+                alignment: center;
+                ActivityIcon { type-name: root.icon; }
+            }
+            title := Text {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                text: root.title;
+                color: root.muted-title ? Theme.fg-muted : Theme.fg;
+                font-size: Theme.fs;
+                font-weight: Theme.weight-title;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            if root.status == 1: Icon {
+                width: 14px;
+                height: 14px;
+                glyph: Glyph.check;
+                tint: Theme.green;
+            }
+            Text {
+                text: root.status-label;
+                color: root.status-ink;
+                font-size: Theme.fs-sm;
+                vertical-alignment: center;
+            }
+            if root.expandable && root.has-detail: FocusButton {
+                label: I18n.t(root.open ? "codexChat.collapseProcess" : "codexChat.expandProcess");
+                square: true;
+                ghost: true;
+                glyph: root.open ? Glyph.chevron-up : Glyph.chevron-down;
+                clicked => { root.toggled(); }
+            }
+        }
+        if root.stamp != "": Text {
+            text: root.stamp;
+            color: Theme.fg-muted;
+            font-size: Theme.fs-xs;
+        }
+        if root.has-detail: Rectangle {
+            min-height: body.preferred-height;
+            body := Text {
+                width: parent.width;
+                height: self.preferred-height;
+                text: root.detail;
+                wrap: char-wrap;
+                overflow: elide;
+                max-lines: root.open ? 100000 : root.lines;
+                font-size: Theme.fs-sm;
+                color: Theme.fg-muted;
+            }
+            TouchArea {
+                clicked => { root.activated(); }
+            }
+        }
+
+        @children
+    }
+}

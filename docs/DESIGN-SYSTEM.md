@@ -39,3 +39,12 @@ cd src/crates/concat/ui
 # 新增的裸间距/圆角/字号（应无输出）
 grep -rnE '\b(padding(-(left|right|top|bottom))?|spacing|gap|border-radius|font-size): *(4|6|8|12|16|24|10|11|14|15)px\b' --include=*.slint . | grep -v '^./theme/'
 ```
+
+## 5. 聊天与工具卡（2026-12-25，0.3.14）
+
+- `ui/primitives/tool-card.slint`：`ActivityIcon`（活动类型 → 图标，唯一一份）与 `ToolCard`（工具调用卡片）。
+  - 属性：`icon` / `title` / `status`(0 运行 1 完成 2 失败 3 停止) / `status-label`（默认按 `codexChat.process*` 文案表）/ `stamp` / `detail` / `expandable` / `expanded` / `force-open` / `lines`（折叠时行数，默认 3）/ `muted-title`；回调 `toggled()` / `activated()`；`@children` 放卡片自己的动作行。
+  - 外观：`Theme.field` 底、`Theme.r-sm` 圆角、1px `Theme.line` 边、`Theme.space-sm` 内边距；标题 `Theme.fs` + `weight-title`，状态 `Theme.fs-sm`，时间 `Theme.fs-xs`，详情 `Theme.fs-sm`。
+- 使用方：`openfilm/codex-chat.slint` 的 `ProcessCard`（对话流里的步骤）与 `JournalCard`（活动日志/改动清单行）都继承 `ToolCard`，只加各自的附加行（失败原因、原声片段、定位/撤销按钮）。
+- `ChatChip`（同文件）：引用与附件共用的 32px 芯片，避免两份重复标记。
+- 规矩：新增工具/活动展示一律用 `ToolCard`，不要再在调用点自己画行。
