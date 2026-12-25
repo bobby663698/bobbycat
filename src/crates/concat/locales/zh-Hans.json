@@ -1950,5 +1950,7 @@
   "palette.empty": "现在没有可用的命令",
   "palette.noMatch": "没有匹配的命令",
   "palette.hint": "↑↓ 选择 · Enter 执行 · Esc 关闭",
-  "palette.narrow": "继续输入可缩小范围"
+  "palette.narrow": "继续输入可缩小范围",
+  "drop.title": "松开以导入",
+  "drop.hint": "松开后文件会导入当前项目"
 }

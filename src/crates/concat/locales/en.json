@@ -1950,5 +1950,7 @@
   "palette.empty": "No commands available right now",
   "palette.noMatch": "No command matches",
   "palette.hint": "Up/Down to choose · Enter to run · Esc to close",
-  "palette.narrow": "Keep typing to see the rest"
+  "palette.narrow": "Keep typing to see the rest",
+  "drop.title": "Drop to import",
+  "drop.hint": "Release to bring the files into BobbyCat"
 }

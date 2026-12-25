@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah
 
-//! The bottom-right notice's state: which one is up, how long it holds, and
-//! which notice may take its place.
+//! The bottom-right notices: up to [`MAX_UP`] at a time, how long each
+//! holds, and how a repeat of one already up is treated.
 //!
-//! The window owns the timing (it pauses while the pointer rests on the
-//! card), so it says when a notice is gone; this owns the rule about what
-//! may replace one, because that is state and wants testing without a
-//! window.
+//! The window owns the timing of each card (it pauses while the pointer
+//! rests on that card), so it says when a notice is gone, by token; this
+//! owns the list and the rules, because that is state and wants testing
+//! without a window.
 
 use crate::ui::ToastKind;
 
@@ -22,49 +22,83 @@ const PROBLEM_HOLD_CAP_MS: i64 = 20_000;
 /// Characters read in the least hold; every 15 past them buy a second.
 const PROBLEM_READ_CHARS: i64 = 60;
 const CHARS_PER_SECOND: i64 = 15;
+/// How many cards the column shows at once; a fourth pushes the oldest one
+/// out, so a burst never becomes a wall.
+pub const MAX_UP: usize = 3;
 
-/// The bottom-right notice: one at a time. The token is what the panel
-/// watches, bumped per notice so the same sentence said twice blinks twice.
-#[derive(Default)]
-pub struct ToastState {
+/// One notice on screen.
+#[derive(Clone, PartialEq, Debug)]
+pub struct ToastEntry {
+    /// Bumped once per notice: the same sentence said twice is two notices
+    /// (unless they are up together; see [`ToastState::raise`]).
     pub token: i32,
     pub message: String,
     pub kind: ToastKind,
     /// How long the window holds it, pointer away; see [`hold_ms`].
     pub hold_ms: i64,
-    /// Between a notice being raised and the window saying it went, by
-    /// running out or by its close button.
-    pub up: bool,
+}
+
+/// The bottom-right notices. `token` is the last token handed out and is
+/// what the host watches to tell whether a frame raised one.
+#[derive(Default)]
+pub struct ToastState {
+    pub token: i32,
+    /// Oldest first: the column draws them in this order, the newest at the
+    /// bottom edge.
+    pub entries: Vec<ToastEntry>,
 }
 
 impl ToastState {
-    /// Puts `message` up, unless a failure still up outranks it. Returns
-    /// whether it was raised.
+    /// Puts `message` up. Returns whether the list changed.
     ///
-    /// A confirmation arriving over a failure is dropped rather than shown:
-    /// an autosave's "Project saved" a second after an export failed would
-    /// otherwise wipe the one notice that mattered, and the log already has
-    /// the confirmation. A warning or a failure always takes the card - the
-    /// newer problem is the one worth reading.
+    /// A notice equal to one still up (same kind, same words) is not shown
+    /// twice: the one up is refreshed in place — its token moves so the
+    /// card restarts its hold and rise — rather than a second copy stacked
+    /// under it, which is what a retry loop or a held key would otherwise
+    /// build.
+    ///
+    /// At [`MAX_UP`] the oldest confirmation or warning gives its place to
+    /// the new one first, and only then the oldest failure: a problem still
+    /// up outranks a glance for the last row, the same way an autosave never
+    /// wiped a failure when there was one card.
     pub fn raise(&mut self, message: &str, kind: ToastKind) -> bool {
-        if kind == ToastKind::Done && self.up && self.kind == ToastKind::Failed {
-            log::debug!("notice: kept the failure up over \"{message}\"");
-            return false;
-        }
         self.token = self.token.wrapping_add(1);
-        self.message = message.into();
-        self.kind = kind;
-        self.hold_ms = hold_ms(kind, message);
-        self.up = true;
+        let token = self.token;
+        let hold = hold_ms(kind, message);
+        if let Some(existing) = self
+            .entries
+            .iter_mut()
+            .find(|e| e.kind == kind && e.message == message)
+        {
+            existing.token = token;
+            existing.hold_ms = hold;
+            return true;
+        }
+        self.entries.push(ToastEntry {
+            token,
+            message: message.into(),
+            kind,
+            hold_ms: hold,
+        });
+        while self.entries.len() > MAX_UP {
+            // The notice just pushed never gives its own place back: look
+            // for a non-failure among the ones already up, else the oldest.
+            let last = self.entries.len() - 1;
+            let victim = self
+                .entries
+                .iter()
+                .enumerate()
+                .find_map(|(i, e)| (i != last && e.kind != ToastKind::Failed).then_some(i))
+                .unwrap_or(0);
+            self.entries.remove(victim);
+        }
         true
     }
 
-    /// The window says notice `token` has gone. One it has already replaced
-    /// is not the one up, and changes nothing.
+    /// The window says notice `token` has gone, by running out or by its
+    /// close button. A token already replaced is not up and changes nothing.
     pub fn gone(&mut self, token: i32) {
-        if token == self.token {
-            self.up = false;
-        }
+        self.entries.retain(|e| e.token != token);
     }
 }
 
@@ -86,64 +120,73 @@ pub fn hold_ms(kind: ToastKind, message: &str) -> i64 {
 mod tests {
     use super::*;
 
-    /// "Project saved" from an autosave a second after a failure leaves the
-    /// failure up, and says nothing new.
+    /// A confirmation arriving over a failure stacks with it instead of
+    /// being dropped, and does not displace it.
     #[test]
-    fn a_confirmation_does_not_replace_a_failure_still_up() {
+    fn a_confirmation_stacks_with_a_failure_still_up() {
         let mut toast = ToastState::default();
         assert!(toast.raise("Could not export: the disk is full", ToastKind::Failed));
-        let token = toast.token;
-        assert!(!toast.raise("Project saved", ToastKind::Done));
-        assert_eq!(toast.token, token);
-        assert_eq!(toast.kind, ToastKind::Failed);
-        assert_eq!(toast.message, "Could not export: the disk is full");
-    }
-
-    /// Once the failure has gone, a confirmation is shown as usual.
-    #[test]
-    fn a_confirmation_follows_a_failure_once_it_has_gone() {
-        let mut toast = ToastState::default();
-        toast.raise("Could not export", ToastKind::Failed);
-        toast.gone(toast.token);
         assert!(toast.raise("Project saved", ToastKind::Done));
-        assert_eq!(toast.kind, ToastKind::Done);
+        assert_eq!(toast.entries.len(), 2);
+        assert_eq!(toast.entries[0].kind, ToastKind::Failed);
+        assert_eq!(toast.entries[1].kind, ToastKind::Done);
     }
 
-    /// A newer problem takes the card from an older one, of either kind.
+    /// The same sentence of the same kind twice while up refreshes the one
+    /// card rather than stacking a duplicate; its token moves.
     #[test]
-    fn a_newer_problem_replaces_an_older_one() {
-        let mut toast = ToastState::default();
-        toast.raise("Could not export", ToastKind::Failed);
-        assert!(toast.raise("Could not save", ToastKind::Failed));
-        assert_eq!(toast.message, "Could not save");
-        assert!(toast.raise("Drawing the slow way", ToastKind::Warning));
-        assert_eq!(toast.kind, ToastKind::Warning);
-        assert!(toast.raise("Could not open", ToastKind::Failed));
-        assert_eq!(toast.kind, ToastKind::Failed);
-    }
-
-    /// Confirmations replace each other, and a warning, as before.
-    #[test]
-    fn a_confirmation_replaces_a_confirmation_or_a_warning() {
+    fn a_repeat_while_up_refreshes_in_place() {
         let mut toast = ToastState::default();
         toast.raise("Project saved", ToastKind::Done);
-        let token = toast.token;
-        assert!(toast.raise("Project saved", ToastKind::Done));
-        assert_ne!(toast.token, token, "the same sentence twice is two notices");
-        toast.raise("Drawing the slow way", ToastKind::Warning);
-        assert!(toast.raise("Project saved", ToastKind::Done));
+        let first = toast.entries[0].token;
+        toast.raise("Project saved", ToastKind::Done);
+        assert_eq!(toast.entries.len(), 1);
+        assert_ne!(toast.entries[0].token, first);
+        assert_eq!(toast.token, toast.entries[0].token);
     }
 
-    /// The window reporting a notice it has already replaced does not take
-    /// the newer one down.
+    /// Once it has gone, the same sentence is a new notice.
     #[test]
-    fn a_stale_gone_leaves_the_newer_failure_up() {
+    fn a_repeat_after_gone_is_a_new_card() {
+        let mut toast = ToastState::default();
+        toast.raise("Project saved", ToastKind::Done);
+        let first = toast.entries[0].token;
+        toast.gone(first);
+        toast.raise("Project saved", ToastKind::Done);
+        assert_eq!(toast.entries.len(), 1);
+        assert_ne!(toast.entries[0].token, first);
+    }
+
+    /// A fourth notice makes room by dropping the oldest non-failure; with
+    /// three failures up, the oldest failure goes.
+    #[test]
+    fn the_column_is_capped_and_spares_failures_first() {
+        let mut toast = ToastState::default();
+        toast.raise("a", ToastKind::Failed);
+        toast.raise("b", ToastKind::Done);
+        toast.raise("c", ToastKind::Warning);
+        toast.raise("d", ToastKind::Failed);
+        let msgs: Vec<&str> = toast.entries.iter().map(|e| e.message.as_str()).collect();
+        assert_eq!(msgs, ["a", "c", "d"]);
+        toast.raise("e", ToastKind::Failed);
+        let msgs: Vec<&str> = toast.entries.iter().map(|e| e.message.as_str()).collect();
+        assert_eq!(msgs, ["a", "d", "e"]);
+        toast.raise("f", ToastKind::Done);
+        let msgs: Vec<&str> = toast.entries.iter().map(|e| e.message.as_str()).collect();
+        assert_eq!(msgs, ["d", "e", "f"]);
+    }
+
+    /// The window reporting a notice already replaced does not take the
+    /// newer one down.
+    #[test]
+    fn a_stale_gone_leaves_the_newer_one_up() {
         let mut toast = ToastState::default();
         toast.raise("Could not export", ToastKind::Failed);
-        let old = toast.token;
+        let old = toast.entries[0].token;
         toast.raise("Could not save", ToastKind::Failed);
         toast.gone(old);
-        assert!(!toast.raise("Project saved", ToastKind::Done));
+        assert_eq!(toast.entries.len(), 1);
+        assert_eq!(toast.entries[0].message, "Could not save");
     }
 
     #[test]

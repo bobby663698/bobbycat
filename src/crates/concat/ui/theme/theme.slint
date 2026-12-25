@@ -317,6 +317,14 @@ export global Theme {
     out property <color> sample-ground: dark ? Dark.sample-ground : Light.sample-ground;
     out property <color> on-stage-dim: dark ? Dark.on-stage-dim : Light.on-stage-dim;
 
+    // elevation: what a card floating over the panes casts. The dark
+    // palette needs more depth for the same read, so the pair is chosen
+    // here rather than in either palette.
+    out property <color> shadow: dark ? #00000066 : #00000024;
+    // The lighter cast of a sheet that is already framed by its own scrim
+    // (the floating modal, the voiceover tray).
+    out property <color> shadow-soft: #00000059;
+
     // sheets over things that are not panels
     out property <color> overlay: dark ? Dark.overlay : Light.overlay;
     out property <color> scrim: dark ? Dark.scrim : Light.scrim;

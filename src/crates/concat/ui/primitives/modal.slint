@@ -130,7 +130,7 @@ export component Modal inherits Rectangle {
         // Lifted off the editor it floats over, as the voiceover card is.
         drop-shadow-blur: root.floating ? 24px : 0px;
         drop-shadow-offset-y: root.floating ? 6px : 0px;
-        drop-shadow-color: root.floating ? #00000059 : Colors.transparent;
+        drop-shadow-color: root.floating ? Theme.shadow-soft : Colors.transparent;
         clip: true;
 
         // Swallows presses that land on the dialog, so they do not reach the

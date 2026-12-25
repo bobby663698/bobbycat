@@ -96,12 +96,18 @@ impl Studio {
             }
             .into(),
         );
-        app.set_toast(ToastData {
-            token: self.toast.token,
-            message: self.toast.message.as_str().into(),
-            kind: self.toast.kind,
-            hold: self.toast.hold_ms,
-        });
+        let notices: Vec<ToastData> = self
+            .toast
+            .entries
+            .iter()
+            .map(|entry| ToastData {
+                token: entry.token,
+                message: entry.message.as_str().into(),
+                kind: entry.kind,
+                hold: entry.hold_ms,
+            })
+            .collect();
+        app.set_toasts(ModelRc::new(VecModel::from(notices)));
     }
 
     pub fn publish_dock(&self, app: &App, models: &Models) {

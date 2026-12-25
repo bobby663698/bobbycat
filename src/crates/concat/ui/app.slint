@@ -104,6 +104,7 @@ import {
 } from "inspector/clip-inspector.slint";
 import { ParamFormat } from "inspector/controls.slint";
 import { ToastData, ToastLayer } from "primitives/toast.slint";
+import { DropOverlay } from "primitives/drop-overlay.slint";
 import { TooltipLayer } from "primitives/tooltip.slint";
 import { FontSearch } from "inspector/font-picker.slint";
 import { CaptionStyles, CaptionWorkbench } from "dialogs/captions.slint";
@@ -771,11 +772,19 @@ export component App inherits Window {
         root.keyboard-menu-token += 1;
     }
 
-    /// The bottom-right notice: what just happened, said once. Set from Rust
-    /// and watched by its token — see ToastLayer, which owns the timing.
-    in property <ToastData> toast;
+    /// The bottom-right notices: what just happened, stacked newest last.
+    /// Set from Rust and watched by token — see ToastLayer, which owns the
+    /// timing of each card.
+    in property <[ToastData]> toasts;
     /// The notice with this token has gone from the screen.
     callback toast-gone(int);
+
+    /// Files dragged over the window: where the pointer is, in logical
+    /// pixels, so the drop card follows it. Set from Rust as the platform
+    /// reports the drag.
+    in property <bool> drag-hover;
+    in property <float> drag-x;
+    in property <float> drag-y;
 
     // The level feed is a Rust timer, and a property cannot reach across to
     // stop it, so the hover edge is forwarded as a callback: Rust arms the
@@ -2072,6 +2081,18 @@ export component App inherits Window {
         dismissed => { root.palette-dismissed(); }
     }
 
+    // Files dragged over the window. Before the notices so a card above it
+    // stays readable, and it takes no events of its own.
+    DropOverlay {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        active: root.drag-hover;
+        at-x: root.drag-x;
+        at-y: root.drag-y;
+    }
+
     // Over everything but the tooltips and the menus, the sheets included:
     // an export that failed behind a dialog is exactly the case a notice is
     // for. Only its card takes events, so covering the window costs the
@@ -2082,7 +2103,7 @@ export component App inherits Window {
         y: 0;
         width: root.width;
         height: root.height;
-        data: root.toast;
+        toasts: root.toasts;
         phone: root.phone;
         shares-log: root.settings.shares-log;
         inset-bottom: root.safe-area-insets.bottom;

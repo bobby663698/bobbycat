@@ -348,6 +348,16 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                 shell.studio.borrow().publish(&app, &shell.models);
             });
         },
+        // A file is dragged over the window: the drop card follows the
+        // pointer, and says what letting go will do. Where the drop lands
+        // is the dropped handler above; this only draws the promise.
+        |over, x, y| {
+            Shell::with(|_, app| {
+                app.set_drag_hover(over);
+                app.set_drag_x(x);
+                app.set_drag_y(y);
+            });
+        },
         // A press anywhere but the field being typed into takes the focus
         // back, the way a browser does; the field commits on the way out.
         // See the handler in platform.rs for why this is a raw event and
