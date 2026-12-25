@@ -6,6 +6,7 @@ import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { Payload } from "../util.slint";
 import { Tip } from "../primitives/tooltip.slint";
+import { Place } from "../primitives/placement.slint";
 import { PaneScroll } from "pane.slint";
 
 // Which editor a seat is showing, and the control that changes it.
@@ -354,8 +355,10 @@ export component PaneSwitcher inherits Rectangle {
     // opened rightwards would open off the pane every time. A PopupWindow is
     // its own layer, so it clears the pane's clip on its own.
     menu := PopupWindow {
-        x: root.width - root.menu-w;
-        y: root.height + 4px;
+        // Trailing edges aligned; flipped above the button when the pane is
+        // too short to carry the list under it.
+        x: Place.right(root.absolute-position.x, root.width, root.menu-w) - root.absolute-position.x;
+        y: Place.below(root.absolute-position.y, root.height, root.menu-h, Place.gap) - root.absolute-position.y;
         width: root.menu-w;
         height: root.menu-h;
         close-policy: close-on-click-outside;
@@ -465,8 +468,10 @@ export component AddPaneButton inherits Rectangle {
     // a few pixels of the right edge of the strip, so a menu hung from its
     // leading edge would fall off the screen.
     menu := PopupWindow {
-        x: root.width - root.menu-w;
-        y: root.height + 4px;
+        // Trailing edges aligned; flipped above the button when the pane is
+        // too short to carry the list under it.
+        x: Place.right(root.absolute-position.x, root.width, root.menu-w) - root.absolute-position.x;
+        y: Place.below(root.absolute-position.y, root.height, root.menu-h, Place.gap) - root.absolute-position.y;
         width: root.menu-w;
         height: root.menu-h;
         close-policy: close-on-click-outside;

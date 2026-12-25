@@ -6,13 +6,14 @@ import { I18n } from "../i18n.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { FocusRing } from "focus-ring.slint";
 import { Tip } from "tooltip.slint";
+import { Place } from "placement.slint";
 import { ThinScrollbar } from "scrollbar.slint";
 import { Avatar, AvatarData } from "avatar.slint";
 
 // Custom listbox dropdown rather than a native combo box, so options can carry
 // icons and match the panel styling. Arrows, Home/End, Enter and Escape all
-// work; the list flips above the trigger when there is no room below, which
-// Slint's PopupWindow does on its own.
+// work; the list flips above the trigger when there is no room below, and is
+// pulled back inside the window when it would hang off either side.
 export component Select inherits Rectangle {
     in property <bool> controlled;
     in property <[string]> options;
@@ -64,7 +65,7 @@ export component Select inherits Rectangle {
     /// at nine or so. Past the cap the list scrolls, under a wheel or a
     /// finger - see `flick`.
     property <length> content-h: root.options.length * root.row-h + 8px;
-    property <length> list-h: Math.min(240px, root.content-h);
+    property <length> list-h: Place.fit-height(Math.min(240px, root.content-h));
     /// How far down the rows are parked: the list's Flickable's own
     /// viewport, which is zero or less. Clamped on read, so a list that
     /// reopens shorter cannot leave the rows parked beyond its end.
@@ -284,14 +285,15 @@ export component Select inherits Rectangle {
     /// A marked trigger is only as wide as its icon, and the list it opens
     /// is the one place the options are written, so the list may not
     /// inherit that width.
-    property <length> list-w: Math.max(root.width, measure.preferred-width + 59px + root.avatar-w);
+    property <length> list-w: Place.fit(Math.max(root.width, measure.preferred-width + 59px + root.avatar-w));
 
     list := PopupWindow {
         // Right edge on the trigger's right edge: a list wider than an
         // icon-sized trigger at a row's end grows back into the row, not
-        // off the pane.
-        x: root.width - root.list-w;
-        y: root.height + 4px;
+        // off the pane. Flips above the trigger when the room below cannot
+        // hold the list, so the trigger stays visible while picking.
+        x: Place.right(root.absolute-position.x, root.width, root.list-w) - root.absolute-position.x;
+        y: Place.below(root.absolute-position.y, root.height, root.list-h, Place.gap) - root.absolute-position.y;
         width: root.list-w;
         height: root.list-h;
         close-policy: close-on-click-outside;

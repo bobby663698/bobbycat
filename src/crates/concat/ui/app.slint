@@ -106,6 +106,7 @@ import { ParamFormat } from "inspector/controls.slint";
 import { ToastData, ToastLayer } from "primitives/toast.slint";
 import { DropOverlay } from "primitives/drop-overlay.slint";
 import { TooltipLayer } from "primitives/tooltip.slint";
+import { Place } from "primitives/placement.slint";
 import { FontSearch } from "inspector/font-picker.slint";
 import { CaptionStyles, CaptionWorkbench } from "dialogs/captions.slint";
 import { CaptionAssist, CaptionAssistToken } from "dialogs/caption-assist.slint";
@@ -555,15 +556,24 @@ export component App inherits Window {
     /// restore rather than maximise - whichever route maximised it.
     in-out property <bool> window-maximized;
     callback window-resized();
-    changed width => { root.window-resized(); }
-    // The height goes to the Panes global as well: the menus hung under the
-    // pane buttons measure the room beneath them against it, and nothing
-    // below the Window can read the Window.
-    changed height => {
-        Panes.window-height = self.height;
+    changed width => {
+        Place.window-width = self.width;
         root.window-resized();
     }
-    init => { Panes.window-height = self.height; }
+    // The box goes to the globals as well: the menus hung under the pane
+    // buttons measure the room beneath them against it, and floating
+    // surfaces (Place) flip or pull back inside it; nothing below the Window
+    // can read the Window.
+    changed height => {
+        Panes.window-height = self.height;
+        Place.window-height = self.height;
+        root.window-resized();
+    }
+    init => {
+        Panes.window-height = self.height;
+        Place.window-width = self.width;
+        Place.window-height = self.height;
+    }
     // The dialogs. Both are held at the root because Slint has no portal: a
     // modal has to be declared where it is drawn, and it is drawn over
     // everything.

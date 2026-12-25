@@ -7,6 +7,7 @@ import { FocusButton } from "../primitives/modal.slint";
 import { FocusRing } from "../primitives/focus-ring.slint";
 import { ThinScrollbar } from "../primitives/scrollbar.slint";
 import { Tip } from "../primitives/tooltip.slint";
+import { Place } from "../primitives/placement.slint";
 import { SearchField } from "../primitives/search-field.slint";
 import { LibraryDestination } from "../workspace/pane-switcher.slint";
 import { ColSplitter } from "../workspace/splitter.slint";
@@ -108,10 +109,14 @@ component RailEntry inherits Rectangle {
             && (root.detail != "" || title.preferred-width > title.width);
     }
 
+    property <length> menu-w: Place.fit(136px);
+
     menu := PopupWindow {
-        x: root.width - self.width;
-        y: root.height;
-        width: 136px;
+        // Trailing edge on the row's, and flipped above the row when the
+        // conversation sits at the foot of the rail.
+        x: Place.right(root.absolute-position.x, root.width, root.menu-w) - root.absolute-position.x;
+        y: Place.below(root.absolute-position.y, root.height, 40px, Place.gap) - root.absolute-position.y;
+        width: root.menu-w;
         height: 40px;
         close-policy: close-on-click-outside;
         Rectangle {

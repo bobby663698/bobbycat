@@ -7,6 +7,7 @@ import { Glyph, Icon } from "../icons.slint";
 import { IconButton } from "../primitives/panel.slint";
 import { ThinScrollbar } from "../primitives/scrollbar.slint";
 import { Tip } from "../primitives/tooltip.slint";
+import { Place } from "../primitives/placement.slint";
 import { LaneRole, TrackData, TrackSize } from "model.slint";
 
 // The lane switches, in a fixed column beside the lanes.
@@ -67,14 +68,18 @@ component SizeMenu inherits Rectangle {
         clicked => { list.show(); }
     }
 
+    property <length> list-w: Place.fit(116px);
+    property <length> list-h: Place.fit-height(4 * root.row-h + 8px);
+
     list := PopupWindow {
         // Hung from the button's trailing edge rather than its leading one:
         // this is the last control in the row on a narrow column, and a list
-        // opening rightwards would open off the pane.
-        x: 26px - self.width;
-        y: 26px;
-        width: 116px;
-        height: 4 * root.row-h + 8px;
+        // opening rightwards would open off the pane. Flips above the row
+        // when the last lane has no room below it.
+        x: Place.right(root.absolute-position.x, root.width, root.list-w) - root.absolute-position.x;
+        y: Place.below(root.absolute-position.y, root.height, root.list-h, Place.gap) - root.absolute-position.y;
+        width: root.list-w;
+        height: root.list-h;
         close-policy: close-on-click-outside;
 
         Rectangle {
@@ -148,13 +153,16 @@ component MoreMenu inherits Rectangle {
         clicked => { list.show(); }
     }
 
+    property <length> list-w: Place.fit(140px);
+    property <length> list-h: Place.fit-height(root.row-h + 8px);
+
     list := PopupWindow {
         // Hung from the button's trailing edge: it is the last control in
         // the row, and a list opening rightwards would open over the lanes.
-        x: 26px - self.width;
-        y: 26px;
-        width: 140px;
-        height: root.row-h + 8px;
+        x: Place.right(root.absolute-position.x, root.width, root.list-w) - root.absolute-position.x;
+        y: Place.below(root.absolute-position.y, root.height, root.list-h, Place.gap) - root.absolute-position.y;
+        width: root.list-w;
+        height: root.list-h;
         close-policy: close-on-click-outside;
 
         Rectangle {

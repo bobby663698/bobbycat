@@ -8,6 +8,7 @@ import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { Button, CopyChip, DialogRow, DialogSection, Field, Modal, Progress } from "../primitives/modal.slint";
 import { SegmentedControl } from "../primitives/segmented-control.slint";
+import { Place } from "../primitives/placement.slint";
 import { Select } from "../primitives/select.slint";
 import { AvatarData } from "../primitives/avatar.slint";
 import { Rail } from "../inspector/controls.slint";
@@ -154,11 +155,14 @@ component SamplePicker inherits Rectangle {
         clicked => { list.show(); }
     }
 
+    property <length> popup-w: Place.fit(root.width);
+    property <length> popup-h: Place.fit-height(root.list-h);
+
     list := PopupWindow {
-        x: 0;
-        y: root.height + 4px;
-        width: root.width;
-        height: root.list-h;
+        x: Place.left(root.absolute-position.x, root.popup-w) - root.absolute-position.x;
+        y: Place.below(root.absolute-position.y, root.height, root.popup-h, Place.gap) - root.absolute-position.y;
+        width: root.popup-w;
+        height: root.popup-h;
         close-policy: close-on-click-outside;
 
         Rectangle {

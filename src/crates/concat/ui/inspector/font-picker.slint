@@ -12,6 +12,7 @@ import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { SearchField } from "../primitives/search-field.slint";
 import { Tip } from "../primitives/tooltip.slint";
+import { Place } from "../primitives/placement.slint";
 import { ListView } from "std-widgets.slint";
 
 /// The list the picker shows, searched by Rust: Slint cannot filter a model,
@@ -77,11 +78,16 @@ export component FontPicker inherits Rectangle {
         active: touch.has-hover;
     }
 
+    property <length> list-w: Place.fit(Math.max(root.width, 220px));
+    property <length> list-h: Place.fit-height(300px);
+
     list := PopupWindow {
-        x: 0;
-        y: root.height + 4px;
-        width: Math.max(root.width, 220px);
-        height: 300px;
+        // Flips above the trigger when the panel has no room below it, so the
+        // list never lands on the control that opened it.
+        x: Place.left(root.absolute-position.x, root.list-w) - root.absolute-position.x;
+        y: Place.below(root.absolute-position.y, root.height, root.list-h, Place.gap) - root.absolute-position.y;
+        width: root.list-w;
+        height: root.list-h;
         close-policy: close-on-click-outside;
 
         Rectangle {

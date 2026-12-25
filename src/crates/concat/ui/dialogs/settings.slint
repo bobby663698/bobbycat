@@ -9,7 +9,8 @@ import { CodexChat } from "../openfilm/codex-chat.slint";
 import { Button, DialogSection, Field, Progress, Sheet } from "../primitives/modal.slint";
 import { IconButton } from "../primitives/panel.slint";
 import { SegmentedControl } from "../primitives/segmented-control.slint";
-import { ColorPicker } from "../primitives/color-picker.slint";
+import { ColorPicker, PickerMetrics } from "../primitives/color-picker.slint";
+import { Place } from "../primitives/placement.slint";
 import { Fmt } from "../util.slint";
 import { Select } from "../primitives/select.slint";
 import { PaneScroll } from "../workspace/pane.slint";
@@ -1232,7 +1233,7 @@ export component SettingsDialog inherits Sheet {
                         // one is. It opens the same picker a title's colour
                         // does, seeded with the accent that is on, so the
                         // picking starts from what the window already wears.
-                        Rectangle {
+                        accent-picker-anchor := Rectangle {
                             width: 26px;
                             height: 26px;
 
@@ -1244,10 +1245,17 @@ export component SettingsDialog inherits Sheet {
                                 clicked => { picker.show(); }
                             }
 
+                            property <length> popup-w: Place.fit(236px);
+                            property <length> popup-h: Place.fit-height(PickerMetrics.height(false));
+
                             picker := PopupWindow {
-                                x: 0;
-                                y: parent.height + 4px;
-                                width: 236px;
+                                // Flips above the dot when the dialog's card
+                                // has no room below it, so the picker never
+                                // lands on the dot that opened it.
+                                x: Place.left(accent-picker-anchor.absolute-position.x, accent-picker-anchor.popup-w) - accent-picker-anchor.absolute-position.x;
+                                y: Place.below(accent-picker-anchor.absolute-position.y, accent-picker-anchor.height, accent-picker-anchor.popup-h, Place.gap) - accent-picker-anchor.absolute-position.y;
+                                width: accent-picker-anchor.popup-w;
+                                height: accent-picker-anchor.popup-h;
                                 close-policy: close-on-click-outside;
 
                                 Rectangle {
@@ -1308,7 +1316,7 @@ export component SettingsDialog inherits Sheet {
                             clicked => { root.playhead-chosen(index); }
                         }
 
-                        Rectangle {
+                        playhead-picker-anchor := Rectangle {
                             width: 26px;
                             height: 26px;
 
@@ -1320,10 +1328,14 @@ export component SettingsDialog inherits Sheet {
                                 clicked => { playhead-picker.show(); }
                             }
 
+                            property <length> popup-w: Place.fit(236px);
+                            property <length> popup-h: Place.fit-height(PickerMetrics.height(false));
+
                             playhead-picker := PopupWindow {
-                                x: 0;
-                                y: parent.height + 4px;
-                                width: 236px;
+                                x: Place.left(playhead-picker-anchor.absolute-position.x, playhead-picker-anchor.popup-w) - playhead-picker-anchor.absolute-position.x;
+                                y: Place.below(playhead-picker-anchor.absolute-position.y, playhead-picker-anchor.height, playhead-picker-anchor.popup-h, Place.gap) - playhead-picker-anchor.absolute-position.y;
+                                width: playhead-picker-anchor.popup-w;
+                                height: playhead-picker-anchor.popup-h;
                                 close-policy: close-on-click-outside;
 
                                 Rectangle {

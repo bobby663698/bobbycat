@@ -16,6 +16,20 @@ import { NumberField } from "number-field.slint";
 // zero every time the square was dragged to its edge. The colour is
 // composed from the three when they move, and they are re-read from the
 // colour only when something other than this picker changed it.
+// The picker's own height, for whoever carries it in a floating surface.
+// A PopupWindow that omits its height cannot be flipped before it is shown,
+// so the hosts that place a ColorPicker have to know the number up front;
+// it is summed here, next to the layout it describes, rather than guessed at
+// every call site.
+export global PickerMetrics {
+    public pure function height(alpha: bool) -> length {
+        let rows = Math.ceil(Theme.swatches.length / 8);
+        let children = alpha ? 7 : 6;
+        return 20px + 140px + 12px + (alpha ? 12px : 0px) + 2 * Theme.h + 1px
+            + rows * 26px - 4px + (children - 1) * Theme.space-sm;
+    }
+}
+
 export component ColorPicker inherits VerticalLayout {
     /// The colour. The owner binds it; the picker reports every change and
     /// re-reads it when it changes from outside.

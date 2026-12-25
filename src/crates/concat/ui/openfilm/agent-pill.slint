@@ -4,6 +4,7 @@ import { I18n } from "../i18n.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { Button } from "../primitives/modal.slint";
 import { Tip } from "../primitives/tooltip.slint";
+import { Place } from "../primitives/placement.slint";
 import { Theme } from "../theme/theme.slint";
 import { AgentChoice, OpenFilm } from "contract.slint";
 
@@ -87,10 +88,13 @@ export component AgentPill inherits Rectangle {
     Tip { text: root.summary; active: touch.has-hover; }
 
     choices := PopupWindow {
-        x: 0px;
-        y: -self.height - 6px;
-        width: 292px;
-        height: Math.min(308px, popup-list.preferred-height);
+        // Opens over the pill when the composer has room above it, drops
+        // under the pill when it is near the top of the sheet, and pulls back
+        // inside the window on either side.
+        x: Place.left(root.absolute-position.x, self.width) - root.absolute-position.x;
+        y: Place.above(root.absolute-position.y, self.height, 6px) - root.absolute-position.y;
+        width: Place.fit(292px);
+        height: Place.fit-height(Math.min(308px, popup-list.preferred-height));
         close-policy: close-on-click-outside;
 
         Rectangle {

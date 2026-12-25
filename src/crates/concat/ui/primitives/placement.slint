@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah and BobbyCat contributors
+
+// Where a floating surface goes.
+//
+// Slint clamps a PopupWindow into the window when its requested box would
+// hang off an edge — but clamping alone slides the box *over* the control
+// that opened it, which is the popup-covering-the-button bug. The rule every
+// desktop toolkit lands on, and the one here, is to flip first: open below
+// when there is room below, above when there is not, and only clamp after
+// both sides have been tried. Along the other axis the box is aligned to the
+// trigger's edge and then pulled back inside the margin.
+//
+// All inputs and results are in window coordinates. A caller subtracts the
+// declaring element's own absolute position to get the x/y a PopupWindow
+// wants, because a popup is placed relative to the element that holds it.
+//
+// The window's box is published by App (app.slint) and is zero until the
+// window has said; the helpers then leave the request alone.
+export global Place {
+    in-out property <length> window-width: 0px;
+    in-out property <length> window-height: 0px;
+    /// The air kept between a floating surface and the window's edge.
+    out property <length> margin: 8px;
+    /// The gap between a trigger and the surface hung from it.
+    out property <length> gap: 4px;
+
+    public pure function known() -> bool {
+        return window-width > 0px && window-height > 0px;
+    }
+
+    /// A width that fits the window, never wider than the margins allow.
+    public pure function fit(w: length) -> length {
+        return known() ? Math.min(w, Math.max(0px, window-width - 2 * margin)) : w;
+    }
+    /// The same for a height.
+    public pure function fit-height(h: length) -> length {
+        return known() ? Math.min(h, Math.max(0px, window-height - 2 * margin)) : h;
+    }
+
+    public pure function clamp-x(x: length, w: length) -> length {
+        return !known() ? x : Math.max(margin, Math.min(window-width - w - margin, x));
+    }
+    public pure function clamp-y(y: length, h: length) -> length {
+        return !known() ? y : Math.max(margin, Math.min(window-height - h - margin, y));
+    }
+
+    /// Leading edges aligned.
+    public pure function left(anchor-x: length, w: length) -> length {
+        return clamp-x(anchor-x, w);
+    }
+    /// Trailing edges aligned.
+    public pure function right(anchor-x: length, anchor-w: length, w: length) -> length {
+        return clamp-x(anchor-x + anchor-w - w, w);
+    }
+    /// Centred on the anchor.
+    public pure function centre(anchor-x: length, anchor-w: length, w: length) -> length {
+        return clamp-x(anchor-x + (anchor-w - w) / 2, w);
+    }
+
+    /// Open below the anchor (`anchor-y`, `anchor-h`) when the surface of
+    /// height `h` fits under it; otherwise above it when there is room;
+    /// otherwise clamped to the window.
+    public pure function below(anchor-y: length, anchor-h: length, h: length, gap: length) -> length {
+        let down = anchor-y + anchor-h + gap;
+        if (!known() || down + h <= window-height - margin) {
+            return down;
+        }
+        let up = anchor-y - gap - h;
+        if (up >= margin) {
+            return up;
+        }
+        return clamp-y(down, h);
+    }
+
+    /// Open above the anchor when the surface of height `h` fits over it;
+    /// otherwise below it when there is room; otherwise clamped.
+    public pure function above(anchor-y: length, h: length, gap: length) -> length {
+        let up = anchor-y - gap - h;
+        if (!known() || up >= margin) {
+            return up;
+        }
+        let down = anchor-y + gap;
+        if (down + h <= window-height - margin) {
+            return down;
+        }
+        return clamp-y(up, h);
+    }
+}

@@ -5,6 +5,7 @@ import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { IconButton } from "../primitives/panel.slint";
+import { Place } from "../primitives/placement.slint";
 import { LevelMeter } from "../primitives/level-meter.slint";
 import { TimelineTool } from "model.slint";
 import { Editor } from "../editor.slint";
@@ -115,11 +116,14 @@ component AddMenu inherits Rectangle {
         clicked => { list.show(); }
     }
 
+    property <length> list-w: Place.fit(168px);
+    property <length> list-h: Place.fit-height(2 * root.row-h + 8px);
+
     list := PopupWindow {
-        x: 0;
-        y: root.height + 4px;
-        width: 168px;
-        height: 2 * root.row-h + 8px;
+        x: Place.left(root.absolute-position.x, root.list-w) - root.absolute-position.x;
+        y: Place.below(root.absolute-position.y, root.height, root.list-h, Place.gap) - root.absolute-position.y;
+        width: root.list-w;
+        height: root.list-h;
         close-policy: close-on-click-outside;
 
         Rectangle {

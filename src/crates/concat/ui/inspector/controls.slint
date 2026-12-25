@@ -7,7 +7,8 @@ import { Fmt, Focus } from "../util.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { NumberField } from "../primitives/number-field.slint";
 import { Tip } from "../primitives/tooltip.slint";
-import { ColorPicker } from "../primitives/color-picker.slint";
+import { ColorPicker, PickerMetrics } from "../primitives/color-picker.slint";
+import { Place } from "../primitives/placement.slint";
 import { IconButton } from "../primitives/panel.slint";
 import { ClipField, ClipKeyData, Keyframes } from "../timeline/model.slint";
 
@@ -983,10 +984,17 @@ export component ColourField inherits HorizontalLayout {
                 clicked => { popup.show(); }
             }
 
+            // Trailing edges aligned to the swatch, and flipped above it
+            // when the inspector has no room below: a colour row near the
+            // foot of the pane has nowhere to open downward.
+            property <length> popup-w: Place.fit(236px);
+            property <length> popup-h: Place.fit-height(PickerMetrics.height(root.alpha));
+
             popup := PopupWindow {
-                x: swatch.width - 236px;
-                y: swatch.height + 4px;
-                width: 236px;
+                x: Place.right(swatch.absolute-position.x, swatch.width, swatch.popup-w) - swatch.absolute-position.x;
+                y: Place.below(swatch.absolute-position.y, swatch.height, swatch.popup-h, Place.gap) - swatch.absolute-position.y;
+                width: swatch.popup-w;
+                height: swatch.popup-h;
                 close-policy: close-on-click-outside;
 
                 Rectangle {
