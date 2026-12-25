@@ -1944,5 +1944,11 @@
   "app.quickNote": "Drop in media or resume a recent project.",
   "app.chatLabel": "Edit assistant",
   "app.chatCompact": "AI",
-  "app.sessionShort": "History"
+  "app.sessionShort": "History",
+  "palette.title": "Command palette",
+  "palette.placeholder": "Type a command or a shortcut...",
+  "palette.empty": "No commands available right now",
+  "palette.noMatch": "No command matches",
+  "palette.hint": "Up/Down to choose · Enter to run · Esc to close",
+  "palette.narrow": "Keep typing to see the rest"
 }

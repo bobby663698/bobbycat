@@ -1944,5 +1944,11 @@
   "app.quickNote": "可拖入素材，或从最近的项目继续剪辑。",
   "app.chatLabel": "剪辑助手",
   "app.chatCompact": "助手",
-  "app.sessionShort": "会话"
+  "app.sessionShort": "会话",
+  "palette.title": "命令中心",
+  "palette.placeholder": "输入命令或快捷键…",
+  "palette.empty": "现在没有可用的命令",
+  "palette.noMatch": "没有匹配的命令",
+  "palette.hint": "↑↓ 选择 · Enter 执行 · Esc 关闭",
+  "palette.narrow": "继续输入可缩小范围"
 }

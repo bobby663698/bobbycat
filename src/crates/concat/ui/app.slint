@@ -53,6 +53,7 @@ import {
     MissingMediaItem,
 } from "dialogs/relink.slint";
 import { ConfirmData, ConfirmDialog } from "dialogs/confirm.slint";
+import { CommandPalette } from "dialogs/command-palette.slint";
 import { CaptionsDialog, CaptionsSheetData } from "dialogs/captions.slint";
 import { SpeechDialog, SpeechSheetData } from "dialogs/speech.slint";
 import { NewVoiceData, NewVoiceDialog } from "dialogs/new-voice.slint";
@@ -2024,6 +2025,19 @@ export component App inherits Window {
     callback confirm-accepted();
     callback confirm-dismissed();
 
+    /// The command palette (Ctrl+K), over the workspace. Rust owns the
+    /// state — open, the query, the highlighted match, the rows after the
+    /// query narrowed them — this only draws it and reports what was asked.
+    in property <bool> palette-open;
+    in property <string> palette-query;
+    in property <int> palette-selected;
+    in property <int> palette-total;
+    in property <[MenuItemData]> palette-rows;
+    callback palette-filtered(text: string);
+    callback palette-step(by: int);
+    callback palette-picked(id: string);
+    callback palette-dismissed();
+
     ConfirmDialog {
         inset-top: root.safe-area-insets.top;
         inset-bottom: root.safe-area-insets.bottom;
@@ -2036,6 +2050,26 @@ export component App inherits Window {
         data: root.confirm;
         confirmed => { root.confirm-accepted(); }
         dismissed => { root.confirm-dismissed(); }
+    }
+
+    CommandPalette {
+        inset-top: root.safe-area-insets.top;
+        inset-bottom: root.safe-area-insets.bottom;
+        inset-left: root.safe-area-insets.left;
+        inset-right: root.safe-area-insets.right;
+        x: 0;
+        y: root.sheets-top;
+        width: root.width;
+        height: root.height - root.sheets-top;
+        open: root.palette-open;
+        query: root.palette-query;
+        selected: root.palette-selected;
+        total: root.palette-total;
+        rows: root.palette-rows;
+        filtered(text) => { root.palette-filtered(text); }
+        step(by) => { root.palette-step(by); }
+        picked(id) => { root.palette-picked(id); }
+        dismissed => { root.palette-dismissed(); }
     }
 
     // Over everything but the tooltips and the menus, the sheets included:

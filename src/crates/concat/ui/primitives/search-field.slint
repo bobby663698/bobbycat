@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah and BobbyCat contributors
+
+import { Theme } from "../theme/theme.slint";
+import { Focus } from "../util.slint";
+import { Glyph, Icon } from "../icons.slint";
+
+export component SearchField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    /// Esc goes on up rather than letting go of the keyboard: for a field
+    /// inside a popup, whose Esc closes the popup.
+    in property <bool> esc-passes: false;
+
+    callback edited(text: string);
+
+    // A caller's `focus()` lands in the field, so a list that opens on a
+    // search can be typed into at once.
+    forward-focus: input;
+    height: Theme.h + 4px;
+    border-radius: Theme.r;
+    // A soft surface at rest, lifting under the pointer, outlined only
+    // while it is being typed into: a box drawn round an empty field
+    // shouted louder than anything in the list it searches.
+    background: input.has-focus || hover.has-hover ? Theme.field : Theme.raised;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Colors.transparent;
+
+    animate background, border-color { duration: 120ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
+
+    // Under everything, so the pointer can light the field without taking
+    // a click from the input or the clear button.
+    hover := TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 6px;
+        spacing: 8px;
+
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                glyph: Glyph.search;
+                size: 13px;
+                tint: input.has-focus ? Theme.fg : Theme.fg-dim;
+            }
+        }
+
+        Rectangle {
+            clip: true;
+
+            input := TextInput {
+                x: 0;
+                y: (parent.height - self.height) / 2;
+                width: parent.width;
+                height: self.preferred-height;
+                color: Theme.fg;
+                font-size: Theme.fs;
+                single-line: true;
+                text <=> root.text;
+                edited => { root.edited(self.text); }
+                // Enter and Esc are done typing, as on the web: the field lets
+                // go and the window's shortcuts have their keys back. The
+                // words stay; the cross clears them.
+                accepted => { Focus.release(); }
+                key-pressed(event) => {
+                    if (event.text == Key.Escape && !root.esc-passes) {
+                        Focus.release();
+                        return EventResult.accept;
+                    }
+                    return EventResult.reject;
+                }
+            }
+
+            if root.text == "" && !input.has-focus: Text {
+                x: 0;
+                y: (parent.height - self.height) / 2;
+                text: root.placeholder;
+                color: Theme.fg-dim;
+                font-size: Theme.fs;
+            }
+        }
+
+        if root.text != "": VerticalLayout {
+            alignment: center;
+            clear := Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: Theme.r-xs;
+                background: clear-touch.has-hover ? Theme.field-hover : Colors.transparent;
+
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    glyph: Glyph.close;
+                    size: 10px;
+                    tint: Theme.fg-muted;
+                }
+
+                clear-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.text = "";
+                        root.edited("");
+                    }
+                }
+            }
+        }
+    }
+}
