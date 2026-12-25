@@ -1944,5 +1944,13 @@
   "app.quickNote": "Medien hierher ziehen oder ein kürzlich bearbeitetes Projekt fortsetzen.",
   "app.chatLabel": "Schnittassistent",
   "app.chatCompact": "KI",
-  "app.sessionShort": "Verlauf"
+  "app.sessionShort": "Verlauf",
+  "palette.title": "Befehlspalette",
+  "palette.placeholder": "Befehl oder Tastenkürzel eingeben...",
+  "palette.empty": "Derzeit keine Befehle verfügbar",
+  "palette.noMatch": "Kein passender Befehl",
+  "palette.hint": "Nach oben/unten wählen · Enter ausführen · Esc schließen",
+  "palette.narrow": "Weitertippen, um den Rest zu sehen",
+  "drop.title": "Zum Importieren ablegen",
+  "drop.hint": "Loslassen, um die Dateien in BobbyCat zu übernehmen"
 }

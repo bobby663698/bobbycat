@@ -1944,5 +1944,13 @@
   "app.quickNote": "میڈیا یہاں گھسیٹیں یا کسی حالیہ پروجیکٹ پر کام جاری رکھیں۔",
   "app.chatLabel": "معاونِ تدوین",
   "app.chatCompact": "اے آئی",
-  "app.sessionShort": "سابقہ چیٹس"
+  "app.sessionShort": "سابقہ چیٹس",
+  "palette.title": "کمانڈ پیلیٹ",
+  "palette.placeholder": "کمانڈ یا شارٹ کٹ لکھیں...",
+  "palette.empty": "اس وقت کوئی کمانڈ دستیاب نہیں",
+  "palette.noMatch": "کوئی کمانڈ مطابقت نہیں رکھتی",
+  "palette.hint": "چننے کے لیے اوپر/نیچے · چلانے کے لیے Enter · بند کرنے کے لیے Esc",
+  "palette.narrow": "باقی دیکھنے کے لیے لکھتے رہیں",
+  "drop.title": "درآمد کے لیے چھوڑیں",
+  "drop.hint": "فائلیں BobbyCat میں لانے کے لیے چھوڑ دیں"
 }

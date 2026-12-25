@@ -1944,5 +1944,13 @@
   "app.quickNote": "मीडिया यहाँ खींचें या हाल के किसी प्रोजेक्ट पर काम जारी रखें।",
   "app.chatLabel": "संपादन सहायक",
   "app.chatCompact": "एआई",
-  "app.sessionShort": "इतिहास"
+  "app.sessionShort": "इतिहास",
+  "palette.title": "कमांड पैलेट",
+  "palette.placeholder": "कमांड या शॉर्टकट टाइप करें...",
+  "palette.empty": "अभी कोई कमांड उपलब्ध नहीं",
+  "palette.noMatch": "कोई कमांड मेल नहीं खाता",
+  "palette.hint": "चुनने के लिए ऊपर/नीचे · चलाने के लिए Enter · बंद करने के लिए Esc",
+  "palette.narrow": "बाकी देखने के लिए टाइप करते रहें",
+  "drop.title": "इम्पोर्ट करने के लिए छोड़ें",
+  "drop.hint": "फ़ाइलें BobbyCat में लाने के लिए छोड़ दें"
 }

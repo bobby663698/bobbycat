@@ -1944,5 +1944,13 @@
   "app.quickNote": "Déposez des médias ici ou reprenez un projet récent.",
   "app.chatLabel": "Assistant de montage",
   "app.chatCompact": "IA",
-  "app.sessionShort": "Historique"
+  "app.sessionShort": "Historique",
+  "palette.title": "Palette de commandes",
+  "palette.placeholder": "Tapez une commande ou un raccourci...",
+  "palette.empty": "Aucune commande disponible pour l’instant",
+  "palette.noMatch": "Aucune commande ne correspond",
+  "palette.hint": "Haut/Bas pour choisir · Entrée pour exécuter · Échap pour fermer",
+  "palette.narrow": "Continuez à taper pour voir le reste",
+  "drop.title": "Déposez pour importer",
+  "drop.hint": "Relâchez pour importer les fichiers dans BobbyCat"
 }

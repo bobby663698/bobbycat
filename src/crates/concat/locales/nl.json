@@ -1944,5 +1944,13 @@
   "app.quickNote": "Sleep media hierheen of werk verder aan een recent project.",
   "app.chatLabel": "Montageassistent",
   "app.chatCompact": "AI",
-  "app.sessionShort": "Geschiedenis"
+  "app.sessionShort": "Geschiedenis",
+  "palette.title": "Opdrachtenpalet",
+  "palette.placeholder": "Typ een opdracht of sneltoets...",
+  "palette.empty": "Geen opdrachten beschikbaar",
+  "palette.noMatch": "Geen opdracht gevonden",
+  "palette.hint": "Omhoog/omlaag om te kiezen · Enter om uit te voeren · Esc om te sluiten",
+  "palette.narrow": "Blijf typen om de rest te zien",
+  "drop.title": "Neerzetten om te importeren",
+  "drop.hint": "Laat los om de bestanden in BobbyCat te brengen"
 }

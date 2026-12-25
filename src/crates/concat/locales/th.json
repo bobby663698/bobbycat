@@ -1944,5 +1944,13 @@
   "app.quickNote": "ลากสื่อมาวางหรือทำงานต่อในโปรเจกต์ล่าสุด",
   "app.chatLabel": "ผู้ช่วยตัดต่อ",
   "app.chatCompact": "AI",
-  "app.sessionShort": "ประวัติ"
+  "app.sessionShort": "ประวัติ",
+  "palette.title": "พาเลตต์คำสั่ง",
+  "palette.placeholder": "พิมพ์คำสั่งหรือทางลัด...",
+  "palette.empty": "ไม่มีคำสั่งที่ใช้ได้ในขณะนี้",
+  "palette.noMatch": "ไม่มีคำสั่งที่ตรงกัน",
+  "palette.hint": "ขึ้น/ลงเพื่อเลือก · Enter เพื่อเรียกใช้ · Esc เพื่อปิด",
+  "palette.narrow": "พิมพ์ต่อเพื่อดูส่วนที่เหลือ",
+  "drop.title": "ปล่อยเพื่อนำเข้า",
+  "drop.hint": "ปล่อยเพื่อนำไฟล์เข้าสู่ BobbyCat"
 }

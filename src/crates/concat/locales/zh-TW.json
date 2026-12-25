@@ -1944,5 +1944,13 @@
   "app.quickNote": "拖入素材，或繼續編輯最近的專案。",
   "app.chatLabel": "剪輯助手",
   "app.chatCompact": "助手",
-  "app.sessionShort": "歷程"
+  "app.sessionShort": "歷程",
+  "palette.title": "命令中心",
+  "palette.placeholder": "輸入命令或快捷鍵…",
+  "palette.empty": "目前沒有可用的命令",
+  "palette.noMatch": "沒有符合的命令",
+  "palette.hint": "↑↓ 選擇 · Enter 執行 · Esc 關閉",
+  "palette.narrow": "繼續輸入可縮小範圍",
+  "drop.title": "鬆開以匯入",
+  "drop.hint": "鬆開後檔案會匯入目前的專案"
 }

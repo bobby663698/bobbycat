@@ -1944,5 +1944,13 @@
   "app.quickNote": "Medyayı buraya sürükleyin veya son projelerden birine devam edin.",
   "app.chatLabel": "Kurgu asistanı",
   "app.chatCompact": "YZ",
-  "app.sessionShort": "Geçmiş"
+  "app.sessionShort": "Geçmiş",
+  "palette.title": "Komut paleti",
+  "palette.placeholder": "Bir komut veya kısayol yazın...",
+  "palette.empty": "Şu anda kullanılabilir komut yok",
+  "palette.noMatch": "Eşleşen komut yok",
+  "palette.hint": "Seçmek için Yukarı/Aşağı · Çalıştırmak için Enter · Kapatmak için Esc",
+  "palette.narrow": "Kalanını görmek için yazmaya devam edin",
+  "drop.title": "İçe aktarmak için bırakın",
+  "drop.hint": "Dosyaları BobbyCat'e getirmek için bırakın"
 }

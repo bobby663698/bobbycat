@@ -1944,5 +1944,13 @@
   "app.quickNote": "এখানে মিডিয়া টেনে আনুন বা সাম্প্রতিক কোনো প্রজেক্টে কাজ চালিয়ে যান।",
   "app.chatLabel": "সম্পাদনা সহকারী",
   "app.chatCompact": "এআই",
-  "app.sessionShort": "ইতিহাস"
+  "app.sessionShort": "ইতিহাস",
+  "palette.title": "কমান্ড প্যালেট",
+  "palette.placeholder": "কমান্ড বা শর্টকাট টাইপ করুন...",
+  "palette.empty": "এই মুহূর্তে কোনো কমান্ড নেই",
+  "palette.noMatch": "কোনো কমান্ড মেলেনি",
+  "palette.hint": "বাছাই করতে উপরে/নিচে · চালাতে Enter · বন্ধ করতে Esc",
+  "palette.narrow": "বাকিটা দেখতে টাইপ করতে থাকুন",
+  "drop.title": "আমদানি করতে ছাড়ুন",
+  "drop.hint": "ফাইলগুলো BobbyCat-এ আনতে ছেড়ে দিন"
 }

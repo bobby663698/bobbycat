@@ -1944,5 +1944,13 @@
   "app.quickNote": "미디어를 끌어다 놓거나 최근 프로젝트를 이어서 편집하세요.",
   "app.chatLabel": "편집 도우미",
   "app.chatCompact": "AI",
-  "app.sessionShort": "기록"
+  "app.sessionShort": "기록",
+  "palette.title": "명령 팔레트",
+  "palette.placeholder": "명령 또는 단축키 입력...",
+  "palette.empty": "지금 사용할 수 있는 명령이 없습니다",
+  "palette.noMatch": "일치하는 명령이 없습니다",
+  "palette.hint": "위/아래로 선택 · Enter로 실행 · Esc로 닫기",
+  "palette.narrow": "계속 입력하면 나머지가 표시됩니다",
+  "drop.title": "놓아서 가져오기",
+  "drop.hint": "놓으면 파일이 BobbyCat에 추가됩니다"
 }

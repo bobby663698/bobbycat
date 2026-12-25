@@ -1944,5 +1944,13 @@
   "app.quickNote": "Dovucite medije ili nastavite rad na nedavnom projektu.",
   "app.chatLabel": "Pomoćnik za montažu",
   "app.chatCompact": "AI",
-  "app.sessionShort": "Povijest"
+  "app.sessionShort": "Povijest",
+  "palette.title": "Paleta naredbi",
+  "palette.placeholder": "Upišite naredbu ili prečac...",
+  "palette.empty": "Trenutačno nema dostupnih naredbi",
+  "palette.noMatch": "Nijedna naredba ne odgovara",
+  "palette.hint": "Gore/dolje za odabir · Enter za pokretanje · Esc za zatvaranje",
+  "palette.narrow": "Nastavite tipkati da vidite ostatak",
+  "drop.title": "Ispustite za uvoz",
+  "drop.hint": "Otpusite da dovedete datoteke u BobbyCat"
 }

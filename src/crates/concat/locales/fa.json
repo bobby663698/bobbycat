@@ -1944,5 +1944,13 @@
   "app.quickNote": "رسانه را اینجا بکشید یا یکی از پروژه‌های اخیر را ادامه دهید.",
   "app.chatLabel": "دستیار تدوین",
   "app.chatCompact": "دستیار",
-  "app.sessionShort": "تاریخچه"
+  "app.sessionShort": "تاریخچه",
+  "palette.title": "پالت فرمان‌ها",
+  "palette.placeholder": "یک فرمان یا میانبر بنویسید...",
+  "palette.empty": "اکنون فرمانی در دسترس نیست",
+  "palette.noMatch": "هیچ فرمانی مطابقت ندارد",
+  "palette.hint": "بالا/پایین برای انتخاب · Enter برای اجرا · Esc برای بستن",
+  "palette.narrow": "برای دیدن بقیه تایپ را ادامه دهید",
+  "drop.title": "رها کنید تا وارد شود",
+  "drop.hint": "رها کنید تا پرونده‌ها به BobbyCat آورده شوند"
 }

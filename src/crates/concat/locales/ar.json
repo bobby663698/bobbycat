@@ -1944,5 +1944,13 @@
   "app.quickNote": "اسحب الوسائط إلى هنا أو تابع العمل على مشروع حديث.",
   "app.chatLabel": "مساعد المونتاج",
   "app.chatCompact": "المساعد",
-  "app.sessionShort": "السجل"
+  "app.sessionShort": "السجل",
+  "palette.title": "لوحة الأوامر",
+  "palette.placeholder": "اكتب أمرًا أو اختصارًا...",
+  "palette.empty": "لا توجد أوامر متاحة الآن",
+  "palette.noMatch": "لا يوجد أمر مطابق",
+  "palette.hint": "الأعلى/الأسفل للاختيار · Enter للتشغيل · Esc للإغلاق",
+  "palette.narrow": "واصل الكتابة لرؤية المزيد",
+  "drop.title": "أفلت للاستيراد",
+  "drop.hint": "أفلت لإحضار الملفات إلى BobbyCat"
 }

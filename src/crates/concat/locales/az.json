@@ -1944,5 +1944,13 @@
   "app.quickNote": "Media fayllarını bura sürükləyin və ya son layihələrdən birinə davam edin.",
   "app.chatLabel": "Montaj köməkçisi",
   "app.chatCompact": "Sİ",
-  "app.sessionShort": "Tarixçə"
+  "app.sessionShort": "Tarixçə",
+  "palette.title": "Əmr paneli",
+  "palette.placeholder": "Əmr və ya qısayol yazın...",
+  "palette.empty": "Hazırda əmr yoxdur",
+  "palette.noMatch": "Uyğun əmr yoxdur",
+  "palette.hint": "Seçmək üçün Yuxarı/Aşağı · İşlətmək üçün Enter · Bağlamaq üçün Esc",
+  "palette.narrow": "Qalanını görmək üçün yazmağa davam edin",
+  "drop.title": "İdxal üçün buraxın",
+  "drop.hint": "Faylları BobbyCat-ə gətirmək üçün buraxın"
 }

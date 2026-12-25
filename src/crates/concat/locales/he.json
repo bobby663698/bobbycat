@@ -1944,5 +1944,13 @@
   "app.quickNote": "גררו לכאן מדיה או המשיכו לעבוד על פרויקט שנפתח לאחרונה.",
   "app.chatLabel": "עוזר עריכה",
   "app.chatCompact": "עוזר",
-  "app.sessionShort": "היסטוריה"
+  "app.sessionShort": "היסטוריה",
+  "palette.title": "פלטת פקודות",
+  "palette.placeholder": "הקלד פקודה או קיצור דרך...",
+  "palette.empty": "אין פקודות זמינות כרגע",
+  "palette.noMatch": "אין פקודה תואמת",
+  "palette.hint": "למעלה/למטה לבחירה · Enter להפעלה · Esc לסגירה",
+  "palette.narrow": "המשך להקליד כדי לראות את השאר",
+  "drop.title": "שחרר לייבוא",
+  "drop.hint": "שחרר כדי להכניס את הקבצים ל-BobbyCat"
 }

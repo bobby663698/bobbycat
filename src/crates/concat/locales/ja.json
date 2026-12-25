@@ -1944,5 +1944,13 @@
   "app.quickNote": "メディアをドロップするか、最近のプロジェクトを再開できます。",
   "app.chatLabel": "編集アシスタント",
   "app.chatCompact": "AI",
-  "app.sessionShort": "履歴"
+  "app.sessionShort": "履歴",
+  "palette.title": "コマンドパレット",
+  "palette.placeholder": "コマンドまたはショートカットを入力...",
+  "palette.empty": "現在利用できるコマンドはありません",
+  "palette.noMatch": "一致するコマンドがありません",
+  "palette.hint": "↑↓ で選択 · Enter で実行 · Esc で閉じる",
+  "palette.narrow": "続けて入力すると残りが表示されます",
+  "drop.title": "ドロップして取り込む",
+  "drop.hint": "離すとファイルが BobbyCat に取り込まれます"
 }

@@ -1944,5 +1944,13 @@
   "app.quickNote": "Seret media ke sini atau lanjutkan proyek terbaru.",
   "app.chatLabel": "Asisten penyuntingan",
   "app.chatCompact": "AI",
-  "app.sessionShort": "Riwayat"
+  "app.sessionShort": "Riwayat",
+  "palette.title": "Palet perintah",
+  "palette.placeholder": "Ketik perintah atau pintasan...",
+  "palette.empty": "Tidak ada perintah yang tersedia saat ini",
+  "palette.noMatch": "Tidak ada perintah yang cocok",
+  "palette.hint": "Atas/Bawah untuk memilih · Enter untuk menjalankan · Esc untuk menutup",
+  "palette.narrow": "Terus mengetik untuk melihat sisanya",
+  "drop.title": "Lepas untuk mengimpor",
+  "drop.hint": "Lepas untuk membawa berkas ke BobbyCat"
 }

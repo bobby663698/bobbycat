@@ -1944,5 +1944,13 @@
   "app.quickNote": "Arrastra archivos aquí o retoma un proyecto reciente.",
   "app.chatLabel": "Asistente de edición",
   "app.chatCompact": "IA",
-  "app.sessionShort": "Historial"
+  "app.sessionShort": "Historial",
+  "palette.title": "Paleta de comandos",
+  "palette.placeholder": "Escribe un comando o un atajo...",
+  "palette.empty": "No hay comandos disponibles ahora",
+  "palette.noMatch": "Ningún comando coincide",
+  "palette.hint": "Arriba/Abajo para elegir · Enter para ejecutar · Esc para cerrar",
+  "palette.narrow": "Sigue escribiendo para ver el resto",
+  "drop.title": "Suelta para importar",
+  "drop.hint": "Suelta para traer los archivos a BobbyCat"
 }

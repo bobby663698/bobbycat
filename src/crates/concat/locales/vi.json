@@ -1944,5 +1944,13 @@
   "app.quickNote": "Thả tư liệu vào đây hoặc tiếp tục một dự án gần đây.",
   "app.chatLabel": "Trợ lý dựng phim",
   "app.chatCompact": "AI",
-  "app.sessionShort": "Lịch sử"
+  "app.sessionShort": "Lịch sử",
+  "palette.title": "Bảng lệnh",
+  "palette.placeholder": "Nhập lệnh hoặc phím tắt...",
+  "palette.empty": "Hiện không có lệnh nào",
+  "palette.noMatch": "Không có lệnh phù hợp",
+  "palette.hint": "Lên/Xuống để chọn · Enter để chạy · Esc để đóng",
+  "palette.narrow": "Tiếp tục nhập để xem phần còn lại",
+  "drop.title": "Thả để nhập",
+  "drop.hint": "Thả ra để đưa tệp vào BobbyCat"
 }
