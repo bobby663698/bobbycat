@@ -77,6 +77,8 @@ pub enum CaptionsMsg {
     WorkbenchStyle(bool, i32),
     WorkbenchSaveLook(String),
     WorkbenchStyleOverride(bool),
+    /// The table header's select-all box.
+    WorkbenchSelectAll(bool),
     WorkbenchFind(String, String),
     WorkbenchTerms(String),
     WorkbenchTermsEdited(String),
@@ -266,6 +268,7 @@ impl CaptionsPane {
             }
             CaptionsMsg::WorkbenchReplace => self.apply_corrections(studio),
             CaptionsMsg::WorkbenchStyleOverride(value) => self.set_style_override(studio, value),
+            CaptionsMsg::WorkbenchSelectAll(on) => self.check_all_cuts(studio, on),
             CaptionsMsg::WorkbenchResetReplace => self.correction = None,
             CaptionsMsg::WorkbenchSaveLook(name) => self.save_workbench_look(studio, &name),
             CaptionsMsg::WorkbenchStyle(checked, position) => {
@@ -889,6 +892,12 @@ impl CaptionsPane {
                     shell.studio.borrow().publish_lanes(&app, &shell.models);
                 });
             });
+            panel.on_select_all_changed(|on| {
+                Shell::with(|shell, app| {
+                    shell.studio.borrow_mut().handle(Msg::Captions(CaptionsMsg::WorkbenchSelectAll(on)));
+                    shell.studio.borrow().publish(&app, &shell.models);
+                });
+            });
             panel.on_format_apply(|format| {
                 Shell::with(|shell, app| {
                     shell.studio.borrow_mut().handle(Msg::Captions(CaptionsMsg::WorkbenchFormat(format)));
@@ -1319,6 +1328,24 @@ impl CaptionsPane {
             .is_some_and(|key| self.cut_revision.as_ref() == Some(&key))
     }
 
+    /// The table header's select-all box: checks or clears every unlocked
+    /// caption on the current track at once.
+    fn check_all_cuts(&mut self, studio: &Studio, checked: bool) {
+        let Some(track) = self.workbench_track(studio) else {
+            return;
+        };
+        let ids: Vec<String> = studio
+            .view()
+            .captions(track)
+            .into_iter()
+            .filter(|clip| !studio.locked(&clip.track_id))
+            .map(|clip| clip.id.clone())
+            .collect();
+        for id in ids {
+            self.check_cut(studio, id, checked);
+        }
+    }
+
     fn check_cut(&mut self, studio: &Studio, id: String, checked: bool) {
         if !self
             .workbench_row(studio, &id)
@@ -1536,14 +1563,23 @@ impl CaptionsPane {
         global.set_selected_index(index);
         let rows: Vec<_> = clips
             .into_iter()
-            .map(|clip| crate::ui::CaptionWorkbenchRow {
+            .enumerate()
+            .map(|(index, clip)| crate::ui::CaptionWorkbenchRow {
                 id: clip.id.as_str().into(),
+                ordinal: (index + 1) as i32,
                 checked: cut_current && self.cut_ids.contains(&clip.id),
                 checkable: !studio.locked(&clip.track_id),
                 time: crate::format::frames_timecode(clip.start as f32, studio.frame_rate()).into(),
+                duration: format!("{:.2}s", clip.duration as f32 / studio.frame_rate()).into(),
                 content: crate::project_view::text_body(clip).into(),
             })
             .collect();
+        let checkable = rows.iter().filter(|row| row.checkable).count();
+        let checked = rows.iter().filter(|row| row.checkable && row.checked).count();
+        let all_checked = checkable > 0 && checked == checkable;
+        if global.get_all_checked() != all_checked {
+            global.set_all_checked(all_checked);
+        }
         if !global.get_rows().iter().eq(rows.iter().cloned()) {
             global.set_rows(std::rc::Rc::new(VecModel::from(rows)).into());
         }
@@ -2770,5 +2806,43 @@ mod tests {
         assert!(lines[2].1 > lines[0].1);
         assert!(script_captions("  \n ", &[], 42).is_empty());
         assert_eq!(script_captions("你好。再见！", &[], 42).len(), 2);
+    }
+
+    #[test]
+    fn select_all_checks_and_clears_every_caption_on_the_track() {
+        use super::CaptionsMsg::*;
+        use crate::{host::Host, panes::Msg::Captions, studio::Studio};
+        use concat_host::{AppDirs, Session, projects};
+        use concat_project::{Command, model::TextStyle};
+
+        let root = tempfile::tempdir().unwrap();
+        let info = projects::create(
+            &root.path().to_string_lossy(), "QA11", 640, 360, 30, 1, [0, 0, 0, 255],
+        ).unwrap();
+        let dirs = AppDirs::under(&root.path().join("app"));
+        let mut s = Studio::new(Host::start_in(dirs, None).unwrap());
+        s.session = Some(Session::open_info(&info).unwrap());
+        let track = s.timeline().tracks[0].id.clone();
+        let mut ids = Vec::new();
+        for (i, words) in ["甲", "乙", "丙"].iter().enumerate() {
+            ids.push(s.apply(Command::AddTextClip {
+                track_id: Some(track.clone()),
+                above: true,
+                start: i as f64,
+                duration: Some(0.75),
+                style: Some(TextStyle { content: (*words).into(), ..Default::default() }),
+                offset_y: Some(0.3),
+            }).unwrap());
+        }
+        s.handle(Captions(WorkbenchTrack(0)));
+
+        s.handle(Captions(WorkbenchSelectAll(true)));
+        assert_eq!(s.captions.cut_ids.len(), 3);
+        for id in &ids {
+            assert!(s.captions.cut_ids.contains(id), "{id} should be checked");
+        }
+
+        s.handle(Captions(WorkbenchSelectAll(false)));
+        assert!(s.captions.cut_ids.is_empty());
     }
 }

@@ -70,3 +70,15 @@ grep -rnE '\b(padding(-(left|right|top|bottom))?|spacing|gap|border-radius|font-
 - 窗口级判断写 `root.width < Theme.bp-compact` 这类形式；不要再出现 `root.width >= 900px`、`root.height < 480px` 裸值。
 - 组件按**自身**宽度的响应（卡片列数、控件堆叠、占位文字缩短、`community-panel` 的列数阶梯、`export` 对话框列数）不是窗口断点，阈值留在组件里。
 - 新增档位先加进 `bp-*` 表并在本节登记，再替换调用点。
+
+## 7. 字幕专业表格（2026-12-26，0.3.16）
+
+字幕工作台 (`ui/dialogs/captions.slint`, `CaptionWorkbenchForm`) 的字幕行从「按钮行」升级为表格：
+
+- 列：勾选框（选择待剪句）｜ `#` 序号（右对齐 22px）｜ 入点（时间码，96px）｜ 字幕文本（自适应）｜ 时长（右对齐 46px）。
+- 表头 `Theme.raised` 底，列宽与行一致（`CaptionTableRow` 与表头共用同一组宽度：26 / 22 / 96 / stretch / 46px，行内边距 `space-sm`，列间距 `gap`）。
+- 行高 30px；选中行 `bg-selected` 底 + 左侧 2px accent 条；悬停 `field-hover`；行间 1px `line`。
+- 表头勾选框 = 全选/全不选（`CaptionWorkbench.select-all-changed(on)` → `CaptionsMsg::WorkbenchSelectAll`，Rust 端 `check_all_cuts` 一次勾选当前轨所有未锁定字幕）；`all-checked` 由 Rust 发布。
+- 行交互：单击选中，双击或 Enter 进入编辑区，Tab 聚焦时 `reveal-focus` 滚动可见。
+- 数据：`CaptionWorkbenchRow` 增加 `ordinal`（1 起序号）与 `duration`（`{:.2}s`，由 `clip.duration / frame_rate` 得出）。
+- 文案：`captions.tableTime` / `tableText` / `tableDuration` / `tableSelectAll`，25 个语言包同步补齐。

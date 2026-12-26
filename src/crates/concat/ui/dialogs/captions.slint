@@ -28,9 +28,13 @@ export global CaptionStyles {
 
 export struct CaptionWorkbenchRow {
     id: string,
+    /// 1-based row number in the track, as the table's first column shows.
+    ordinal: int,
     checked: bool,
     checkable: bool,
     time: string,
+    /// Lasts, in seconds: one decimal place plus the unit.
+    duration: string,
     content: string,
 }
 
@@ -96,6 +100,8 @@ export global CaptionWorkbench {
     in property <[string]> tracks;
     in-out property <int> track: -1;
     in property <[CaptionWorkbenchRow]> rows;
+    /// Every checkable row is checked: the select-all box in the header.
+    in property <bool> all-checked;
     in property <string> selected;
     in property <int> selected-index: -1;
     in property <string> words;
@@ -108,6 +114,7 @@ export global CaptionWorkbench {
     in property <bool> can-preview;
     in property <bool> can-apply;
     callback cut-checked(id: string, checked: bool);
+    callback select-all-changed(on: bool);
     callback cut-preview();
     callback cut-apply();
     callback track-picked(index: int);
@@ -161,6 +168,113 @@ component CaptionWorkbenchButton inherits Rectangle {
         font-size: Theme.fs;
         vertical-alignment: center;
         overflow: elide;
+    }
+}
+
+/// One subtitle row in the workbench's table: the checkbox, number, in-point,
+/// text and duration line up under the header's columns. Click selects,
+/// double-click or Enter opens the row for editing.
+component CaptionTableRow inherits Rectangle {
+    in property <string> id;
+    in property <int> ordinal;
+    in property <string> time;
+    in property <string> duration;
+    in property <string> content;
+    in property <bool> checked;
+    in property <bool> checkable;
+    in property <bool> selected;
+    callback activated();
+    callback edit-requested();
+    callback reveal-focus(y: length, h: length);
+
+    height: 30px;
+    background: root.selected ? Theme.bg-selected : touch.has-hover ? Theme.field-hover : transparent;
+    accessible-role: button;
+    accessible-label: root.time + " " + root.content;
+    accessible-action-default => { root.activated(); }
+
+    keys := FocusScope {
+        focus-gained(reason) => {
+            if (reason == FocusReason.tab-navigation) {
+                root.reveal-focus(root.absolute-position.y, root.height);
+            }
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.activated();
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { keys.focus(); root.activated(); }
+        double-clicked => { root.edit-requested(); }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line;
+    }
+    if root.selected: Rectangle {
+        x: 0px;
+        y: 5px;
+        width: 2px;
+        height: parent.height - 10px;
+        border-radius: 1px;
+        background: Theme.accent;
+    }
+    HorizontalLayout {
+        padding-left: Theme.space-sm;
+        padding-right: Theme.space-sm;
+        spacing: Theme.gap;
+        Rectangle {
+            width: 26px;
+            VerticalLayout {
+                alignment: center;
+                CheckBox {
+                    width: parent.width;
+                    checked: root.checked;
+                    enabled: root.checkable;
+                    accessible-label: I18n.t("captions.workbenchCheck") + " " + root.time;
+                    toggled => { CaptionWorkbench.cut-checked(root.id, self.checked); }
+                }
+            }
+        }
+        Text {
+            width: 22px;
+            text: root.ordinal;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            font-size: Theme.fs-xs;
+            color: Theme.fg-muted;
+        }
+        Text {
+            width: 96px;
+            text: root.time;
+            vertical-alignment: center;
+            font-size: Theme.fs-sm;
+            color: Theme.fg-muted;
+            overflow: elide;
+        }
+        Text {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            text: root.content;
+            vertical-alignment: center;
+            font-size: Theme.fs;
+            color: Theme.fg;
+            overflow: elide;
+        }
+        Text {
+            width: 46px;
+            text: root.duration;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            font-size: Theme.fs-sm;
+            color: Theme.fg-muted;
+        }
     }
 }
 
@@ -456,28 +570,92 @@ export component CaptionWorkbenchForm inherits VerticalLayout {
         reveal-focus(y, h) => { root.reveal-focus(y, h); }
     }
 
-    if CaptionWorkbench.rows.length > 0: Text {
-        text: I18n.t("captions.editHint");
-        color: Theme.fg-muted;
-        font-size: Theme.fs-sm;
-        wrap: word-wrap;
-    }
-
-    for row in CaptionWorkbench.rows: HorizontalLayout {
+    if CaptionWorkbench.rows.length > 0: VerticalLayout {
         spacing: Theme.gap;
-        CheckBox {
-            checked: row.checked;
-            enabled: row.checkable;
-            accessible-label: I18n.t("captions.workbenchCheck") + " " + row.time;
-            toggled => { CaptionWorkbench.cut-checked(row.id, self.checked); }
+        Text {
+            text: I18n.t("captions.editHint");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
         }
-        CaptionWorkbenchButton {
-            reveal-focus(y, h) => { root.reveal-focus(y, h); }
-            horizontal-stretch: 1;
-            label: row.time + "  " + row.content;
-            selected: CaptionWorkbench.selected == row.id;
-            activated => { CaptionWorkbench.row-picked(row.id); }
-            edit-requested => { root.edit-row(row.id); }
+        Rectangle {
+            border-radius: Theme.r-sm;
+            border-width: 1px;
+            border-color: Theme.line;
+            background: Theme.field;
+            clip: true;
+            VerticalLayout {
+                spacing: 0px;
+                // Header: the same columns every row lays out.
+                Rectangle {
+                    height: 28px;
+                    background: Theme.raised;
+                    HorizontalLayout {
+                        padding-left: Theme.space-sm;
+                        padding-right: Theme.space-sm;
+                        spacing: Theme.gap;
+                        Rectangle {
+                            width: 26px;
+                            VerticalLayout {
+                                alignment: center;
+                                CheckBox {
+                                    width: parent.width;
+                                    checked: CaptionWorkbench.all-checked;
+                                    enabled: CaptionWorkbench.rows.length > 0;
+                                    accessible-label: I18n.t("captions.tableSelectAll");
+                                    toggled => { CaptionWorkbench.select-all-changed(self.checked); }
+                                }
+                            }
+                        }
+                        Text {
+                            width: 22px;
+                            text: "#";
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                            font-size: Theme.fs-xs;
+                            color: Theme.fg-muted;
+                        }
+                        Text {
+                            width: 96px;
+                            text: I18n.t("captions.tableTime");
+                            vertical-alignment: center;
+                            font-size: Theme.fs-xs;
+                            color: Theme.fg-muted;
+                            overflow: elide;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            text: I18n.t("captions.tableText");
+                            vertical-alignment: center;
+                            font-size: Theme.fs-xs;
+                            color: Theme.fg-muted;
+                        }
+                        Text {
+                            width: 46px;
+                            text: I18n.t("captions.tableDuration");
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                            font-size: Theme.fs-xs;
+                            color: Theme.fg-muted;
+                        }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.line; }
+                for row in CaptionWorkbench.rows: CaptionTableRow {
+                    reveal-focus(y, h) => { root.reveal-focus(y, h); }
+                    id: row.id;
+                    ordinal: row.ordinal;
+                    time: row.time;
+                    duration: row.duration;
+                    content: row.content;
+                    checked: row.checked;
+                    checkable: row.checkable;
+                    selected: CaptionWorkbench.selected == row.id;
+                    activated => { CaptionWorkbench.row-picked(row.id); }
+                    edit-requested => { root.edit-row(row.id); }
+                }
+            }
         }
     }
 
