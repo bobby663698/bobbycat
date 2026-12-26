@@ -2245,6 +2245,83 @@ mod tests {
     }
 
     #[test]
+    fn moving_media_reorders_the_bin_and_undo_puts_it_back() {
+        let mut editor = Editor::new();
+        let ids: Vec<String> = ["a.mp4", "b.mp4", "c.mp4"]
+            .iter()
+            .map(|name| {
+                editor
+                    .apply(media(&format!("/{name}"), 5.0, false))
+                    .expect("adds")
+                    .created_id
+                    .expect("id")
+            })
+            .collect();
+        let order = |editor: &Editor| -> Vec<String> {
+            editor.project().media.iter().map(|item| item.id.clone()).collect()
+        };
+        assert_eq!(order(&editor), ids);
+        // c before a; the index counts the list once c is out of it.
+        let moved = editor
+            .apply(Command::MoveMedia {
+                media_id: ids[2].clone(),
+                index: 0,
+            })
+            .unwrap();
+        assert!(moved.applied);
+        assert_eq!(
+            order(&editor),
+            [ids[2].clone(), ids[0].clone(), ids[1].clone()]
+        );
+        // Past the end clamps to the end.
+        assert!(
+            editor
+                .apply(Command::MoveMedia {
+                    media_id: ids[2].clone(),
+                    index: 99,
+                })
+                .unwrap()
+                .applied
+        );
+        assert_eq!(order(&editor), ids);
+        // Onto its own place, and an unknown id, change nothing.
+        assert!(
+            !editor
+                .apply(Command::MoveMedia {
+                    media_id: ids[1].clone(),
+                    index: 1,
+                })
+                .unwrap()
+                .applied
+        );
+        assert!(
+            !editor
+                .apply(Command::MoveMedia {
+                    media_id: "missing".into(),
+                    index: 0,
+                })
+                .unwrap()
+                .applied
+        );
+        // A real move undoes in one step.
+        assert!(
+            editor
+                .apply(Command::MoveMedia {
+                    media_id: ids[0].clone(),
+                    index: 2,
+                })
+                .unwrap()
+                .applied
+        );
+        assert_eq!(
+            order(&editor),
+            [ids[1].clone(), ids[2].clone(), ids[0].clone()]
+        );
+        assert!(editor.undo());
+        assert_eq!(order(&editor), ids);
+    }
+
+    #[test]
     fn replace_clip_media_points_the_clip_at_the_copy_and_keeps_the_original() {
         let (mut editor, media_id, clip_id) = fixture();
         let copy = NewMedia {

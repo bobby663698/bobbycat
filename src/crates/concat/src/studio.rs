@@ -2014,6 +2014,7 @@ fn command_kind(command: &Command) -> &'static str {
         Command::ConfirmSubtitlePair { .. } => "Confirm subtitle pair",
         Command::AddMedia { .. } => "Import media",
         Command::RemoveMedia { .. } => "Remove media",
+        Command::MoveMedia { .. } => "Reorder media",
         Command::RevertAiEdit { .. } => "Revert AI edit",
         Command::InsertDesignClips { .. } => "Insert design clips",
         Command::SetMediaPlaceholder { .. } => "Set media as a template slot",

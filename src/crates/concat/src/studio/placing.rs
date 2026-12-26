@@ -156,21 +156,15 @@ impl Studio {
         Some(plan)
     }
 
-    /// The bin's selection, in the bin's order, when `media_id` is one card
-    /// of a selection of several: what a drag of that card carries.
+    /// The bin's selection, in the order the grid shows it, when
+    /// `media_id` is one card of a selection of several: what a drag of
+    /// that card carries.
     fn dragged_selection(&self, media_id: &str) -> Option<Vec<String>> {
         let held = &self.media.selected;
         if held.len() < 2 || !held.contains(media_id) {
             return None;
         }
-        Some(
-            self.project()
-                .media
-                .iter()
-                .filter(|item| held.contains(&item.id))
-                .map(|item| item.id.clone())
-                .collect(),
-        )
+        Some(self.media.laydown_order(self.project()))
     }
 
     /// Commits a plan that has a lane, and selects what it made.

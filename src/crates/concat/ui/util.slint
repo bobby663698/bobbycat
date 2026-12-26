@@ -133,6 +133,11 @@ export global Payload {
 
     /// The tab index in a `tab:N:...` payload, or -1 for anything else.
     pure callback tab-index(text: string) -> int;
+
+    /// The bin row in a `media:N` payload, or -1 for any other drag. Rust,
+    /// for want of a number parser on this side; it is what tells a card
+    /// let go inside the grid (a reorder) from a drag bound elsewhere.
+    pure callback media-row(text: string) -> int;
 }
 
 export global Geom {

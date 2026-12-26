@@ -127,6 +127,7 @@ export component Seat inherits Rectangle {
             import-media => { Editor.import-media(); }
             filter-changed(filter) => { Editor.media-filter-changed(filter); }
             sort-changed(index) => { Editor.media-sort-changed(index); }
+            reordered(from, to-slot) => { Editor.media-reordered(from, to-slot); }
             query-changed(query) => { Editor.media-query-changed(query); }
             floor-pressed => { Editor.blur(); }
             select(id, additive) => {

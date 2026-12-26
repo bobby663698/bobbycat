@@ -165,6 +165,30 @@ pub(super) fn apply(
             })
         }
 
+        Command::MoveMedia { media_id, index } => {
+            let Some(from) = project
+                .media
+                .iter()
+                .position(|item| item.id == media_id)
+            else {
+                return Ok(Outcome::default());
+            };
+            // The index counts the list once the item is out of it: a drop
+            // names a slot in what is left, which is what keeps "before
+            // this one" and "at the end" one arithmetic.
+            let remaining = project.media.len() - 1;
+            let to = index.min(remaining);
+            if to == from {
+                return Ok(Outcome::default());
+            }
+            let item = project.media.remove(from);
+            project.media.insert(to, item);
+            Ok(Outcome {
+                created_id: None,
+                applied: true,
+            })
+        }
+
         Command::AddFont { family, path } => {
             if project.fonts.iter().any(|font| font.path == path) {
                 return Ok(Outcome::default());

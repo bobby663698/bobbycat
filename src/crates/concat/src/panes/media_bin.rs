@@ -52,6 +52,13 @@ pub enum MediaMsg {
     },
     Remove(i32),
     RemoveSelected,
+    /// A card in the grid was dragged and let go on another place in it:
+    /// the row it came from and the slot, in the shown order, it was let
+    /// go at (0 = before the first card, len = after the last).
+    Reorder {
+        from_row: i32,
+        to_slot: i32,
+    },
     /// Files picked, dropped or handed over by the platform.
     Import(Vec<PathBuf>),
     /// The import's worker is done probing.
@@ -204,6 +211,11 @@ impl MediaBin {
                         .collect(),
                 });
             }
+            MediaMsg::Reorder { from_row, to_slot } => {
+                if let Some(command) = self.reorder_command(studio.project(), from_row, to_slot) {
+                    studio.apply(command);
+                }
+            }
             MediaMsg::Import(mut paths) => {
                 if paths.is_empty() || studio.session.is_none() {
                     return;
@@ -314,13 +326,9 @@ impl MediaBin {
             MediaMsg::AddSelectedAtPlayhead => {
                 // Onto the timeline: the monitor goes back to it.
                 studio.close_source();
-                let ids: Vec<String> = studio
-                    .project()
-                    .media
-                    .iter()
-                    .filter(|item| self.selected.contains(&item.id))
-                    .map(|item| item.id.clone())
-                    .collect();
+                // In the order the grid shows the cards: what the person
+                // saw is what lands, one after another.
+                let ids = self.laydown_order(studio.project());
                 // One after another on one lane, as one step - not each at
                 // the playhead on a lane of its own, which stacked them.
                 let start = f64::from(studio.playhead.max(0.0));
@@ -355,6 +363,84 @@ impl MediaBin {
             }
         }
         ids
+    }
+
+    /// The selection in the order the grid shows it, for a drag or an Add
+    /// that lays several down one after another: what the pointer saw is
+    /// what lands. Selected items the current view hides follow, in the
+    /// document's order, so nothing picked is dropped on the way.
+    pub fn laydown_order(&self, project: &Project) -> Vec<String> {
+        let mut ids: Vec<String> = self
+            .visible(project)
+            .into_iter()
+            .filter(|item| self.selected.contains(&item.id))
+            .map(|item| item.id.clone())
+            .collect();
+        for item in &project.media {
+            if self.selected.contains(&item.id) && !ids.contains(&item.id) {
+                ids.push(item.id.clone());
+            }
+        }
+        ids
+    }
+
+    /// What a card let go on another place in the grid asks the document
+    /// to do: move it to the slot it was dropped at, in the order the grid
+    /// shows. Only the document's own order is rearrangeable - sorted by
+    /// name or kind the list is a reading, a filtered or searched grid is a
+    /// slice of it - so anywhere else the drop is refused.
+    pub fn reorder_command(
+        &self,
+        project: &Project,
+        from_row: i32,
+        to_slot: i32,
+    ) -> Option<Command> {
+        if self.sort != 0 || !self.query.trim().is_empty() {
+            return None;
+        }
+        if matches!(self.filter, MediaFilter::Recent | MediaFilter::Projects) {
+            return None;
+        }
+        let dragged = self.by_row(project, from_row)?.id.clone();
+        // Other projects' files are not the document's: they cannot move.
+        project.media_by_id(&dragged)?;
+        let shown = self.visible(project);
+        let from = shown.iter().position(|item| item.id == dragged)?;
+        let len = shown.len();
+        let slot = (to_slot.max(0) as usize).min(len);
+        // The slot was read against the list with the card still in its old
+        // place; once lifted out, slots behind it move up one.
+        let at = if slot > from { slot - 1 } else { slot };
+        if at == from {
+            return None;
+        }
+        let rest: Vec<&MediaItem> = shown
+            .iter()
+            .filter(|item| item.id != dragged)
+            .copied()
+            .collect();
+        // The dropped item goes before the card now at the slot, or after
+        // the last shown card when it dropped past them all. Hidden items
+        // between keep their places: the document's order is only nudged
+        // where the drop said.
+        let position = |wanted: &str| {
+            project
+                .media
+                .iter()
+                .filter(|item| item.id != dragged)
+                .position(|item| item.id == wanted)
+        };
+        let index = match rest.get(at) {
+            Some(next) => position(&next.id)?,
+            None => {
+                let last = rest.last()?;
+                position(&last.id)? + 1
+            }
+        };
+        Some(Command::MoveMedia {
+            media_id: dragged,
+            index,
+        })
     }
 
     /// The phone's Add. Pictures go onto the main lane - the lowest one
@@ -1042,6 +1128,74 @@ mod tests {
         // A plain click starts over.
         bin.select("v2".into(), false);
         assert_eq!(bin.picked_in_order(&project), ["v2"]);
+    }
+
+    #[test]
+    fn a_card_let_go_elsewhere_in_the_bin_asks_for_a_move() {
+        let mut bin = MediaBin::default();
+        let project = project();
+        bin.assign_rows(&project);
+        let row = |bin: &MediaBin, id: &str| bin.row_of(id).expect("a row");
+        // Dragged to the front: before whatever showed first.
+        assert_eq!(
+            bin.reorder_command(&project, row(&bin, "v2"), 0),
+            Some(Command::MoveMedia {
+                media_id: "v2".into(),
+                index: 0,
+            })
+        );
+        // Dropped past the last card: after the last shown one.
+        assert_eq!(
+            bin.reorder_command(&project, row(&bin, "v1"), 4),
+            Some(Command::MoveMedia {
+                media_id: "v1".into(),
+                index: 3,
+            })
+        );
+        // Dropped on itself, before or after its own middle: nothing to do.
+        assert_eq!(bin.reorder_command(&project, row(&bin, "a1"), 1), None);
+        assert_eq!(bin.reorder_command(&project, row(&bin, "a1"), 2), None);
+        // A slice reorders within the document's order: v2 in front of v1
+        // in the Video shelf is before v1 in the bin as well.
+        bin.filter = MediaFilter::Video;
+        assert_eq!(
+            bin.reorder_command(&project, row(&bin, "v2"), 0),
+            Some(Command::MoveMedia {
+                media_id: "v2".into(),
+                index: 0,
+            })
+        );
+        // Sorted by name the grid is a reading, not a shelf; a search and
+        // the Recent shelf are slices with no place to drop into.
+        bin.filter = MediaFilter::All;
+        bin.sort = 1;
+        assert_eq!(bin.reorder_command(&project, row(&bin, "v2"), 0), None);
+        bin.sort = 0;
+        bin.query = "alpha".into();
+        assert_eq!(bin.reorder_command(&project, row(&bin, "v2"), 0), None);
+        bin.query.clear();
+        bin.filter = MediaFilter::Recent;
+        assert_eq!(bin.reorder_command(&project, row(&bin, "v2"), 0), None);
+        bin.filter = MediaFilter::All;
+        // A row that names nothing is refused, like a drag from elsewhere.
+        assert_eq!(bin.reorder_command(&project, 999, 0), None);
+    }
+
+    #[test]
+    fn a_laydown_follows_the_order_the_grid_shows() {
+        let mut bin = MediaBin::default();
+        let project = project();
+        bin.selected = ["v1", "i1", "v2"].into_iter().map(str::to_owned).collect();
+        // In the document's order.
+        assert_eq!(bin.laydown_order(&project), ["v1", "i1", "v2"]);
+        // Sorted by name, the cards land in the order they were read.
+        bin.sort = 1;
+        assert_eq!(bin.laydown_order(&project), ["v2", "i1", "v1"]);
+        // A card the filter hides still lands, after the shown ones.
+        bin.sort = 0;
+        bin.filter = MediaFilter::Video;
+        bin.selected.insert("a1".into());
+        assert_eq!(bin.laydown_order(&project), ["v1", "v2", "i1", "a1"]);
     }
 
     #[test]

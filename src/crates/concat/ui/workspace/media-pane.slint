@@ -695,6 +695,15 @@ component MediaGrid inherits Rectangle {
     /// asked opens on it.
     callback context(id: int);
     callback menu-selected(id: string);
+    /// A card was let go on another place in the grid: the row it came
+    /// from and the slot it was dropped at, in the shown order (0 before
+    /// the first card, `items.length` after the last).
+    callback reordered(from: int, to-slot: int);
+    /// Whether a card let go in the grid reorders the bin. Only the
+    /// document's own order is a shelf; sorted by name or kind the grid is
+    /// a reading, and a search or the Recent shelf is a slice, so there
+    /// the drop is refused and the drag goes on to wherever it was bound.
+    in property <bool> reorderable: false;
     in property <[MenuItemData]> menu-items;
     in property <length> menu-height;
     in property <int> menu-token;
@@ -754,6 +763,21 @@ component MediaGrid inherits Rectangle {
     }
     pure function last-row(edge: length) -> int {
         return Math.min(root.rows - 1, Math.ceil(edge / root.row-pitch) - 1);
+    }
+
+    // The slot a card let go at `(x, y)` asks for: the card under the
+    // pointer, and half of it decides before or after - the way a sortable
+    // list reads a drop. Clamped to the ends, so a pointer in the gutter or
+    // past the last row still names a place.
+    pure function drop-slot(x: length, y: length) -> int {
+        let col = Math.max(0, Math.min(root.cols - 1, Math.floor(x / root.col-pitch)));
+        let row = Math.max(0, Math.floor(y / root.row-pitch));
+        let cell = Math.min(root.items.length - 1, row * root.cols + col);
+        if cell < 0 {
+            return 0;
+        }
+        let after = x - col * root.col-pitch > root.card-w / 2;
+        return Math.max(0, Math.min(root.items.length, cell + (after ? 1 : 0)));
     }
 
     // Pressing the background drags a selection band. Declared first, so the
@@ -851,6 +875,57 @@ component MediaGrid inherits Rectangle {
         background: Theme.accent-soft;
         border-width: 1px;
         border-color: Theme.accent;
+    }
+
+    // A card dragged across the grid is being sorted, not placed: the drop
+    // stays inside the bin. The payload is the card's own - the same one
+    // that, let go over the lanes, puts it on the timeline - so the grid is
+    // what decides where a release means what. Declared after the cards, so
+    // a drag over the grid reaches it.
+    landing := DropArea {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        /// The slot the pointer is over while a card is in the air; -1
+        /// when the drag is not one this grid sorts.
+        property <int> slot: -1;
+
+        can-drop(event) => {
+            if (root.reorderable && Payload.media-row(Payload.text(event.data)) >= 0) {
+                self.slot = root.drop-slot(event.position.x, event.position.y);
+                return DragAction.copy;
+            }
+            self.slot = -1;
+            return DragAction.none;
+        }
+
+        dropped(event) => {
+            let row = Payload.media-row(Payload.text(event.data));
+            self.slot = -1;
+            if (root.reorderable && row >= 0) {
+                root.reordered(row, root.drop-slot(event.position.x, event.position.y));
+                return DragAction.copy;
+            }
+            return DragAction.none;
+        }
+    }
+
+    // Where the card would land: a bar in the accent at the edge of the
+    // slot, between two cards or at the end of the last one - the same
+    // mark the script editor's drop uses. Hidden the moment the drag
+    // leaves the grid (`has-drag` drops), so it can never be left behind.
+    if landing.has-drag && landing.slot >= 0 && root.items.length > 0: Rectangle {
+        property <int> cell: Math.min(landing.slot, root.items.length - 1);
+        property <bool> at-end: landing.slot >= root.items.length;
+        x: Math.max(0px, Math.min(root.width - 2px,
+            Math.mod(self.cell, root.cols) * root.col-pitch
+                + (self.at-end ? root.card-w + root.gap / 2 : -root.gap / 2) - 1px));
+        y: Math.floor(self.cell / root.cols) * root.row-pitch;
+        width: 2px;
+        height: root.card-h;
+        border-radius: 1px;
+        background: Theme.accent;
     }
 
     // Over everything, like the lanes' one: a PopupWindow is its own layer,
@@ -1931,6 +2006,8 @@ export component MediaPane inherits Rectangle {
     callback filter-changed(filter: MediaFilter);
     /// The sort dropdown beside the import button picked a new order.
     callback sort-changed(index: int);
+    /// A card was let go on another place in the grid — see MediaGrid.reordered.
+    callback reordered(from: int, to-slot: int);
     /// A press on the bin's floor; see Editor.blur.
     callback floor-pressed();
     callback select(id: int, additive: bool);
@@ -2689,6 +2766,10 @@ export component MediaPane inherits Rectangle {
                         removed(id) => { root.remove(id); }
                         context(id) => { root.context(id); }
                         menu-selected(id) => { root.menu-selected(id); }
+                        reorderable: root.sort == 0 && root.query == ""
+                            && root.filter != MediaFilter.recent
+                            && root.filter != MediaFilter.projects;
+                        reordered(from, to-slot) => { root.reordered(from, to-slot); }
                         band-selected(columns, from-col, to-col, from-row, to-row, additive) => {
                             root.band-selected(columns, from-col, to-col,
                                 from-row, to-row, additive);

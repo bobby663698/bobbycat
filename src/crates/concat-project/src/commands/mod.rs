@@ -325,6 +325,17 @@ pub enum Command {
         /// The bin item to remove. An unknown id is a no-op.
         media_id: String,
     },
+    /// Moves a bin item to another place in the document's own bin order,
+    /// which is the order the bin shows in its "Added" sort and the order a
+    /// drag of several cards lays them on the timeline. A no-op for an
+    /// unknown id or a move onto the item's own place.
+    MoveMedia {
+        /// The bin item to move. An unknown id is a no-op.
+        media_id: String,
+        /// Where it lands once lifted out of the list, counting from 0.
+        /// Clamped to the end of the bin.
+        index: usize,
+    },
     /// Marks a bin item as a template slot (or back to ordinary media),
     /// which is what [`Command::FillSlot`] requires of its target.
     SetMediaPlaceholder {
@@ -1756,6 +1767,7 @@ pub(crate) fn apply_with_derivation_rows(
         | Command::SetMediaOrganization { .. }
         | Command::FillSlot { .. }
         | Command::RemoveMedia { .. }
+        | Command::MoveMedia { .. }
         | Command::AddFont { .. }
         | Command::RemoveFont { .. }
         | Command::UpdateMediaPath { .. }

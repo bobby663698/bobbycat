@@ -1089,6 +1089,12 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_media_sort_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Media(MediaMsg::SortChanged(index)));
     }));
+    editor.on_media_reordered(on_window!(|state, from: i32, to_slot: i32| {
+        state.handle(Msg::Media(MediaMsg::Reorder {
+            from_row: from,
+            to_slot,
+        }));
+    }));
     editor.on_media_query_changed(on_window!(|state, query: SharedString| {
         state.handle(Msg::Media(MediaMsg::SearchChanged(query.to_string())));
     }));
@@ -3586,6 +3592,14 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         text.strip_prefix("tab:")
             .and_then(|rest| rest.split(':').next())
             .and_then(|index| index.parse().ok())
+            .unwrap_or(-1)
+    });
+    // The bin card a payload names, or -1 for any other drag: what tells a
+    // card let go inside the grid apart from anything else in flight.
+    app.global::<Payload>().on_media_row(|text| {
+        text.strip_prefix("media:")
+            .and_then(|rest| rest.split(':').next())
+            .and_then(|row| row.parse().ok())
             .unwrap_or(-1)
     });
 

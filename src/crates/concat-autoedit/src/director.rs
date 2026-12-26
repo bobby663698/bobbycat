@@ -81,6 +81,7 @@ const RULES: [&str; 12] = [
 const LEGAL_OPS: &[&str] = &[
     "addMedia",
     "removeMedia",
+    "moveMedia",
     "setMediaPlaceholder",
     "setMediaMissing",
     "setMediaOrganization",

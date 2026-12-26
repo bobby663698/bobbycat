@@ -82,3 +82,14 @@ grep -rnE '\b(padding(-(left|right|top|bottom))?|spacing|gap|border-radius|font-
 - 行交互：单击选中，双击或 Enter 进入编辑区，Tab 聚焦时 `reveal-focus` 滚动可见。
 - 数据：`CaptionWorkbenchRow` 增加 `ordinal`（1 起序号）与 `duration`（`{:.2}s`，由 `clip.duration / frame_rate` 得出）。
 - 文案：`captions.tableTime` / `tableText` / `tableDuration` / `tableSelectAll`，25 个语言包同步补齐。
+
+## 8. 素材库拖拽排序（2026-12-26，0.3.17）
+
+素材网格 (`ui/workspace/media-pane.slint` `MediaGrid`) 支持卡内拖拽重排，落轨顺序跟网格显示一致：
+
+- 拖起卡片跨过网格：`DropArea` 接管同一份 `media:<row>` 负载，在指针下算出落点槽位（卡中心前半 → 之前，后半 → 之后，夹在 `0..=items.length`），返回 `DragAction.copy`；松手发 `reordered(from, to-slot)` 给 `Editor.media-reordered` → `MediaMsg::Reorder`。
+- 插入指示条：2px `Theme.accent` 竖条，贴在槽位所在卡左缘（末槽贴在最后一张右缘），`landing.has-drag` 变假即消失。
+- 只管文档自己的顺序（`sort == 0`、无搜索词、非 Recent/项目架）；按名称/类型排序、搜索、Recent、项目架一律 `can-drop` 拒绝，拖拽继续原路。
+- 文档命令 `Command::MoveMedia { media_id, index }`（index 为抽出该卡后的落位，越界夹到末尾，原位/未知 id 为空操作，可撤销）；`MediaBin::reorder_command` 把槽位换算成它。
+- 落轨顺序：`MediaBin::laydown_order` 按**当前网格显示顺序**取选中卡（被视图隐藏的选中项按文档顺序补后），`placing.rs` 多选拖出与「添加到时间线」都用它；`AddSelectedAtPlayhead` 同步。
+- 拒绝的拖拽不写新文案 key。
