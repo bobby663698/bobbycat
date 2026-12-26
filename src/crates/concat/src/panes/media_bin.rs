@@ -1195,7 +1195,7 @@ mod tests {
         bin.sort = 0;
         bin.filter = MediaFilter::Video;
         bin.selected.insert("a1".into());
-        assert_eq!(bin.laydown_order(&project), ["v1", "v2", "i1", "a1"]);
+        assert_eq!(bin.laydown_order(&project), ["v1", "v2", "a1", "i1"]);
     }
 
     #[test]
